@@ -10,7 +10,13 @@ pytest -q
 
 Integration tests use `pytest-homeassistant-custom-component` (`hass`
 fixture). Every test that sets up an entry requests `mock_upstream`
-(`tests/conftest.py`), so the suite never touches the network.
+(`tests/conftest.py`), so the suite never touches the network: it replaces
+every sensor with a `FakeSource` that starts connected and that a test feeds
+by hand (`mock_upstream["Study"].feed((track_id, x, y))`, `set_connected`).
+
+`test_coordinator.py` uses an invented study with one sensor whose
+coordinates are the plan's and a 1 x 1 m desk; Alex sits down, lies still or
+walks away while time is advanced with `freezer`.
 
 ## Fixtures
 

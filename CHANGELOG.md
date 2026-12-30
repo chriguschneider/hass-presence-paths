@@ -28,14 +28,24 @@ release notes.
 - A place whose sensors were all removed stays unknown instead of empty, and
   a repair names it. A sensor or place whose settings cannot be used is left
   out and named in a repair too.
+- A floor follows its sensors live and decides once per second which places
+  are occupied, using who is home, the witnesses and the door contact. A
+  sensor that is offline does not block the start; its places turn unknown
+  after a minute. A door contact that is unavailable for up to 10 minutes,
+  as after a restart, keeps its last state.
+- Occupied places stay occupied across a restart or reload, for up to 12
+  hours. The saved state holds counts and times, never a position, and is
+  deleted with the floor.
 
 ### Under the hood
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
-  hands over every position; not wired into the integration yet.
+  hands over every position.
 - The engine decides for the whole floor in one step: sensor positions to
   paths, places and the floor with its door contact; recorded steps replay
-  exactly. Not wired into the integration yet.
+  exactly.
+- The coordinator only wakes listeners when a published value changes;
+  entities follow in a later release.
 - `model.py` turns a floor's entry and its subentries into the engine's
   configuration; ids are subentry ids, so renaming keeps them.
 
