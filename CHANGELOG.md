@@ -9,6 +9,11 @@ release notes.
 
 ## [Unreleased]
 
+### Under the hood
+
+- A client that keeps live tracking running on a Shelly Presence Gen4 and
+  hands over every position; not wired into the integration yet.
+
 ## [v0.0.1] — 2026-12-30
 
 ### Added
