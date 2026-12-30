@@ -8,12 +8,19 @@ do not use ``hass`` (pure-Python and metadata tests) are unaffected.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from unittest.mock import patch
 
 import pytest
 from homeassistant.const import CONF_NAME
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.presence_paths.const import DOMAIN
+from custom_components.presence_paths.sources import (
+    ConnectionCallback,
+    Sighting,
+    SightingsCallback,
+    Source,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -32,11 +39,66 @@ def config_entry(hass) -> MockConfigEntry:
     return entry
 
 
-@pytest.fixture
-def mock_upstream() -> Iterator[None]:
-    """Replace every connection to a sensor.
+class FakeSource(Source):
+    """A sensor that a test feeds by hand; it never touches the network.
 
-    Nothing connects yet. Once there is a client, patch it here so every test
-    that sets up an entry stays off the network.
+    It starts connected, like a sensor that answers at once.
     """
-    yield
+
+    def __init__(
+        self,
+        name: str,
+        on_sightings: SightingsCallback,
+        on_connection: ConnectionCallback,
+    ) -> None:
+        super().__init__(on_sightings, on_connection)
+        self.name = name
+        self.running = False
+
+    async def async_start(self) -> None:
+        self.running = True
+        self._set_connected(True)
+
+    async def async_stop(self) -> None:
+        self.running = False
+        self._set_connected(False, notify=False)
+
+    def feed(self, *people: tuple[int, float, float]) -> None:
+        """Report `(track_id, x, y)` per person, in sensor coordinates."""
+        assert self.running, "a stopped source must not report"
+        self._on_sightings(
+            [Sighting(track_id, x, y, 1.0, 0.0) for track_id, x, y in people]
+        )
+
+    def set_connected(self, connected: bool) -> None:
+        self._set_connected(connected)
+
+
+class FakeUpstream:
+    """Every fake source that was created, by sensor title."""
+
+    def __init__(self) -> None:
+        self.created: list[FakeSource] = []
+
+    def create(self, hass, data, name, on_sightings, on_connection) -> FakeSource:
+        source = FakeSource(name, on_sightings, on_connection)
+        self.created.append(source)
+        return source
+
+    def __getitem__(self, name: str) -> FakeSource:
+        """The newest running source of the sensor named `name`."""
+        for source in reversed(self.created):
+            if source.name == name and source.running:
+                return source
+        raise KeyError(name)
+
+
+@pytest.fixture
+def mock_upstream() -> Iterator[FakeUpstream]:
+    """Replace every connection to a sensor with a `FakeSource`."""
+    upstream = FakeUpstream()
+    with patch(
+        "custom_components.presence_paths.coordinator._create_source",
+        upstream.create,
+    ):
+        yield upstream

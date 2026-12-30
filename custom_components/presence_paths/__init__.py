@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .coordinator import IntegrationConfigEntry, IntegrationCoordinator, IntegrationData
+from .coordinator import (
+    STORAGE_VERSION,
+    IntegrationConfigEntry,
+    IntegrationCoordinator,
+    IntegrationData,
+    storage_key,
+)
 from .model import FloorModel, build
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,9 +31,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     """Set up Presence Paths from a config entry."""
     model = build(entry)
     _async_update_issues(hass, entry, model)
-    coordinator = IntegrationCoordinator(hass, entry)
+    store = _store(hass, entry)
+    coordinator = IntegrationCoordinator(
+        hass, entry, model, store, await store.async_load()
+    )
     # A sensor that is offline must not block setup: its places are unknown
     # until it answers (ADR-0004), so there is no first refresh to wait for.
+    await coordinator.async_start()
     entry.runtime_data = IntegrationData(coordinator=coordinator, model=model)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -36,13 +48,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
 async def async_unload_entry(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> bool:
-    """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    """Unload a config entry; stop every task and connection."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.coordinator.async_stop()
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the repair issues of a floor that is gone."""
+    """Drop the repair issues and the saved state of a floor that is gone."""
     _async_delete_issues(hass, entry, keep=set())
+    await _store(hass, entry).async_remove()
+
+
+def _store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    return Store(hass, STORAGE_VERSION, storage_key(entry))
 
 
 async def _async_update_listener(

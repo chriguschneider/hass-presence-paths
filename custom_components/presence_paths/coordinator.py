@@ -1,24 +1,68 @@
 """Coordinator for Presence Paths: one per config entry, one entry per floor.
 
-The sensors push positions, so nothing is polled (``update_interval`` is
-None). The engine computes the state of every place and hands it over with
-``async_set_updated_data``; entities read ``coordinator.data``.
+The sensors push positions; once per second the coordinator hands the newest
+of them to the engine together with what Home Assistant knows (who is home,
+witnesses, the door). Nothing is polled (``update_interval`` is None), and
+listeners are only called when a published value changed.
+
+``coordinator.data`` never contains a position (ADR-0002), and neither does
+the stored snapshot.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    CONF_HOST,
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_HOME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import (
+    CONF_DOOR,
+    CONF_GUESTS,
+    CONF_PEOPLE,
+    DOMAIN,
+    SUBENTRY_SENSOR,
+)
+from .engine import Engine, EngineState
+from .engine.geometry import Sighting as PlanSighting
 from .model import FloorModel
+from .sources import Sighting, Source
+from .sources.shelly import ShellySource
 
 _LOGGER = logging.getLogger(__name__)
+
+STEP_INTERVAL = timedelta(seconds=1)
+# docs/engine.md, "Unknown": a sensor counts as offline 60 s after its
+# connection was lost.
+OFFLINE_AFTER_S = 60.0
+# Issue #12: after a restart the door contact often needs a minute, and an
+# unknown door ends the floor's hold, so its last state is kept this long.
+DOOR_KEEP_S = 10 * 60.0
+# Issue #12: the snapshot is written 30 s after it changed, and one older than
+# 12 h is not restored.
+SAVE_DELAY_S = 30.0
+SNAPSHOT_MAX_AGE_S = 12 * 3600.0
+STORAGE_VERSION = 1
+
+_UNKNOWN_STATES = frozenset({STATE_UNKNOWN, STATE_UNAVAILABLE})
 
 
 @dataclass
@@ -32,12 +76,89 @@ class IntegrationData:
 type IntegrationConfigEntry = ConfigEntry[IntegrationData]
 
 
+def storage_key(entry: ConfigEntry) -> str:
+    """The file in ``.storage`` that keeps a floor's snapshot."""
+    return f"{DOMAIN}.{entry.entry_id}"
+
+
+def people_home(
+    hass: HomeAssistant, people: Sequence[str], guests: str | None
+) -> int | None:
+    """How many configured people are home, or None when it cannot be known.
+
+    Unknown without people, while one of them is unknown or unavailable, or
+    while "people without a phone are here" is on (docs/engine.md, 4).
+    """
+    if not people:
+        return None
+    if guests:
+        state = hass.states.get(guests)
+        if state is not None and state.state == STATE_ON:
+            return None
+    home = 0
+    for entity_id in people:
+        state = hass.states.get(entity_id)
+        if state is None or state.state in _UNKNOWN_STATES:
+            return None
+        home += state.state == STATE_HOME
+    return home
+
+
+def witnesses_on(
+    hass: HomeAssistant, witnesses: Mapping[str, Iterable[str]]
+) -> frozenset[str]:
+    """The places with a witness that is on; unknown counts as off."""
+    on = set()
+    for place_id, entity_ids in witnesses.items():
+        for entity_id in entity_ids:
+            state = hass.states.get(entity_id)
+            if state is not None and state.state == STATE_ON:
+                on.add(place_id)
+                break
+    return frozenset(on)
+
+
+def door_state(hass: HomeAssistant, entity_id: str) -> bool | None:
+    """True when the door contact says closed, None when it does not know."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        return None
+    if state.state == STATE_OFF:
+        return True
+    if state.state == STATE_ON:
+        return False
+    return None
+
+
+def _create_source(
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    name: str,
+    on_sightings: Callable[[Sequence[Sighting]], None],
+    on_connection: Callable[[bool], None],
+) -> Source:
+    return ShellySource(
+        async_get_clientsession(hass),
+        data[CONF_HOST],
+        name,
+        on_sightings,
+        on_connection,
+    )
+
+
 class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Hold the state of all places on one floor."""
+    """Run the engine of one floor once per second and publish its state."""
 
     config_entry: IntegrationConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: IntegrationConfigEntry) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: IntegrationConfigEntry,
+        model: FloorModel,
+        store: Store[dict[str, Any]],
+        stored: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -45,4 +166,219 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN} {entry.title}",
             update_interval=None,
         )
-        self.data = {}
+        self.model = model
+        self._store = store
+        now = dt_util.utcnow().timestamp()
+        saved = _fresh(stored, now)
+        self.engine = Engine(model.config, saved.get("engine"))
+        self._door_entity: str | None = entry.data.get(CONF_DOOR) or None
+        self._people: tuple[str, ...] = tuple(entry.data.get(CONF_PEOPLE) or ())
+        self._guests: str | None = entry.data.get(CONF_GUESTS) or None
+        self._door_closed: bool | None = None
+        self._door_at: float | None = None
+        door = saved.get("door")
+        if isinstance(door, Mapping) and self._door_entity:
+            closed, at = door.get("closed"), door.get("at")
+            if isinstance(closed, bool) and _is_number(at):
+                self._door_closed, self._door_at = closed, float(at)
+        self._sources: dict[str, Source] = {}
+        # The newest sighting per sensor and person since the last step.
+        self._pending: dict[tuple[str, int], Sighting] = {}
+        self._unsub_step: Callable[[], None] | None = None
+        self._unsub_stop: Callable[[], None] | None = None
+        self._saved_snapshot: dict[str, Any] | None = None
+        self._save_scheduled = False
+        self.data = None  # type: ignore[assignment]
+
+    @property
+    def sources(self) -> Mapping[str, Source]:
+        """The running sources by sensor id."""
+        return self._sources
+
+    async def async_start(self) -> None:
+        """Start one source per sensor, publish a first state, start stepping.
+
+        A sensor that does not answer does not block: its source reconnects
+        in the background and its places turn unknown after a minute.
+        """
+        entry = self.config_entry
+        for subentry in entry.subentries.values():
+            sensor_id = subentry.subentry_id
+            if (
+                subentry.subentry_type != SUBENTRY_SENSOR
+                or sensor_id not in self.model.config.sensors
+            ):
+                continue
+            source = _create_source(
+                self.hass,
+                subentry.data,
+                subentry.title,
+                self._sightings_callback(sensor_id),
+                # Connections are read in every step; nothing to do in between.
+                lambda _connected: None,
+            )
+            self._sources[sensor_id] = source
+            await source.async_start()
+        self._unsub_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, self._async_on_hass_stop
+        )
+        self.async_step()
+        self._unsub_step = async_track_time_interval(
+            self.hass,
+            self._async_timer,
+            STEP_INTERVAL,
+            name=f"{DOMAIN} step {entry.title}",
+            cancel_on_shutdown=True,
+        )
+
+    async def async_stop(self) -> None:
+        """Stop the timer and every source, then save the snapshot now."""
+        if self._unsub_step is not None:
+            self._unsub_step()
+            self._unsub_step = None
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
+        await self._async_stop_sources()
+        self._pending.clear()
+        await self._store.async_save(self._to_store())
+
+    async def _async_on_hass_stop(self, _event: Event) -> None:
+        self._unsub_stop = None
+        await self._async_stop_sources()
+        # A delayed save that is still pending is written by the Store itself
+        # when Home Assistant stops; this one also catches the last steps.
+        await self._store.async_save(self._to_store())
+
+    async def _async_stop_sources(self) -> None:
+        sources, self._sources = self._sources, {}
+        for source in sources.values():
+            await source.async_stop()
+
+    def _sightings_callback(
+        self, sensor_id: str
+    ) -> Callable[[Sequence[Sighting]], None]:
+        @callback
+        def on_sightings(sightings: Sequence[Sighting]) -> None:
+            for sighting in sightings:
+                self._pending[(sensor_id, sighting.track_id)] = sighting
+
+        return on_sightings
+
+    @callback
+    def _async_timer(self, _now: datetime) -> None:
+        self.async_step()
+
+    @callback
+    def async_step(self) -> None:
+        """Run one engine step and publish when something changed."""
+        now = dt_util.utcnow().timestamp()
+        pending, self._pending = self._pending, {}
+        sightings = [
+            PlanSighting(sensor_id, s.x, s.y)
+            for (sensor_id, _track), s in sorted(pending.items())
+        ]
+        offline = self._offline(now)
+        state = self.engine.step(
+            now,
+            sightings,
+            home=people_home(self.hass, self._people, self._guests),
+            witnesses=witnesses_on(self.hass, self.model.witnesses),
+            offline=offline,
+            door_closed=self._door(now),
+        )
+        data = self._publishable(state, offline)
+        if data != self.data:
+            self.async_set_updated_data(data)
+        self._schedule_save()
+
+    def _offline(self, now: float) -> frozenset[str]:
+        offline = set(self.model.offline)
+        for sensor_id, source in self._sources.items():
+            if (
+                not source.connected
+                and now - source.last_change.timestamp() > OFFLINE_AFTER_S
+            ):
+                offline.add(sensor_id)
+        return frozenset(offline)
+
+    def _door(self, now: float) -> bool | None:
+        if self._door_entity is None:
+            return None
+        closed = door_state(self.hass, self._door_entity)
+        if closed is not None:
+            self._door_closed, self._door_at = closed, now
+            return closed
+        if self._door_at is not None and now - self._door_at <= DOOR_KEEP_S:
+            return self._door_closed
+        return None
+
+    def _publishable(
+        self, state: EngineState, offline: frozenset[str]
+    ) -> dict[str, Any]:
+        """What entities and diagnostics see: no track, no position.
+
+        ``last_seen`` is left out on purpose: it changes every second while
+        someone is seen, and would wake every listener with it.
+        """
+        floor = state.floor
+        return {
+            "floor": {
+                "count": floor.count,
+                "occupied": floor.occupied,
+                "reason": floor.reason.value,
+                "since": floor.since,
+            },
+            "places": {
+                place_id: {
+                    "count": place.count,
+                    "occupied": place.occupied,
+                    "reason": place.reason.value,
+                    "since": place.since,
+                }
+                for place_id, place in state.places.items()
+            },
+            "connections": {
+                sensor_id: {
+                    "connected": source.connected,
+                    "offline": sensor_id in offline,
+                }
+                for sensor_id, source in self._sources.items()
+            },
+        }
+
+    def _schedule_save(self) -> None:
+        if self._save_scheduled:
+            return
+        snapshot = self.engine.snapshot()
+        if snapshot == self._saved_snapshot:
+            return
+        self._save_scheduled = True
+        self._store.async_delay_save(self._to_store, SAVE_DELAY_S)
+
+    @callback
+    def _to_store(self) -> dict[str, Any]:
+        self._save_scheduled = False
+        snapshot = self.engine.snapshot()
+        self._saved_snapshot = snapshot
+        stored: dict[str, Any] = {
+            "saved_at": dt_util.utcnow().timestamp(),
+            "engine": snapshot,
+        }
+        if self._door_at is not None:
+            stored["door"] = {"closed": self._door_closed, "at": self._door_at}
+        return stored
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _fresh(stored: Mapping[str, Any] | None, now: float) -> Mapping[str, Any]:
+    """The stored data, or nothing when it is missing, broken or too old."""
+    if not isinstance(stored, Mapping):
+        return {}
+    saved_at = stored.get("saved_at")
+    if not _is_number(saved_at) or now - saved_at > SNAPSHOT_MAX_AGE_S:
+        return {}
+    return stored
