@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-presence-paths/master/docs/images/icon.svg" alt="Presence Paths icon: a path leading to an occupied place" width="120" />
+</p>
+
 <h1 align="center">Presence Paths</h1>
 
 <p align="center"><strong>Follows people across several mmWave sensors and keeps a place occupied until someone is seen leaving it.</strong></p>
