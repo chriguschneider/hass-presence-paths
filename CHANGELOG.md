@@ -43,6 +43,10 @@ release notes.
   carries the reason and when someone was last seen, never a position. Places
   and sensors you add show up without a restart, a renamed one keeps its
   entity and history, and a removed one takes its entities with it.
+- The number of people on a floor is steady while they walk around; it no
+  longer jumps with every path that starts or ends.
+- The form of a place says correctly what a witness does: it keeps the place
+  occupied, and turning off does not empty it.
 
 ### Under the hood
 

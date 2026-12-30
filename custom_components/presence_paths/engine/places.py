@@ -189,7 +189,7 @@ class Place:
         if inside:
             self._last_seen = now
             self._quiet_from = now
-        self._record(now, _apart_count(inside, INSIDE_APART_M), _elsewhere(away))
+        self._record(now, apart_count(inside, INSIDE_APART_M), _elsewhere(away))
 
         self._update_sides(now, tracks)
         self._seen(now, inside)
@@ -257,7 +257,7 @@ class Place:
         cfg = self.config
         k = min(
             cfg.capacity,
-            _held(self._inside_hist, now, cfg.enter_window_s, cfg.enter_s),
+            held(self._inside_hist, now, cfg.enter_window_s, cfg.enter_s),
         )
         if k > 0 and (self._count is None or self._count < k):
             self._set_count(now, k, None)
@@ -280,12 +280,12 @@ class Place:
         """Rule 4: at most `home - m` people can be inside."""
         if home is None or witness or self._count == 0:
             return
-        m = _held(self._away_hist, now, ELSEWHERE_WINDOW_S, ELSEWHERE_S)
+        m = held(self._away_hist, now, ELSEWHERE_WINDOW_S, ELSEWHERE_S)
         if m == 0:
             return
         limit = max(
             home - m,
-            _held(self._inside_hist, now, INSIDE_FLOOR_WINDOW_S, INSIDE_FLOOR_S),
+            held(self._inside_hist, now, INSIDE_FLOOR_WINDOW_S, INSIDE_FLOOR_S),
             0,
         )
         if limit == 0 and now - self._quiet_from < QUIET_S:
@@ -342,7 +342,7 @@ class Place:
         if seen:
             n = min(
                 self.config.capacity,
-                max(count, _apart_count(seen, INSIDE_APART_M)),
+                max(count, apart_count(seen, INSIDE_APART_M)),
             )
             return self._state(now, n, True, Reason.SEEN)
         if witness and count > 0:
@@ -360,13 +360,13 @@ class Place:
         return PlaceState(count, occupied, reason, self._since, self._last_seen)
 
 
-def _held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:
+def held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:
     """The largest value reached in at least `n` steps of the last `window` s."""
     values = sorted((v for t, v in hist if t > now - window), reverse=True)
     return values[n - 1] if len(values) >= n else 0
 
 
-def _apart_count(tracks: list[Track], apart_m: float) -> int:
+def apart_count(tracks: list[Track], apart_m: float) -> int:
     """People of one step, counting two only when more than `apart_m` apart."""
     picked: list[Track] = []
     for track in sorted(tracks, key=lambda t: (t.x, t.y, t.id)):

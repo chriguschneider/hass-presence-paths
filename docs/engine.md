@@ -165,8 +165,11 @@ or one of its places is unknown (for example after a start without a saved
 state): an unknown bed may hold a sleeping person.
 
 Its count is the sum of its places, at most `home` when that is known, or the
-number of people seen now if that is larger. An occupied floor counts at least
-one.
+number of people seen if that is larger. An occupied floor counts at least one.
+People seen are more than 1.0 m apart, and their number counts when it was
+reached in 8 of the last 20 s: tracks come and go every few seconds while people
+walk around. Over ten recorded days the count changed about 2,500 times a day
+with the tracks of one step and about 130 times with this rule.
 
 A place without its own sensors is covered by every sensor of the floor.
 

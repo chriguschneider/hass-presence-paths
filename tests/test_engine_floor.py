@@ -192,6 +192,30 @@ def test_two_seen_at_once_count_two_even_with_home_one() -> None:
     assert states[10].floor.count == 2
 
 
+def test_count_is_steady_while_tracks_come_and_go() -> None:
+    # Sam walks around and is seen for 5 s, then not for 1 s, and so on.
+    alex = person(stand(HALL, 0, 120))
+    sam = person(*(stand((8.0, 1.0), t, t + 5) for t in range(20, 80, 6)))
+    states = _run(Scene(alex, sam), 120, home=lambda _t: None)
+    counts = [states[t].floor.count for t in range(10, 119)]
+    assert set(counts) == {1, 2}
+    assert sum(a != b for a, b in zip(counts, counts[1:], strict=False)) == 2
+
+
+def test_a_short_second_track_is_not_a_second_person() -> None:
+    alex = person(stand(HALL, 0, 60))
+    ghost = person(stand((8.0, 1.0), 30, 35))
+    states = _run(Scene(alex, ghost), 60, home=lambda _t: None)
+    assert {states[t].floor.count for t in range(10, 59)} == {1}
+
+
+def test_two_tracks_of_one_person_count_once() -> None:
+    alex = person(stand(HALL, 0, 30))
+    echo = person(stand((HALL[0] + 0.9, HALL[1]), 0, 30))
+    states = _run(Scene(alex, echo), 30, home=lambda _t: None)
+    assert states[25].floor.count == 1
+
+
 BIAS = {"a": (0.3, 0.0), "b": (-0.3, 0.0)}
 
 

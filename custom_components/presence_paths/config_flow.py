@@ -211,7 +211,9 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
                 if user_input.get(key):
                     data[key] = user_input[key]
             if not errors:
-                return self.async_update_reload_and_abort(entry, data=data)
+                # The entry's update listener reloads it; reloading here as well
+                # would do it twice, and Home Assistant warns about that.
+                return self.async_update_and_abort(entry, data=data)
         suggested = user_input
         if suggested is None:
             suggested = {**entry.data, **entry.data.get(CONF_FLOOR_BOX, {})}
