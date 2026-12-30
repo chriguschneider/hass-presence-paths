@@ -1,0 +1,282 @@
+"""docs/engine.md, section 4: places that count who is inside.
+
+Every scene is synthetic (tests/scenes.py): an invented desk of 1 x 1 m and
+an invented bed of 2 x 2 m, both at the origin of the plan.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from custom_components.presence_paths.engine.geometry import Box
+from custom_components.presence_paths.engine.places import (
+    Place,
+    PlaceConfig,
+    Reason,
+)
+
+from .scenes import Scene, person, run, stand, walk
+
+DESK = Box(0.0, 0.0, 1.0, 1.0)
+BED = Box(0.0, 0.0, 2.0, 2.0)
+EMPTY = {"count": 0, "since": 0.0, "last_seen": None, "reason": "emergency_exit"}
+
+
+def _desk(**kw) -> PlaceConfig:
+    return PlaceConfig(**{"id": "desk", "box": DESK, "exit_after_s": 900, **kw})
+
+
+def _bed(**kw) -> PlaceConfig:
+    return PlaceConfig(
+        **{"id": "bed", "box": BED, "exit_after_s": 8 * 3600, "capacity": 2, **kw}
+    )
+
+
+def _sit_at_desk(until: int = 35):
+    """Alex walks in from the right and is seen sitting from 5 s to `until`."""
+    return [
+        walk([(5.5, 0.5), (0.5, 0.5)], 0),
+        stand((0.5, 0.5), 5, until),
+    ]
+
+
+def test_sitting_unseen_is_held() -> None:
+    alex = person(*_sit_at_desk(), stand((0.5, 0.5), 635, 645))
+    states = run(Place(_desk(), EMPTY), Scene(alex), 645)
+    assert all(states[t].occupied for t in range(10, 646))
+    assert all(states[t].count == 1 for t in range(10, 646))
+    assert states[54].reason is Reason.SEEN
+    assert all(states[t].reason is Reason.HELD for t in range(55, 635))
+    assert states[640].reason is Reason.SEEN
+    assert states[640].since == states[10].since
+    assert states[100].last_seen == 35
+
+
+def test_walking_past_is_never_occupied() -> None:
+    alex = person(walk([(-3.0, 0.5), (4.0, 0.5)], 0))
+    states = run(Place(_desk(), EMPTY), Scene(alex), 20)
+    assert not any(s.occupied for s in states.values())
+
+
+def test_path_out_empties_after_twenty_seconds() -> None:
+    alex = person(
+        *_sit_at_desk(),
+        walk([(0.5, 0.5), (8.0, 0.5)], 35),
+        stand((8.0, 0.5), 43, 100),
+    )
+    states = run(Place(_desk(), EMPTY), Scene(alex), 100)
+    assert states[54].occupied
+    assert states[55].occupied is False
+    assert states[55].count == 0
+    assert states[55].reason is Reason.PATH_OUT
+    assert all(not states[t].occupied for t in range(55, 101))
+
+
+def test_standing_up_at_the_edge_is_a_path_out() -> None:
+    alex = person(*_sit_at_desk(), walk([(1.4, 0.5), (8.0, 0.5)], 100))
+    states = run(Place(_desk(), EMPTY), Scene(alex), 110)
+    assert all(states[t].occupied for t in range(10, 104))
+    assert states[104].occupied is False
+    assert states[104].reason is Reason.PATH_OUT
+
+
+def _two_in_bed():
+    alex = person(walk([(0.4, 8.0), (0.4, 1.0)], 0), stand((0.4, 1.0), 7, 40))
+    sam_in = [walk([(1.6, 8.0), (1.6, 1.0)], 0), stand((1.6, 1.0), 7, 40)]
+    return alex, sam_in
+
+
+def test_one_of_two_leaves_the_bed_and_comes_back() -> None:
+    alex, sam_in = _two_in_bed()
+    sam = person(
+        *sam_in,
+        walk([(2.3, 1.0), (8.0, 1.0)], 200),
+        stand((8.0, 1.0), 206, 220),
+        walk([(8.0, 1.0), (1.6, 1.0)], 220),
+        stand((1.6, 1.0), 227, 240),
+    )
+    states = run(Place(_bed(), EMPTY), Scene(alex, sam), 300)
+    assert states[20].count == 2
+    assert states[203].count == 2
+    assert states[204].count == 1
+    assert all(states[t].occupied for t in range(10, 301))
+    assert states[210].reason is Reason.HELD
+    assert states[235].count == 2
+    assert states[300].count == 2
+
+
+def _lying_in_bed() -> list:
+    return [walk([(1.0, 8.0), (1.0, 1.0)], 0), stand((1.0, 1.0), 7, 40)]
+
+
+@pytest.mark.parametrize("home", [2, None])
+def test_elsewhere(home: int | None) -> None:
+    alex = person(*_lying_in_bed(), stand((6.0, 6.0), 200, 230))
+    sam = person(
+        walk([(8.0, 5.0), (-4.0, 5.0)], 100), stand((6.0, 1.0), 200, 230)
+    )
+    states = run(Place(_bed(capacity=1), EMPTY), Scene(alex, sam), 230, home=home)
+    # Sam alone walking past does not free the bed.
+    assert all(states[t].occupied for t in range(10, 200))
+    if home is None:
+        assert states[230].occupied
+        assert states[230].reason is Reason.HELD
+    else:
+        assert states[206].occupied
+        assert states[207].occupied is False
+        assert states[207].reason is Reason.ELSEWHERE
+
+
+def test_witness_holds_past_the_exit_time_and_a_path_out() -> None:
+    alex = person(*_sit_at_desk(), walk([(1.4, 0.5), (8.0, 0.5)], 600))
+    states = run(
+        Place(_desk(exit_after_s=300), EMPTY),
+        Scene(alex),
+        1100,
+        witness=lambda t: t < 700,
+    )
+    assert all(states[t].occupied for t in range(10, 998))
+    assert states[400].reason is Reason.WITNESS
+    assert states[650].reason is Reason.WITNESS
+    assert states[800].reason is Reason.HELD
+    # The witness was last on at 699.
+    assert states[998].occupied
+    assert states[999].occupied is False
+    assert states[999].reason is Reason.EMERGENCY_EXIT
+
+
+def test_witness_never_makes_an_empty_place_occupied() -> None:
+    states = run(Place(_desk(), EMPTY), Scene(), 100, witness=lambda _t: True)
+    assert not any(s.occupied for s in states.values())
+
+
+def test_emergency_exit() -> None:
+    alex = person(*_sit_at_desk())
+    states = run(Place(_desk(exit_after_s=300), EMPTY), Scene(alex), 400)
+    assert states[334].occupied
+    assert states[335].occupied is False
+    assert states[335].reason is Reason.EMERGENCY_EXIT
+
+
+def test_nobody_home_never_empties_while_someone_is_seen() -> None:
+    # A child without a phone: the phones say nobody is home.
+    alex = person(*_sit_at_desk())
+    states = run(Place(_desk(), EMPTY), Scene(alex), 120, home=0)
+    assert all(states[t].occupied for t in range(10, 95))
+    assert states[95].occupied is False
+    assert states[95].reason is Reason.NOBODY_HOME
+
+
+def test_offline_sensor_makes_the_place_unknown() -> None:
+    alex = person(*_sit_at_desk())
+    states = run(
+        Place(_desk(exit_after_s=300, sensors=frozenset({"a", "b"})), EMPTY),
+        Scene(alex),
+        500,
+        offline=lambda t: {"a"} if 100 <= t <= 150 else (),
+    )
+    assert states[99].count == 1
+    for t in range(100, 151):
+        assert states[t].occupied is None
+        assert states[t].count is None
+        assert states[t].reason is Reason.UNKNOWN
+    assert states[151].occupied
+    assert states[151].count == 1
+    # The emergency exit time starts again at 151, not at the last sighting.
+    assert states[450].occupied
+    assert states[451].reason is Reason.EMERGENCY_EXIT
+
+
+def test_another_sensor_seeing_someone_inside_keeps_it_occupied() -> None:
+    alex = person(*_sit_at_desk(until=200), sensors=("b",))
+    states = run(
+        Place(_desk(sensors=frozenset({"a", "b"})), EMPTY),
+        Scene(alex),
+        200,
+        offline=lambda t: {"a"} if t >= 100 else (),
+    )
+    assert all(states[t].occupied for t in range(10, 201))
+    assert states[150].reason is Reason.SEEN
+
+
+def test_offline_sensor_of_another_place_changes_nothing() -> None:
+    alex = person(*_sit_at_desk())
+    states = run(
+        Place(_desk(sensors=frozenset({"a"})), EMPTY),
+        Scene(alex),
+        100,
+        offline=lambda _t: {"c"},
+    )
+    assert states[100].occupied
+
+
+def test_without_saved_state_unknown_until_seen() -> None:
+    alex = person(walk([(5.5, 0.5), (0.5, 0.5)], 50), stand((0.5, 0.5), 55, 80))
+    states = run(Place(_desk()), Scene(alex), 80)
+    assert all(states[t].reason is Reason.UNKNOWN for t in range(59))
+    assert states[59].occupied
+    assert states[59].count == 1
+
+
+def test_without_saved_state_unknown_until_exit_time() -> None:
+    states = run(Place(_desk(exit_after_s=300)), Scene(), 300)
+    assert all(states[t].occupied is None for t in range(300))
+    assert states[300].occupied is False
+    assert states[300].reason is Reason.EMERGENCY_EXIT
+
+
+def test_saved_state_is_restored_without_positions() -> None:
+    first = Place(_bed())
+    alex, sam_in = _two_in_bed()
+    run(first, Scene(alex, person(*sam_in)), 100)
+    saved = first.snapshot()
+    assert set(saved) == {"count", "since", "last_seen", "reason"}
+    assert saved["count"] == 2
+
+    state = Place(_bed(), saved).step(5000.0, [])
+    assert state.count == 2
+    assert state.occupied
+    assert state.reason is Reason.HELD
+    assert state.since == saved["since"]
+    assert state.last_seen == 40
+
+
+def test_broken_saved_state_is_unknown() -> None:
+    state = Place(_bed(), {"count": "two"}).step(0.0, [])
+    assert state.reason is Reason.UNKNOWN
+
+
+def _leave_bed(back: bool):
+    segments = [
+        *_lying_in_bed(),
+        walk([(1.0, 1.0), (8.0, 1.0)], 40),
+        stand((8.0, 1.0), 47, 70 if back else 200),
+    ]
+    if back:
+        # Back in bed 15 s after the place was empty inside the engine.
+        segments += [walk([(8.0, 1.0), (1.0, 1.0)], 70), stand((1.0, 1.0), 77, 200)]
+    return person(*segments)
+
+
+def test_release_delay_hides_a_short_absence() -> None:
+    place = Place(_bed(release_delay_s=30), EMPTY)
+    states = run(place, Scene(_leave_bed(back=True)), 200)
+    assert all(states[t].occupied for t in range(10, 201))
+    assert states[65].count == 1
+
+
+def test_release_delay_publishes_empty_late() -> None:
+    states = run(
+        Place(_bed(release_delay_s=30), EMPTY), Scene(_leave_bed(back=False)), 200
+    )
+    # Last sighting inside at 41, empty in the engine at 61, published at 91.
+    assert states[90].occupied
+    assert states[91].occupied is False
+    assert states[91].reason is Reason.PATH_OUT
+
+
+def test_a_place_needs_an_emergency_exit_time() -> None:
+    with pytest.raises(TypeError):
+        PlaceConfig(id="desk", box=DESK)  # type: ignore[call-arg]
+    with pytest.raises(ValueError):
+        PlaceConfig(id="desk", box=DESK, exit_after_s=0)

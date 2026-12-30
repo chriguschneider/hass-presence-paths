@@ -1,0 +1,386 @@
+"""Places that count who is inside (docs/engine.md, section 4; ADR-0004)."""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from .geometry import Box
+from .tracks import CONTINUE_S, Track
+
+NEAR_M = 0.6
+FAR_M = 0.8
+INSIDE_APART_M = 1.0
+PATH_OUT_S = 3.0
+QUIET_S = 20.0
+EXIT_FORGET_S = 60.0
+ELSEWHERE_S = 8
+ELSEWHERE_WINDOW_S = 20.0
+ELSEWHERE_APART_M = 2.5
+INSIDE_FLOOR_S = 5
+INSIDE_FLOOR_WINDOW_S = 60.0
+NOBODY_HOME_S = 60.0
+SEEN_S = 20.0
+
+
+class Reason(StrEnum):
+    """Why a place is occupied or empty."""
+
+    SEEN = "seen"
+    HELD = "held"
+    WITNESS = "witness"
+    PATH_OUT = "path_out"
+    ELSEWHERE = "elsewhere"
+    NOBODY_HOME = "nobody_home"
+    EMERGENCY_EXIT = "emergency_exit"
+    UNKNOWN = "unknown"
+
+
+_EMPTY_REASONS = frozenset(
+    {Reason.PATH_OUT, Reason.ELSEWHERE, Reason.NOBODY_HOME, Reason.EMERGENCY_EXIT}
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlaceConfig:
+    """A place as the user configured it.
+
+    `exit_after_s` has no default: there is no place without an emergency
+    exit (ADR-0004). `sensors` are the ids of the sensors that cover it.
+    """
+
+    id: str
+    box: Box
+    exit_after_s: float
+    capacity: int = 1
+    enter_s: int = 5
+    enter_window_s: int = 10
+    release_delay_s: float = 0.0
+    sensors: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if not self.exit_after_s > 0:
+            raise ValueError("a place needs an emergency exit time (ADR-0004)")
+        if self.capacity < 1:
+            raise ValueError("capacity must be at least 1")
+        if not 0 < self.enter_s <= self.enter_window_s:
+            raise ValueError("enter_s must be between 1 and enter_window_s")
+        if self.release_delay_s < 0:
+            raise ValueError("release_delay_s must not be negative")
+
+
+@dataclass(frozen=True)
+class PlaceState:
+    """What a place publishes after one step. None means unknown."""
+
+    count: int | None
+    occupied: bool | None
+    reason: Reason
+    since: float
+    last_seen: float | None
+
+
+@dataclass
+class _Side:
+    inside: bool
+    last_seen: float
+    # Start of the current run: inside for a track that is out, away for one
+    # that is in.
+    run_since: float | None = None
+
+
+class Place:
+    """Counts the people in one place, step by step."""
+
+    def __init__(
+        self, config: PlaceConfig, snapshot: Mapping[str, Any] | None = None
+    ) -> None:
+        self.config = config
+        self._count: int | None = None
+        self._empty_reason = Reason.EMERGENCY_EXIT
+        self._since: float | None = None
+        self._occupied: bool | None = None
+        self._last_seen: float | None = None
+        self._sides: dict[int, _Side] = {}
+        self._inside_hist: deque[tuple[float, int]] = deque()
+        self._away_hist: deque[tuple[float, int]] = deque()
+        # Last sighting inside, or when counting started (again): the quiet
+        # times of rules 3 to 6 run from here.
+        self._quiet_from: float | None = None
+        self._witness_at: float | None = None
+        self._exit: tuple[float, int | None] | None = None
+        self._empty_at: float | None = None
+        self._held_count = 0
+        self._offline = False
+        self._published = False
+        if snapshot is not None:
+            self._restore(snapshot)
+
+    def snapshot(self) -> dict[str, Any]:
+        """Count, since and last sighting to restore after a restart.
+
+        Never a position (ADR-0002).
+        """
+        return {
+            "count": self._count,
+            "since": self._since,
+            "last_seen": self._last_seen,
+            "reason": self._empty_reason.value,
+        }
+
+    def _restore(self, snapshot: Mapping[str, Any]) -> None:
+        count = snapshot.get("count")
+        since = snapshot.get("since")
+        last_seen = snapshot.get("last_seen")
+        try:
+            reason = Reason(snapshot.get("reason"))
+        except ValueError:
+            return
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            return
+        if reason not in _EMPTY_REASONS:
+            return
+        for value in (since, last_seen):
+            if value is not None and not isinstance(value, (int, float)):
+                return
+        self._count = min(count, self.config.capacity)
+        self._held_count = self._count
+        self._empty_reason = reason
+        self._since = since
+        self._last_seen = last_seen
+        self._occupied = self._count > 0
+        self._published = since is not None
+
+    def step(
+        self,
+        now: float,
+        tracks: Iterable[Track],
+        home: int | None = None,
+        witness: bool = False,
+        offline: Collection[str] = (),
+    ) -> PlaceState:
+        """Update with the tracks of one step and return what is published.
+
+        `home` is the number of people at home, None when unknown. `offline`
+        are the ids of the sensors that count as offline now.
+        """
+        tracks = list(tracks)
+        offline = frozenset(offline)
+        if self._quiet_from is None:
+            self._quiet_from = now
+        if witness:
+            self._witness_at = now
+
+        if self.config.sensors & offline:
+            self._offline = True
+            return self._publish_offline(now, tracks, offline, witness)
+        if self._offline:
+            # Counting goes on with the old count, the quiet times start again.
+            self._offline = False
+            self._quiet_from = now
+
+        box = self.config.box
+        inside = [t for t in tracks if box.contains((t.x, t.y))]
+        away = [t for t in tracks if box.distance((t.x, t.y)) > FAR_M]
+        if inside:
+            self._last_seen = now
+            self._quiet_from = now
+        self._record(now, _apart_count(inside, INSIDE_APART_M), _elsewhere(away))
+
+        self._update_sides(now, tracks)
+        self._seen(now, inside)
+        self._finish_exit(now, witness)
+        self._elsewhere_rule(now, home, witness)
+        if home == 0 and now - self._quiet_from >= NOBODY_HOME_S:
+            self._set_count(now, 0, Reason.NOBODY_HOME)
+        if not witness and now - self._quiet_since() >= self.config.exit_after_s:
+            self._set_count(now, 0, Reason.EMERGENCY_EXIT)
+        return self._publish(now, witness)
+
+    def _record(self, now: float, n_inside: int, m_away: int) -> None:
+        self._inside_hist.append((now, n_inside))
+        keep = max(INSIDE_FLOOR_WINDOW_S, self.config.enter_window_s)
+        while self._inside_hist and self._inside_hist[0][0] <= now - keep:
+            self._inside_hist.popleft()
+        self._away_hist.append((now, m_away))
+        while self._away_hist and self._away_hist[0][0] <= now - ELSEWHERE_WINDOW_S:
+            self._away_hist.popleft()
+
+    def _update_sides(self, now: float, tracks: list[Track]) -> None:
+        """Rules 2 (path in) and 3 (path out) per track."""
+        cfg = self.config
+        self._sides = {
+            tid: s
+            for tid, s in self._sides.items()
+            if now - s.last_seen <= CONTINUE_S
+        }
+        for track in tracks:
+            d = cfg.box.distance((track.x, track.y))
+            side = self._sides.get(track.id)
+            if side is None:
+                # A continued track keeps its id, so it finds its old side.
+                side = _Side(inside=d <= NEAR_M, last_seen=now)
+                self._sides[track.id] = side
+            side.last_seen = now
+            if side.inside:
+                if d == 0:
+                    side.run_since = None
+                elif d > FAR_M:
+                    if side.run_since is None:
+                        side.run_since = now
+                    if now - side.run_since >= PATH_OUT_S:
+                        side.inside, side.run_since = False, None
+                        self._path_out(now)
+            elif d > FAR_M:
+                side.run_since = None
+            elif d == 0:
+                if side.run_since is None:
+                    side.run_since = now
+                if now - side.run_since >= cfg.enter_s:
+                    side.inside, side.run_since = True, None
+                    self._set_count(
+                        now, min(cfg.capacity, (self._count or 0) + 1), None
+                    )
+
+    def _path_out(self, now: float) -> None:
+        if self._count is not None and self._count > 1:
+            self._set_count(now, self._count - 1, None)
+        elif self._count != 0:
+            self._exit = (now, self._count)
+
+    def _seen(self, now: float, inside: list[Track]) -> None:
+        """Rule 1: k people seen inside in enter_s of enter_window_s."""
+        cfg = self.config
+        k = min(
+            cfg.capacity,
+            _held(self._inside_hist, now, cfg.enter_window_s, cfg.enter_s),
+        )
+        if k > 0 and (self._count is None or self._count < k):
+            self._set_count(now, k, None)
+            # They are counted now; a path in must not count them again.
+            for track in inside:
+                side = self._sides[track.id]
+                side.inside, side.run_since = True, None
+
+    def _finish_exit(self, now: float, witness: bool) -> None:
+        """Rule 3 for the last person."""
+        if self._exit is None:
+            return
+        at, _count = self._exit
+        if not witness and now - self._quiet_from >= QUIET_S:
+            self._set_count(now, 0, Reason.PATH_OUT)
+        elif now - at >= EXIT_FORGET_S:
+            self._exit = None
+
+    def _elsewhere_rule(self, now: float, home: int | None, witness: bool) -> None:
+        """Rule 4: at most `home - m` people can be inside."""
+        if home is None or witness or self._count == 0:
+            return
+        m = _held(self._away_hist, now, ELSEWHERE_WINDOW_S, ELSEWHERE_S)
+        if m == 0:
+            return
+        limit = max(
+            home - m,
+            _held(self._inside_hist, now, INSIDE_FLOOR_WINDOW_S, INSIDE_FLOOR_S),
+            0,
+        )
+        if limit == 0 and now - self._quiet_from < QUIET_S:
+            limit = 1
+        if limit == 0 or (self._count is not None and limit < self._count):
+            self._set_count(now, limit, Reason.ELSEWHERE)
+
+    def _quiet_since(self) -> float:
+        assert self._quiet_from is not None
+        if self._witness_at is None:
+            return self._quiet_from
+        return max(self._quiet_from, self._witness_at)
+
+    def _set_count(self, now: float, count: int, reason: Reason | None) -> None:
+        if count == self._count:
+            return
+        if count == 0:
+            assert reason is not None
+            self._empty_reason = reason
+            if self._count:
+                self._held_count = self._count
+                self._empty_at = now
+        else:
+            self._empty_at = None
+        self._count = count
+        self._exit = None
+
+    def _occupied_reason(self, now: float, witness: bool) -> Reason:
+        if self._last_seen is not None and now - self._last_seen < SEEN_S:
+            return Reason.SEEN
+        return Reason.WITNESS if witness else Reason.HELD
+
+    def _publish(self, now: float, witness: bool) -> PlaceState:
+        count = self._count
+        if count is None:
+            return self._state(now, None, None, Reason.UNKNOWN)
+        if count == 0:
+            delay = self.config.release_delay_s
+            if self._empty_at is not None and now - self._empty_at < delay:
+                return self._state(
+                    now, self._held_count, True, self._occupied_reason(now, witness)
+                )
+            return self._state(now, 0, False, self._empty_reason)
+        return self._state(now, count, True, self._occupied_reason(now, witness))
+
+    def _publish_offline(
+        self, now: float, tracks: list[Track], offline: frozenset[str], witness: bool
+    ) -> PlaceState:
+        box = self.config.box
+        seen = [
+            t for t in tracks if t.sensors - offline and box.contains((t.x, t.y))
+        ]
+        count = self._count or 0
+        if seen:
+            n = min(
+                self.config.capacity,
+                max(count, _apart_count(seen, INSIDE_APART_M)),
+            )
+            return self._state(now, n, True, Reason.SEEN)
+        if witness and count > 0:
+            return self._state(now, count, True, Reason.WITNESS)
+        return self._state(now, None, None, Reason.UNKNOWN)
+
+    def _state(
+        self, now: float, count: int | None, occupied: bool | None, reason: Reason
+    ) -> PlaceState:
+        if not self._published or occupied != self._occupied:
+            self._published = True
+            self._occupied = occupied
+            self._since = now
+        assert self._since is not None
+        return PlaceState(count, occupied, reason, self._since, self._last_seen)
+
+
+def _held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:
+    """The largest value reached in at least `n` steps of the last `window` s."""
+    values = sorted((v for t, v in hist if t > now - window), reverse=True)
+    return values[n - 1] if len(values) >= n else 0
+
+
+def _apart_count(tracks: list[Track], apart_m: float) -> int:
+    """People of one step, counting two only when more than `apart_m` apart."""
+    picked: list[Track] = []
+    for track in sorted(tracks, key=lambda t: (t.x, t.y, t.id)):
+        if all(
+            math.hypot(track.x - p.x, track.y - p.y) > apart_m for p in picked
+        ):
+            picked.append(track)
+    return len(picked)
+
+
+def _elsewhere(away: list[Track]) -> int:
+    """`m` of rule 4 for one step: 0, 1, or 2 for two people far apart."""
+    for i, a in enumerate(away):
+        for b in away[i + 1 :]:
+            if math.hypot(a.x - b.x, a.y - b.y) > ELSEWHERE_APART_M:
+                return 2
+    return 1 if away else 0
