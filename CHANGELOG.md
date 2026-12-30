@@ -59,6 +59,9 @@ release notes.
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
   hands over every position.
+- Stopping a sensor's connection always ends, also when the stop arrives
+  while a lost connection is being cleaned up; before, it could reconnect
+  forever and hold up Home Assistant's shutdown.
 - The engine decides for the whole floor in one step: sensor positions to
   paths, places and the floor with its door contact; recorded steps replay
   exactly.

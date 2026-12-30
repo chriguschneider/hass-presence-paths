@@ -96,6 +96,30 @@ async def _ws_connect(
         return await session.ws_connect(_url(host))
 
 
+def _retrieve(task: asyncio.Task[None]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+async def _shut(
+    reader: asyncio.Task[None], ws: aiohttp.ClientWebSocketResponse
+) -> None:
+    """Cancel ``reader`` and close ``ws``; a cancellation of the caller gets through.
+
+    ``suppress(CancelledError)`` around ``await reader`` would also swallow a
+    cancellation of the calling task that arrives during the wait, and a
+    stopped source would reconnect forever. ``asyncio.wait`` never raises the
+    reader's outcome, only the caller's own cancellation; the done callback
+    retrieves the outcome even if the caller is gone before the reader ends.
+    """
+    reader.add_done_callback(_retrieve)
+    reader.cancel()
+    try:
+        await asyncio.wait((reader,))
+    finally:
+        await ws.close()
+
+
 class _Rpc:
     """Requests and answers on one open WebSocket."""
 
@@ -238,10 +262,7 @@ async def async_probe(session: aiohttp.ClientSession, host: str) -> DeviceInfo:
             name=name if isinstance(name, str) else None,
         )
     finally:
-        reader.cancel()
-        with suppress(asyncio.CancelledError):
-            await reader
-        await ws.close()
+        await _shut(reader, ws)
 
 
 async def _probe_call(rpc: _Rpc, method: str) -> Any:
@@ -323,10 +344,7 @@ class ShellySource(Source):
                 if reader.done():
                     return
         finally:
-            reader.cancel()
-            with suppress(asyncio.CancelledError):
-                await reader
-            await ws.close()
+            await _shut(reader, ws)
 
     def _up(self) -> None:
         if self.connected:

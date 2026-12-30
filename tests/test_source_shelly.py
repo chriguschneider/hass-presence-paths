@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import gc
 import json
 import logging
 import re
@@ -426,6 +427,105 @@ async def test_stop_while_reconnect_waits(
         await src.async_stop()
     assert task is not None and task.done()
     assert fake.connections == 1
+
+
+class SilentWs:
+    """Accepts every request and never answers.
+
+    When its reader is cancelled it calls ``on_cancel`` and yields once to
+    the loop before letting the cancellation through: the moment a stop
+    arrives while a lost connection is being cleaned up (issue #31).
+    """
+
+    def __init__(self, on_cancel: Any) -> None:
+        self.on_cancel = on_cancel
+        self.closed = False
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        self.sent.append(data)
+
+    def __aiter__(self) -> SilentWs:
+        return self
+
+    async def __anext__(self) -> Any:
+        try:
+            await asyncio.get_running_loop().create_future()
+        except asyncio.CancelledError:
+            self.on_cancel()
+            await asyncio.sleep(0)
+            raise
+        raise StopAsyncIteration  # pragma: no cover
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _no_unretrieved(caplog: pytest.LogCaptureFixture) -> None:
+    gc.collect()
+    assert not [r for r in caplog.records if "never retrieved" in r.getMessage()]
+
+
+async def test_stop_while_lost_connection_is_cleaned_up(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(shelly, "ANSWER_TIMEOUT", 0.01)
+    monkeypatch.setattr(shelly, "RECONNECT_DELAYS", (0.0,))
+    stops: list[asyncio.Task[None]] = []
+    sockets: list[SilentWs] = []
+    src = shelly.ShellySource(
+        None,  # type: ignore[arg-type]
+        "sensor.invalid",
+        "Study",
+        lambda s: None,
+        lambda c: None,
+    )
+
+    def on_cancel() -> None:
+        if not stops:
+            stops.append(asyncio.create_task(src.async_stop()))
+
+    async def connect(session: Any, host: str) -> SilentWs:
+        sockets.append(SilentWs(on_cancel))
+        return sockets[-1]
+
+    monkeypatch.setattr(shelly, "_ws_connect", connect)
+    await src.async_start()
+    task = src._task
+    async with asyncio.timeout(5):
+        while not stops:
+            await asyncio.sleep(0.01)
+        await stops[0]
+    assert task is not None and task.done() and task.cancelled()
+    assert len(sockets) == 1
+    assert sockets[0].closed
+    assert [frame["method"] for frame in sockets[0].sent] == [LIVE_TRACK]
+    _no_unretrieved(caplog)
+
+
+async def test_probe_lets_cancellation_through_while_cleaning_up(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(shelly, "ANSWER_TIMEOUT", 0.01)
+    sockets: list[SilentWs] = []
+    probe: list[asyncio.Task[shelly.DeviceInfo]] = []
+
+    def on_cancel() -> None:
+        probe[0].cancel()
+
+    async def connect(session: Any, host: str) -> SilentWs:
+        sockets.append(SilentWs(on_cancel))
+        return sockets[-1]
+
+    monkeypatch.setattr(shelly, "_ws_connect", connect)
+    probe.append(asyncio.create_task(shelly.async_probe(None, "sensor.invalid")))  # type: ignore[arg-type]
+    with pytest.raises(asyncio.CancelledError):
+        async with asyncio.timeout(5):
+            await probe[0]
+    assert probe[0].cancelled()
+    assert len(sockets) == 1
+    assert sockets[0].closed
+    _no_unretrieved(caplog)
 
 
 # --- probe -----------------------------------------------------------------
