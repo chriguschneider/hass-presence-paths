@@ -58,6 +58,18 @@ async def async_get_config_entry_diagnostics(
                 "data": dict(entry.data),
                 "options": dict(entry.options),
             },
+            # A sensor's unique_id is its device id, which carries its MAC
+            # (shellypresence-<mac>, docs/upstream.md); "unique_id" and
+            # "host" are both in TO_REDACT.
+            "subentries": [
+                {
+                    "type": subentry.subentry_type,
+                    "title": subentry.title,
+                    "unique_id": subentry.unique_id,
+                    "data": dict(subentry.data),
+                }
+                for subentry in entry.subentries.values()
+            ],
             "coordinator": {
                 "last_update_success": coordinator.last_update_success,
                 "last_exception": (

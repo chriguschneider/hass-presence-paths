@@ -6,6 +6,30 @@ DOMAIN = "presence_paths"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.0.1"
 
+# Subentries of a floor (ADR-0005).
+SUBENTRY_SENSOR = "sensor"
+
+# A sensor's pose on the plan (docs/engine.md, section 1).
+CONF_X = "x"
+CONF_Y = "y"
+CONF_HEADING = "heading"
+CONF_DX = "dx"
+CONF_DY = "dy"
+CONF_IGNORE = "ignore"
+
+# A box as the user enters it, x and y from/to, in metres.
+CONF_X_FROM = "x_from"
+CONF_Y_FROM = "y_from"
+CONF_X_TO = "x_to"
+CONF_Y_TO = "y_to"
+BOX_FIELDS = (CONF_X_FROM, CONF_Y_FROM, CONF_X_TO, CONF_Y_TO)
+
+# The optional parts of a floor (docs/engine.md, sections 4 and 5).
+CONF_FLOOR_BOX = "floor_box"
+CONF_DOOR = "door"
+CONF_PEOPLE = "people"
+CONF_GUESTS = "guests"
+
 # Shelly Presence Gen4, measured in docs/upstream.md unless noted.
 SHELLY_RPC_SRC = "presence_paths"
 SHELLY_MODEL = "S4SN-0U61X"

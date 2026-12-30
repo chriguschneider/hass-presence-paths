@@ -10,10 +10,116 @@
         "data_description": {
           "name": "For example: Top floor"
         }
+      },
+      "reconfigure": {
+        "title": "Change the floor",
+        "description": "Everything here is optional. Metres as on a plan seen from above: x to the right, y up.",
+        "data": {
+          "x_from": "Floor x from",
+          "y_from": "Floor y from",
+          "x_to": "Floor x to",
+          "y_to": "Floor y to",
+          "door": "Door contact",
+          "people": "People who live here",
+          "guests": "People without a phone are here"
+        },
+        "data_description": {
+          "x_from": "Sightings outside the floor's box are dropped. Leave all four empty for no box.",
+          "door": "While the door is closed, nobody can leave the floor unseen.",
+          "people": "Their phones tell how many people are at home.",
+          "guests": "Switch this on while guests or children without a phone are here."
+        }
       }
     },
+    "error": {
+      "box_incomplete": "Fill in all four values of the box, or none.",
+      "box_no_area": "The box has no area: from and to must differ for x and for y."
+    },
     "abort": {
-      "already_configured": "A floor with this name already exists."
+      "already_configured": "A floor with this name already exists.",
+      "reconfigure_successful": "The floor was changed."
+    }
+  },
+  "config_subentries": {
+    "sensor": {
+      "entry_type": "Sensor",
+      "initiate_flow": {
+        "user": "Add sensor",
+        "reconfigure": "Change sensor"
+      },
+      "step": {
+        "user": {
+          "title": "Add a sensor",
+          "description": "The address of a Shelly Presence Gen4 on your network.",
+          "data": {
+            "host": "Host"
+          },
+          "data_description": {
+            "host": "IP address or host name of the sensor."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the sensor",
+          "description": "The address of the sensor. It must still be the same device.",
+          "data": {
+            "host": "Host"
+          },
+          "data_description": {
+            "host": "IP address or host name of the sensor."
+          }
+        },
+        "details": {
+          "title": "Where the sensor is",
+          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up.",
+          "data": {
+            "name": "Name",
+            "x": "Position x",
+            "y": "Position y",
+            "heading": "Viewing direction",
+            "dx": "Correction x",
+            "dy": "Correction y",
+            "ignore": "Ignore boxes"
+          },
+          "data_description": {
+            "heading": "Degrees, counter-clockwise: 0 looks right, 90 looks up.",
+            "dx": "Measured by standing on known spots. Leave 0 if you have not measured it.",
+            "dy": "Measured by standing on known spots. Leave 0 if you have not measured it.",
+            "ignore": "Sightings of this sensor inside these boxes are dropped, for example reflections behind a wall."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "The sensor does not answer. Check the host and that the sensor is on Wi-Fi.",
+        "auth_enabled": "The sensor has authentication on. Switch off authentication on the sensor and try again.",
+        "not_presence_gen4": "This device answers, but it is not a Shelly Presence Gen4.",
+        "no_live_track": "The sensor's firmware cannot send positions. Update the firmware and try again.",
+        "wrong_device": "This host leads to a different device. Add that one as a new sensor instead.",
+        "box_incomplete": "Fill in all four values of every box.",
+        "box_no_area": "A box has no area: from and to must differ for x and for y.",
+        "unknown": "Unexpected error. The log has details."
+      },
+      "abort": {
+        "already_configured": "This sensor is already on a floor.",
+        "reconfigure_successful": "The sensor was changed."
+      }
+    }
+  },
+  "selector": {
+    "box": {
+      "fields": {
+        "x_from": {
+          "name": "x from"
+        },
+        "y_from": {
+          "name": "y from"
+        },
+        "x_to": {
+          "name": "x to"
+        },
+        "y_to": {
+          "name": "y to"
+        }
+      }
     }
   }
 }

@@ -10,10 +10,116 @@
         "data_description": {
           "name": "Zum Beispiel: Obergeschoss"
         }
+      },
+      "reconfigure": {
+        "title": "Stockwerk ändern",
+        "description": "Alles hier ist freiwillig. Meter wie auf einem Plan von oben: x nach rechts, y nach oben.",
+        "data": {
+          "x_from": "Stockwerk x von",
+          "y_from": "Stockwerk y von",
+          "x_to": "Stockwerk x bis",
+          "y_to": "Stockwerk y bis",
+          "door": "Türkontakt",
+          "people": "Personen, die hier wohnen",
+          "guests": "Personen ohne Handy sind da"
+        },
+        "data_description": {
+          "x_from": "Sichtungen ausserhalb des Stockwerks werden verworfen. Alle vier leer lassen für keine Begrenzung.",
+          "door": "Solange die Tür zu ist, kann niemand das Stockwerk ungesehen verlassen.",
+          "people": "Ihre Handys sagen, wie viele Personen zu Hause sind.",
+          "guests": "Einschalten, solange Gäste oder Kinder ohne Handy da sind."
+        }
       }
     },
+    "error": {
+      "box_incomplete": "Alle vier Werte des Rechtecks ausfüllen oder keinen.",
+      "box_no_area": "Das Rechteck hat keine Fläche: von und bis müssen sich bei x und bei y unterscheiden."
+    },
     "abort": {
-      "already_configured": "Ein Stockwerk mit diesem Namen gibt es schon."
+      "already_configured": "Ein Stockwerk mit diesem Namen gibt es schon.",
+      "reconfigure_successful": "Das Stockwerk wurde geändert."
+    }
+  },
+  "config_subentries": {
+    "sensor": {
+      "entry_type": "Sensor",
+      "initiate_flow": {
+        "user": "Sensor hinzufügen",
+        "reconfigure": "Sensor ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Sensor hinzufügen",
+          "description": "Die Adresse eines Shelly Presence Gen4 in deinem Netzwerk.",
+          "data": {
+            "host": "Host"
+          },
+          "data_description": {
+            "host": "IP-Adresse oder Hostname des Sensors."
+          }
+        },
+        "reconfigure": {
+          "title": "Sensor ändern",
+          "description": "Die Adresse des Sensors. Es muss dasselbe Gerät bleiben.",
+          "data": {
+            "host": "Host"
+          },
+          "data_description": {
+            "host": "IP-Adresse oder Hostname des Sensors."
+          }
+        },
+        "details": {
+          "title": "Wo der Sensor ist",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben.",
+          "data": {
+            "name": "Name",
+            "x": "Position x",
+            "y": "Position y",
+            "heading": "Blickrichtung",
+            "dx": "Korrektur x",
+            "dy": "Korrektur y",
+            "ignore": "Ignorierte Rechtecke"
+          },
+          "data_description": {
+            "heading": "Grad, im Gegenuhrzeigersinn: 0 schaut nach rechts, 90 nach oben.",
+            "dx": "Gemessen, indem man auf bekannten Punkten steht. 0 lassen, wenn nicht gemessen.",
+            "dy": "Gemessen, indem man auf bekannten Punkten steht. 0 lassen, wenn nicht gemessen.",
+            "ignore": "Sichtungen dieses Sensors in diesen Rechtecken werden verworfen, zum Beispiel Spiegelungen hinter einer Wand."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Der Sensor antwortet nicht. Prüfe den Host und ob der Sensor im WLAN ist.",
+        "auth_enabled": "Auf dem Sensor ist die Authentifizierung eingeschaltet. Schalte die Authentifizierung auf dem Sensor aus und versuche es nochmals.",
+        "not_presence_gen4": "Dieses Gerät antwortet, ist aber kein Shelly Presence Gen4.",
+        "no_live_track": "Die Firmware des Sensors kann keine Positionen senden. Aktualisiere die Firmware und versuche es nochmals.",
+        "wrong_device": "Dieser Host führt zu einem anderen Gerät. Füge es stattdessen als neuen Sensor hinzu.",
+        "box_incomplete": "Alle vier Werte jedes Rechtecks ausfüllen.",
+        "box_no_area": "Ein Rechteck hat keine Fläche: von und bis müssen sich bei x und bei y unterscheiden.",
+        "unknown": "Unerwarteter Fehler. Details stehen im Log."
+      },
+      "abort": {
+        "already_configured": "Dieser Sensor ist schon auf einem Stockwerk.",
+        "reconfigure_successful": "Der Sensor wurde geändert."
+      }
+    }
+  },
+  "selector": {
+    "box": {
+      "fields": {
+        "x_from": {
+          "name": "x von"
+        },
+        "y_from": {
+          "name": "y von"
+        },
+        "x_to": {
+          "name": "x bis"
+        },
+        "y_to": {
+          "name": "y bis"
+        }
+      }
     }
   }
 }

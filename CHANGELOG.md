@@ -9,6 +9,17 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Add, change and remove Shelly Presence Gen4 sensors on a floor's page:
+  the host is checked first and every problem is explained next to it, then
+  the sensor's position, viewing direction, correction and ignore boxes.
+  The same sensor cannot be on two floors.
+- Change a floor: its box, a door contact, the people who live here and a
+  switch for people without a phone, such as guests or children. Every part
+  is optional and can be emptied again.
+- Diagnostics leave out each sensor's host and device id.
+
 ### Under the hood
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
