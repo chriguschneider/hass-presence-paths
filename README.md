@@ -78,6 +78,7 @@ features.
 | People | each place, the floor | How many people are there; `unknown` as above. |
 | Reason (`enum`, diagnostic) | each place | Why the place is in its state: `seen`, `held`, `witness`, `path_out`, `elsewhere`, `nobody_home`, `emergency_exit`, `unknown`. |
 | Connected (`connectivity`, diagnostic) | each sensor | Whether the connection to the sensor is up. |
+| Recording (`enum`, diagnostic) | the floor | `on` while a recording runs, else `off`. Attribute: `ends`. |
 
 Every place and sensor is a device of its own. Positions are never an
 attribute. `last_seen` is only written together with another change, so it
@@ -100,6 +101,37 @@ automation:
 
 `unknown` does not match `to: "off"`, so a sensor that is offline never
 switches a light off.
+
+## Recording a scene
+
+When a place was wrong, a recording shows what the engine got and lets you
+replay it. It is off by default and never starts on its own.
+
+> **A recording shows how people live:** when they sleep, work, shower and
+> leave the house, second by second. Keep it private. **Do not attach it to
+> a public issue.** Describe what went wrong instead, or quote what
+> `scripts/replay.py` prints.
+
+- Start: Developer tools → Actions → *Presence Paths: Start recording*,
+  choose the floor and a duration from 1 minute to 24 hours (1 hour by
+  default). Only an administrator may run it.
+- Stop: *Presence Paths: Stop recording*. The end time, a restart and a
+  reload of the floor also end it. At 200 MB it stops and a repair says so.
+- The floor's *Recording* sensor shows whether one runs and when it ends.
+- Files: `<config>/presence_paths/recordings/`, one JSON line per second.
+  The first line holds the floor's configuration without hosts and names.
+  They are never deleted for you.
+
+Replay a recording through the engine on any computer with Python and a copy
+of this repository; Home Assistant is not needed:
+
+```
+python3 scripts/replay.py <file>            # every change of a place
+python3 scripts/replay.py <file> --compare  # only where it differs
+```
+
+The replay starts from the counts saved at the start of the recording, so its
+first minute can differ from what was recorded.
 
 ## AI-assisted development
 

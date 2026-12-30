@@ -18,6 +18,11 @@ by hand (`mock_upstream["Study"].feed((track_id, x, y))`, `set_connected`).
 coordinates are the plan's and a 1 x 1 m desk; Alex sits down, lies still or
 walks away while time is advanced with `freezer`.
 
+`test_recording.py` records that scene (with a witness and a door contact)
+through the actions into a temporary config folder, then replays the file
+with `scripts/replay.py --compare`. Its sensor and place have ids that differ
+from their names, so a name that leaks into the file is found.
+
 ## Fixtures
 
 Scenes in `tests/fixtures/` are **synthetic**: invented rooms and people,

@@ -47,6 +47,13 @@ release notes.
   longer jumps with every path that starts or ends.
 - The form of a place says correctly what a witness does: it keeps the place
   occupied, and turning off does not empty it.
+- Record a scene to find out later why a place was wrong: the actions
+  *Start recording* (1 minute to 24 hours, 1 hour by default) and *Stop
+  recording*, for administrators only. A floor's *Recording* sensor shows
+  whether one runs and when it ends; a restart ends it, and at 200 MB it
+  stops with a repair. `scripts/replay.py` replays a recording and, with
+  `--compare`, shows where the engine now decides differently. A recording
+  shows how people live: never attach it to a public issue.
 
 ### Under the hood
 
