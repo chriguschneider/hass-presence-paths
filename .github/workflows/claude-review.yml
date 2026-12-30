@@ -64,7 +64,7 @@ jobs:
       # the list. Start with audit, switch to block once a few runs show the
       # full list (docs/agent-automation.md). Must stay the first step.
       - name: Harden the runner
-        uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
           allowed-endpoints: >
@@ -172,7 +172,7 @@ jobs:
         # No verdict counts as an objection (next step).
         continue-on-error: true
         timeout-minutes: 15
-        uses: anthropics/claude-code-action@5eb090f3c3afd701a0672cd32981197ca27688f6 # v1.0.253
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "claude,github-actions"
@@ -272,7 +272,7 @@ jobs:
       - name: Review, fix (bounded), decide
         id: review
         if: steps.token.outputs.present == 'true' && steps.sync.outputs.redo != 'true' && steps.verdict.outputs.may_merge == 'true'
-        uses: anthropics/claude-code-action@5eb090f3c3afd701a0672cd32981197ca27688f6 # v1.0.253
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # after-agent-run.sh starts this review with the workflow token
@@ -402,7 +402,7 @@ jobs:
         if: steps.token.outputs.present == 'true' && steps.sync.outputs.redo != 'true' && steps.final.outputs.head != ''
         continue-on-error: true
         timeout-minutes: 5
-        uses: anthropics/claude-code-action@5eb090f3c3afd701a0672cd32981197ca27688f6 # v1.0.253
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "claude,github-actions"
