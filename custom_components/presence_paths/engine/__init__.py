@@ -3,3 +3,126 @@
 No Home Assistant imports and no clock: the caller passes the time in, so a
 recording replays exactly like the live stream.
 """
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
+from typing import Any
+
+from .floor import Floor, FloorConfig, FloorState
+from .fusion import fuse
+from .geometry import Sighting, to_plan
+from .places import Place, PlaceState
+from .tracks import Track, Tracker
+
+__all__ = ["Engine", "EngineState", "Step", "replay"]
+
+
+@dataclass(frozen=True)
+class EngineState:
+    """Everything one step decided: the floor, every place by id, the tracks."""
+
+    floor: FloorState
+    places: Mapping[str, PlaceState]
+    tracks: tuple[Track, ...]
+
+
+@dataclass(frozen=True)
+class Step:
+    """The input of one step, as a recording keeps it."""
+
+    now: float
+    sightings: tuple[Sighting, ...] = ()
+    home: int | None = None
+    witnesses: frozenset[str] = frozenset()
+    offline: frozenset[str] = frozenset()
+    door_closed: bool | None = None
+
+
+class Engine:
+    """Geometry, fusion, tracks, places and floor in one step (docs/engine.md).
+
+    A place without `sensors` is covered by every sensor of the floor, so an
+    offline sensor never lets it be reported empty (ADR-0004).
+    """
+
+    def __init__(
+        self, config: FloorConfig, snapshot: Mapping[str, Any] | None = None
+    ) -> None:
+        self.config = config
+        saved = snapshot if isinstance(snapshot, Mapping) else {}
+        saved_places = saved.get("places")
+        if not isinstance(saved_places, Mapping):
+            saved_places = {}
+        all_sensors = frozenset(config.sensors)
+        self._tracker = Tracker()
+        self._places: dict[str, Place] = {}
+        for place in config.places:
+            if not place.sensors:
+                place = replace(place, sensors=all_sensors)
+            saved_place = saved_places.get(place.id)
+            self._places[place.id] = Place(
+                place, saved_place if isinstance(saved_place, Mapping) else None
+            )
+        saved_floor = saved.get("floor")
+        self._floor = Floor(
+            config, saved_floor if isinstance(saved_floor, Mapping) else None
+        )
+
+    def step(
+        self,
+        now: float,
+        sightings: Iterable[Sighting],
+        *,
+        home: int | None = None,
+        witnesses: Collection[str] = (),
+        offline: Collection[str] = (),
+        door_closed: bool | None = None,
+    ) -> EngineState:
+        """Run one step.
+
+        `sightings` are in sensor coordinates, `witnesses` the ids of the
+        places whose witness is on, `offline` the ids of the sensors that
+        count as offline now. `door_closed` is None without a door contact or
+        while its state is unknown.
+        """
+        cfg = self.config
+        points = fuse(to_plan(sightings, cfg.sensors, cfg.box))
+        tracks = tuple(self._tracker.step(now, points))
+        offline = frozenset(offline)
+        places = {
+            pid: place.step(
+                now, tracks, home=home, witness=pid in witnesses, offline=offline
+            )
+            for pid, place in self._places.items()
+        }
+        floor = self._floor.step(
+            now,
+            tracks,
+            places.values(),
+            home=home,
+            offline=offline,
+            door_closed=door_closed,
+        )
+        return EngineState(floor, places, tracks)
+
+    def snapshot(self) -> dict[str, Any]:
+        """Plain JSON types to restore after a restart. Never a position."""
+        return {
+            "floor": self._floor.snapshot(),
+            "places": {pid: p.snapshot() for pid, p in self._places.items()},
+        }
+
+
+def replay(engine: Engine, steps: Iterable[Step]) -> Iterator[EngineState]:
+    """Feed recorded steps to `engine` and yield the state after each."""
+    for step in steps:
+        yield engine.step(
+            step.now,
+            step.sightings,
+            home=step.home,
+            witnesses=step.witnesses,
+            offline=step.offline,
+            door_closed=step.door_closed,
+        )

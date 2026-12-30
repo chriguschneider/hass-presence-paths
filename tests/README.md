@@ -45,3 +45,19 @@ and a place. The scenes of `test_engine_places.py` use an invented desk
 | `test_offline_*`, `test_another_sensor_*` | A covering sensor goes offline | Unknown, then the old count; another sensor seeing someone keeps it occupied |
 | `test_without_saved_state_*`, `test_saved_state_*` | Start with and without a snapshot | Unknown until seen or the exit time; a snapshot restores the count |
 | `test_release_delay_*` | Alex leaves the bed and comes back within the delay | Never published empty; without return, published empty after the delay |
+
+`steps()` turns a scene into engine steps in sensor coordinates, with a bias
+per sensor so two sensors disagree like real ones, and `run_engine()` replays
+them. The scenes of `test_engine_floor.py` use an invented floor of 10 x 6 m
+with a sensor in each lower corner, a desk and a bed for two:
+
+| Scene | What happens | What it proves |
+|---|---|---|
+| `test_closed_door_*`, `test_opened_door_*` | Alex is seen for 10 s in the hall and lies there unseen for 3 h | Closed door holds; opening empties at once or 5 min after the last sighting |
+| `test_door_closed_after_someone_left_*` | Alex leaves, then the door closes | A door closed with nobody seen behind it does not hold |
+| `test_without_a_closed_door_*` | Same, door open or unknown | Empty 5 min after the last sighting |
+| `test_an_occupied_place_*`, `test_nobody_home_*`, `test_emergency_exit_*` | Alex at the desk; `home` 0 with a closed door | A place holds the floor; `nobody_home` 10 min after the last sighting; the floor's exit time |
+| `test_offline_*`, `test_an_unknown_place_*` | A sensor goes offline; start without a saved state | Empty becomes unknown, occupied stays |
+| `test_count_*`, `test_two_seen_at_once_*` | Sam in bed unseen, Alex at the desk | Sum of places, at most `home`, at least the number seen |
+| `test_two_sensors_*`, `test_replay_*`, `test_snapshot_*` | Sam goes to bed, Alex works and leaves; sensors 0.6 m apart | Right counts at every checkpoint, identical replays, a snapshot goes on |
+| `test_a_day_with_four_people_*` | Four people repeat an hour for 24 h | The engine replays a day well under 60 s |

@@ -157,10 +157,29 @@ last 20 s. It stays occupied
 A door that opens does not empty the floor by itself, it only ends the hold: the
 5 min run from the last sighting.
 
-The floor is unknown when it is not occupied and one of its sensors is offline.
+The door holds only when someone was seen while it was closed: whoever leaves
+and closes the door from outside is not held.
+
+The floor is unknown when it is not occupied and one of its sensors is offline,
+or one of its places is unknown (for example after a start without a saved
+state): an unknown bed may hold a sleeping person.
 
 Its count is the sum of its places, at most `home` when that is known, or the
-number of people seen now if that is larger.
+number of people seen now if that is larger. An occupied floor counts at least
+one.
+
+A place without its own sensors is covered by every sensor of the floor.
+
+### What is published
+
+`count`, `occupied` and a `reason`: `seen` (3 of the last 20 s), `place` (a
+place is occupied), `door` (held by the closed door), `recent` (within the
+5 min), `timeout`, `nobody_home`, `emergency_exit` (why it is empty),
+`unknown`.
+
+`Engine.snapshot()` keeps every place's snapshot and, for the floor, whether it
+is occupied, whether the door holds, the last sighting and the reason. No
+position and no track.
 
 ## Not decided yet
 

@@ -24,6 +24,9 @@ release notes.
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
   hands over every position; not wired into the integration yet.
+- The engine decides for the whole floor in one step: sensor positions to
+  paths, places and the floor with its door contact; recorded steps replay
+  exactly. Not wired into the integration yet.
 
 ## [v0.0.1] — 2026-12-30
 
