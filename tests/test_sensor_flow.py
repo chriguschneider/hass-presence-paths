@@ -372,6 +372,21 @@ async def test_floor_reconfigure_sets_and_empties_the_optional_parts(
     assert dict(floor.data) == {CONF_NAME: "Top floor"}
 
 
+async def test_floor_reconfigure_reloads_once(
+    hass: HomeAssistant, floor, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The update listener reloads; a second reload would only disturb."""
+    assert floor.update_listeners
+    result = await floor.start_reconfigure_flow(hass)
+    with patch.object(
+        hass.config_entries, "async_reload", wraps=hass.config_entries.async_reload
+    ) as reload:
+        await hass.config_entries.flow.async_configure(result["flow_id"], FLOOR_PARTS)
+        await hass.async_block_till_done()
+    assert reload.call_count == 1
+    assert "has an update listener" not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("box", "error"),
     [
