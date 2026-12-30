@@ -1,0 +1,452 @@
+"""Recording a scene on request, and replaying it (issue #14).
+
+The plan is that of ``test_coordinator.py``: Alex sits at a desk in a study
+and walks away. Subentry ids differ from the names here, so a name in the
+file is easy to find.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+import voluptuous as vol
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.presence_paths import coordinator as coordinator_mod
+from custom_components.presence_paths import recorder
+from custom_components.presence_paths.const import (
+    CONF_BOX,
+    CONF_DOOR,
+    CONF_HEADING,
+    CONF_PEOPLE,
+    CONF_SENSORS,
+    CONF_WITNESSES,
+    DOMAIN,
+)
+from custom_components.presence_paths.coordinator import (
+    IntegrationCoordinator,
+    recording_full_issue,
+)
+from custom_components.presence_paths.engine import Step
+from custom_components.presence_paths.engine.floor import FloorConfig
+from custom_components.presence_paths.engine.geometry import Box, Pose, Sensor, Sighting
+from custom_components.presence_paths.engine.places import PlaceConfig
+from custom_components.presence_paths.engine.recording import (
+    config_from_json,
+    config_to_json,
+    step_from_json,
+    step_to_json,
+)
+from scripts import replay
+
+from .conftest import FakeUpstream
+from .test_coordinator import AT_DESK, AWAY, _box, _run, _setup
+from .test_model import floor, place, sensor
+
+SENSOR_ID = "01JSENSOR0000000000000000A"
+PLACE_ID = "01JPLACE00000000000000000B"
+HOST = "192.0.2.10"  # tests/test_model.py, TEST-NET-1
+RECORDING = "sensor.top_floor_recording"
+WITNESS = "binary_sensor.pc_in_use"
+DOOR = "binary_sensor.front_door"
+
+
+@pytest.fixture(autouse=True)
+def config_dir(hass: HomeAssistant, tmp_path: Path) -> Path:
+    """Recordings go to a fresh config folder, not the shared test one."""
+    hass.config.config_dir = str(tmp_path)
+    return tmp_path
+
+
+def _entry(hass: HomeAssistant) -> MockConfigEntry:
+    hass.states.async_set("person.alex", "home")
+    hass.states.async_set(WITNESS, "off")
+    hass.states.async_set(DOOR, "off")
+    return floor(
+        hass,
+        sensor(SENSOR_ID, "Study", **{CONF_HEADING: 90.0}),
+        place(
+            PLACE_ID,
+            "Desk",
+            **{
+                CONF_BOX: _box(1.0, 2.0, 2.0, 3.0),
+                CONF_SENSORS: [SENSOR_ID],
+                CONF_WITNESSES: [WITNESS],
+            },
+        ),
+        **{CONF_PEOPLE: ["person.alex"], CONF_DOOR: DOOR},
+    )
+
+
+async def _start(
+    hass: HomeAssistant, entry: MockConfigEntry, context: Context | None = None, **data
+) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        "start_recording",
+        {"floor": entry.entry_id, **data},
+        blocking=True,
+        context=context,
+    )
+    await hass.async_block_till_done()
+
+
+async def _stop(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    await hass.services.async_call(
+        DOMAIN, "stop_recording", {"floor": entry.entry_id}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+def _file(coordinator: IntegrationCoordinator, config_dir: Path) -> Path:
+    files = list((config_dir / DOMAIN / "recordings").glob("*.jsonl"))
+    assert len(files) == 1
+    return files[0]
+
+
+def _lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+async def _scene(hass: HomeAssistant, freezer: FrozenDateTimeFactory, upstream) -> None:
+    """Alex sits at the desk, then walks away."""
+    await _run(hass, freezer, 8, upstream, AT_DESK)
+    await _run(hass, freezer, 30, upstream, AWAY)
+
+
+async def test_start_record_stop(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    assert hass.states.get(RECORDING).state == "off"
+    assert hass.states.get(RECORDING).attributes["ends"] is None
+    assert not (config_dir / DOMAIN).exists()
+
+    await _start(hass, entry, duration={"minutes": 10})
+    state = hass.states.get(RECORDING)
+    assert state.state == "on"
+    assert state.attributes["ends"] is not None
+
+    await _scene(hass, freezer, mock_upstream)
+    await _stop(hass, entry)
+    assert coordinator.recording is None
+    assert hass.states.get(RECORDING).state == "off"
+
+    lines = _lines(_file(coordinator, config_dir))
+    header, steps = lines[0], lines[1:]
+    assert header["format"] == 1
+    assert set(header["config"]["sensors"]) == {SENSOR_ID}
+    assert [p["id"] for p in header["config"]["places"]] == [PLACE_ID]
+    assert len(steps) == 38
+    assert steps[0]["sightings"] == [[SENSOR_ID, *AT_DESK]]
+    assert steps[0]["home"] == 1
+    assert steps[0]["witnesses"] == []
+    assert steps[0]["offline"] == []
+    assert steps[0]["door"] is True
+    changed = [
+        s["changes"]["places"][PLACE_ID]
+        for s in steps
+        if "places" in s.get("changes", {})
+    ]
+    assert [(c["occupied"], c["reason"]) for c in changed] == [
+        (True, "seen"),
+        (False, "path_out"),
+    ]
+
+    # Stopping again does nothing.
+    await _stop(hass, entry)
+
+
+async def test_no_host_device_id_or_name_in_the_file(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _scene(hass, freezer, mock_upstream)
+    await _stop(hass, entry)
+
+    raw = _file(coordinator, config_dir).read_text()
+    assert HOST not in raw
+    lowered = raw.lower()
+    # A sensor's device id is shellypresence-<mac> (docs/upstream.md).
+    assert "shellypresence" not in lowered
+    for name in ("top floor", "study", "desk", "alex", WITNESS, DOOR, "person."):
+        assert name not in lowered
+
+
+async def test_ends_by_time(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry, duration={"minutes": 1})
+    await _run(hass, freezer, 59)
+    assert coordinator.recording is not None
+
+    await _run(hass, freezer, 5)
+    assert coordinator.recording is None
+    assert hass.states.get(RECORDING).state == "off"
+    lines = _lines(_file(coordinator, config_dir))
+    assert lines[-1]["t"] >= lines[0]["until"]
+    assert len(lines) == 1 + 60
+
+
+async def test_ends_by_restart(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _run(hass, freezer, 5, mock_upstream, AT_DESK)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert coordinator.recording is None
+    assert entry.runtime_data.coordinator.recording is None
+    assert hass.states.get(RECORDING).state == "off"
+    # Every step until the restart was written.
+    assert len(_lines(_file(coordinator, config_dir))) == 1 + 5
+
+
+async def test_stops_at_the_size_limit(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    with patch.object(coordinator_mod, "MAX_BYTES", 4000):
+        await _start(hass, entry)
+    await _run(hass, freezer, 60, mock_upstream, AT_DESK)
+
+    assert coordinator.recording is None
+    assert hass.states.get(RECORDING).state == "off"
+    path = _file(coordinator, config_dir)
+    assert 3000 < path.stat().st_size <= 4000
+    issue = ir.async_get(hass).async_get_issue(
+        DOMAIN, recording_full_issue(entry.entry_id)
+    )
+    assert issue is not None
+    assert issue.translation_placeholders == {"floor": "Top floor", "size": "0.004 MB"}
+
+    # A reload keeps the issue, a new recording clears it.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, recording_full_issue(entry.entry_id))
+    freezer.tick(timedelta(seconds=1))
+    await _start(hass, entry)
+    assert not registry.async_get_issue(DOMAIN, recording_full_issue(entry.entry_id))
+    await _stop(hass, entry)
+
+
+async def test_non_admin_is_refused(
+    hass: HomeAssistant, hass_read_only_user, mock_upstream: FakeUpstream
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    context = Context(user_id=hass_read_only_user.id)
+    with pytest.raises(Unauthorized):
+        await _start(hass, entry, context)
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "stop_recording",
+            {"floor": entry.entry_id},
+            blocking=True,
+            context=context,
+        )
+    assert coordinator.recording is None
+
+
+@pytest.mark.parametrize(
+    "duration", [{"seconds": 59}, {"hours": 24, "seconds": 1}, {"hours": -1}]
+)
+async def test_duration_is_checked(
+    hass: HomeAssistant, mock_upstream: FakeUpstream, duration: dict[str, int]
+) -> None:
+    entry = _entry(hass)
+    await _setup(hass, entry)
+    with pytest.raises(vol.Invalid):
+        await _start(hass, entry, duration=duration)
+
+
+async def test_default_duration_is_one_hour(
+    hass: HomeAssistant, mock_upstream: FakeUpstream
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    recording = coordinator.recording
+    assert recording is not None
+    header = _lines(recording.path)[0]
+    assert header["until"] - header["start"] == 3600
+    await _stop(hass, entry)
+
+
+async def test_wrong_floor_and_second_start(
+    hass: HomeAssistant, mock_upstream: FakeUpstream
+) -> None:
+    entry = _entry(hass)
+    await _setup(hass, entry)
+    other = MockConfigEntry(domain="sun", title="Sun")
+    other.add_to_hass(hass)
+    with pytest.raises(ServiceValidationError) as err:
+        await _start(hass, other)
+    assert err.value.translation_key == "unknown_floor"
+
+    await _start(hass, entry)
+    with pytest.raises(ServiceValidationError) as err:
+        await _start(hass, entry)
+    assert err.value.translation_key == "already_recording"
+    await _stop(hass, entry)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    with pytest.raises(ServiceValidationError) as err:
+        await _start(hass, entry)
+    assert err.value.translation_key == "floor_not_loaded"
+
+
+async def test_files_are_written_in_the_executor(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+) -> None:
+    loop_thread = threading.get_ident()
+    threads: list[int] = []
+    create, append = recorder._create, recorder._append
+
+    def spy(func):
+        def wrapper(*args):
+            threads.append(threading.get_ident())
+            return func(*args)
+
+        return wrapper
+
+    entry = _entry(hass)
+    await _setup(hass, entry)
+    with (
+        patch.object(recorder, "_create", spy(create)),
+        patch.object(recorder, "_append", spy(append)),
+    ):
+        await _start(hass, entry)
+        await _run(hass, freezer, 5, mock_upstream, AT_DESK)
+        await _stop(hass, entry)
+    assert threads
+    assert loop_thread not in threads
+
+
+async def test_replay_shows_no_difference(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _scene(hass, freezer, mock_upstream)
+    # Alex comes back while the witness is on, then the door opens.
+    hass.states.async_set(WITNESS, "on")
+    await _run(hass, freezer, 10, mock_upstream, AT_DESK)
+    await _run(hass, freezer, 30)
+    hass.states.async_set(DOOR, "on")
+    await _run(hass, freezer, 5)
+    await _stop(hass, entry)
+    path = _file(coordinator, config_dir)
+
+    assert replay.main([str(path), "--compare"]) == 0
+    assert capsys.readouterr().out.strip() == "no difference"
+
+    assert replay.main([str(path)]) == 0
+    printed = capsys.readouterr().out
+    assert f"{PLACE_ID}: occupied, 1 people, seen" in printed
+    assert f"{PLACE_ID}: empty, 0 people, path_out" in printed
+    assert "floor: " in printed
+
+
+async def test_replay_finds_a_difference(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _scene(hass, freezer, mock_upstream)
+    await _stop(hass, entry)
+    path = _file(coordinator, config_dir)
+
+    # The same steps with a longer stay before a place counts someone.
+    lines = _lines(path)
+    lines[0]["config"]["places"][0]["enter_s"] = 9
+    lines[0]["config"]["places"][0]["enter_window_s"] = 10
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    assert replay.main([str(path), "--compare"]) == 1
+    out = capsys.readouterr().out
+    assert f"{PLACE_ID}: recorded occupied, 1 people, seen, replayed" in out
+    assert out.strip().endswith("differences")
+
+
+def test_config_and_steps_round_trip() -> None:
+    config = FloorConfig(
+        box=Box(0.0, 0.0, 10.0, 6.0),
+        sensors={
+            "a": Sensor(Pose(0.0, 0.0, 45.0, 0.1, -0.2), (Box(1.0, 1.0, 2.0, 2.0),)),
+            "b": Sensor(Pose(10.0, 0.0, 135.0)),
+        },
+        places=(
+            PlaceConfig(
+                id="p",
+                box=Box(1.0, 2.0, 2.0, 3.0),
+                exit_after_s=900.0,
+                capacity=2,
+                enter_s=15,
+                enter_window_s=30,
+                release_delay_s=30.0,
+                sensors=frozenset({"a", "b"}),
+            ),
+        ),
+        hold_s=120.0,
+        exit_after_s=3600.0,
+    )
+    assert config_from_json(json.loads(json.dumps(config_to_json(config)))) == config
+
+    step = Step(
+        1767225600.25,
+        (Sighting("a", 1.37, 2.61), Sighting("b", -0.1, 3.0)),
+        home=2,
+        witnesses=frozenset({"p"}),
+        offline=frozenset({"b"}),
+        door_closed=False,
+    )
+    assert step_from_json(json.loads(json.dumps(step_to_json(step)))) == step

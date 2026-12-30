@@ -1,0 +1,160 @@
+"""The JSON lines of a recording (issue #14, ADR-0006).
+
+The first line holds the format, the floor's configuration and the engine's
+snapshot; every further line holds one step's input and the changes it made.
+Pure functions, shared by the integration (writing) and `scripts/replay.py`
+(reading), so both always agree on the format.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from . import EngineState, Step
+from .floor import FloorConfig
+from .geometry import Box, Pose, Sensor, Sighting
+from .places import PlaceConfig
+
+FORMAT = 1
+
+Published = dict[str, Any]
+
+
+def box_to_json(box: Box) -> list[float]:
+    return [box.x_min, box.y_min, box.x_max, box.y_max]
+
+
+def box_from_json(raw: Any) -> Box:
+    x_min, y_min, x_max, y_max = raw
+    return Box(float(x_min), float(y_min), float(x_max), float(y_max))
+
+
+def config_to_json(config: FloorConfig) -> dict[str, Any]:
+    """The floor as the engine sees it: ids and numbers, no host, no name."""
+    return {
+        "box": None if config.box is None else box_to_json(config.box),
+        "sensors": {
+            sensor_id: {
+                "x": sensor.pose.x,
+                "y": sensor.pose.y,
+                "heading": sensor.pose.heading,
+                "dx": sensor.pose.dx,
+                "dy": sensor.pose.dy,
+                "ignore": [box_to_json(box) for box in sensor.ignore],
+            }
+            for sensor_id, sensor in config.sensors.items()
+        },
+        "places": [
+            {
+                "id": place.id,
+                "box": box_to_json(place.box),
+                "exit_after_s": place.exit_after_s,
+                "capacity": place.capacity,
+                "enter_s": place.enter_s,
+                "enter_window_s": place.enter_window_s,
+                "release_delay_s": place.release_delay_s,
+                "sensors": sorted(place.sensors),
+            }
+            for place in config.places
+        ],
+        "hold_s": config.hold_s,
+        "exit_after_s": config.exit_after_s,
+    }
+
+
+def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
+    """The inverse of `config_to_json`."""
+    return FloorConfig(
+        box=None if raw.get("box") is None else box_from_json(raw["box"]),
+        sensors={
+            sensor_id: Sensor(
+                Pose(
+                    float(s["x"]),
+                    float(s["y"]),
+                    float(s["heading"]),
+                    float(s["dx"]),
+                    float(s["dy"]),
+                ),
+                tuple(box_from_json(box) for box in s["ignore"]),
+            )
+            for sensor_id, s in raw["sensors"].items()
+        },
+        places=tuple(
+            PlaceConfig(
+                id=p["id"],
+                box=box_from_json(p["box"]),
+                exit_after_s=float(p["exit_after_s"]),
+                capacity=int(p["capacity"]),
+                enter_s=int(p["enter_s"]),
+                enter_window_s=int(p["enter_window_s"]),
+                release_delay_s=float(p["release_delay_s"]),
+                sensors=frozenset(p["sensors"]),
+            )
+            for p in raw["places"]
+        ),
+        hold_s=float(raw["hold_s"]),
+        exit_after_s=float(raw["exit_after_s"]),
+    )
+
+
+def step_to_json(step: Step) -> dict[str, Any]:
+    """One step's input. Sightings stay in sensor coordinates."""
+    return {
+        "t": step.now,
+        "sightings": [[s.sensor, s.x, s.y] for s in step.sightings],
+        "home": step.home,
+        "witnesses": sorted(step.witnesses),
+        "offline": sorted(step.offline),
+        "door": step.door_closed,
+    }
+
+
+def step_from_json(raw: Mapping[str, Any]) -> Step:
+    """The inverse of `step_to_json`; other keys of the line are ignored."""
+    return Step(
+        float(raw["t"]),
+        tuple(
+            Sighting(str(sensor), float(x), float(y))
+            for sensor, x, y in raw["sightings"]
+        ),
+        home=raw.get("home"),
+        witnesses=frozenset(raw.get("witnesses") or ()),
+        offline=frozenset(raw.get("offline") or ()),
+        door_closed=raw.get("door"),
+    )
+
+
+def published(state: EngineState) -> Published:
+    """What a recording compares: count, occupied and reason of each part.
+
+    `since` and `last_seen` are left out: they follow from the steps.
+    """
+
+    def part(value: Any) -> dict[str, Any]:
+        return {
+            "count": value.count,
+            "occupied": value.occupied,
+            "reason": value.reason.value,
+        }
+
+    return {
+        "floor": part(state.floor),
+        "places": {pid: part(place) for pid, place in state.places.items()},
+    }
+
+
+def changes(before: Published | None, after: Published) -> Published:
+    """The parts of `after` that differ from `before`; empty when none does."""
+    before = before or {"floor": None, "places": {}}
+    diff: Published = {}
+    if after["floor"] != before["floor"]:
+        diff["floor"] = after["floor"]
+    places = {
+        pid: value
+        for pid, value in after["places"].items()
+        if before["places"].get(pid) != value
+    }
+    if places:
+        diff["places"] = places
+    return diff

@@ -222,6 +222,18 @@
           "emergency_exit": "Emergency exit time passed",
           "unknown": "Unknown"
         }
+      },
+      "recording": {
+        "name": "Recording",
+        "state": {
+          "off": "Off",
+          "on": "Recording"
+        },
+        "state_attributes": {
+          "ends": {
+            "name": "Ends"
+          }
+        }
       }
     }
   },
@@ -233,6 +245,50 @@
     "invalid_subentry": {
       "title": "{name} cannot be used",
       "description": "{name} on {floor} is left out because its settings cannot be used ({error}). Change it, or remove it and add it again."
+    },
+    "recording_full": {
+      "title": "Recording of {floor} stopped",
+      "description": "The recording of {floor} reached {size} and was stopped. The file is in the folder presence_paths/recordings of your configuration. Delete what you no longer need, and start a shorter recording if you need another one."
+    }
+  },
+  "services": {
+    "start_recording": {
+      "name": "Start recording",
+      "description": "Records what the engine of a floor gets as input, one line per second, to find out later why a place was wrong. The file shows how people live: keep it private and never attach it to a public issue.",
+      "fields": {
+        "floor": {
+          "name": "Floor",
+          "description": "The floor to record."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long to record, from 1 minute to 24 hours. A restart ends the recording earlier."
+        }
+      }
+    },
+    "stop_recording": {
+      "name": "Stop recording",
+      "description": "Ends the recording of a floor now.",
+      "fields": {
+        "floor": {
+          "name": "Floor",
+          "description": "The floor whose recording ends."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_floor": {
+      "message": "This is not a floor of Presence Paths."
+    },
+    "floor_not_loaded": {
+      "message": "{floor} is not loaded."
+    },
+    "already_recording": {
+      "message": "A recording of {floor} is already running. Stop it first."
+    },
+    "cannot_record": {
+      "message": "The recording of {floor} cannot be written. The log has details."
     }
   }
 }

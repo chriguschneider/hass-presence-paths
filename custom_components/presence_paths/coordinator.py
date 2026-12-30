@@ -28,6 +28,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -41,9 +42,10 @@ from .const import (
     DOMAIN,
     SUBENTRY_SENSOR,
 )
-from .engine import Engine, EngineState
+from .engine import Engine, EngineState, Step
 from .engine.geometry import Sighting as PlanSighting
 from .model import FloorModel
+from .recorder import MAX_BYTES, Recording
 from .sources import Sighting, Source
 from .sources.shelly import ShellySource
 
@@ -79,6 +81,11 @@ type IntegrationConfigEntry = ConfigEntry[IntegrationData]
 def storage_key(entry: ConfigEntry) -> str:
     """The file in ``.storage`` that keeps a floor's snapshot."""
     return f"{DOMAIN}.{entry.entry_id}"
+
+
+def recording_full_issue(entry_id: str) -> str:
+    """The repair issue of a recording that stopped at the size limit."""
+    return f"{entry_id}_recording_full"
 
 
 def people_home(
@@ -188,6 +195,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_stop: Callable[[], None] | None = None
         self._saved_snapshot: dict[str, Any] | None = None
         self._save_scheduled = False
+        self._last_state: EngineState | None = None
+        # Only while the user asked for one (ADR-0002); a restart ends it.
+        self.recording: Recording | None = None
         self.data = None  # type: ignore[assignment]
 
     @property
@@ -241,11 +251,13 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_stop = None
         await self._async_stop_sources()
         self._pending.clear()
+        await self.async_stop_recording()
         await self._store.async_save(self._to_store())
 
     async def _async_on_hass_stop(self, _event: Event) -> None:
         self._unsub_stop = None
         await self._async_stop_sources()
+        await self.async_stop_recording()
         # A delayed save that is still pending is written by the Store itself
         # when Home Assistant stops; this one also catches the last steps.
         await self._store.async_save(self._to_store())
@@ -254,6 +266,71 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sources, self._sources = self._sources, {}
         for source in sources.values():
             await source.async_stop()
+
+    async def async_start_recording(self, duration: timedelta) -> Recording:
+        """Start recording every step for `duration`.
+
+        The caller checks that none runs. Raises OSError when the file
+        cannot be created.
+        """
+        assert self.recording is None
+        assert self._last_state is not None
+        entry_id = self.config_entry.entry_id
+        self.recording = await Recording.async_create(
+            self.hass,
+            entry_id,
+            self.model.config,
+            self.engine.snapshot(),
+            self._last_state,
+            dt_util.utcnow().timestamp(),
+            duration,
+            max_bytes=MAX_BYTES,
+        )
+        ir.async_delete_issue(self.hass, DOMAIN, recording_full_issue(entry_id))
+        self.async_update_listeners()
+        _LOGGER.info("Recording of %s started", self.config_entry.title)
+        return self.recording
+
+    async def async_stop_recording(self) -> None:
+        """End the running recording, if any, once its last line is written."""
+        recording, self.recording = self.recording, None
+        if recording is None:
+            return
+        self.async_update_listeners()
+        await recording.async_close()
+        _LOGGER.info("Recording of %s ended", self.config_entry.title)
+
+    @callback
+    def _async_end_recording(self) -> None:
+        # Detached at once, so the next step records nothing more.
+        self.hass.async_create_task(self.async_stop_recording(), eager_start=True)
+
+    @callback
+    def _async_record(self, step: Step, state: EngineState) -> None:
+        recording = self.recording
+        assert recording is not None
+        if recording.failed:
+            self._async_end_recording()
+            return
+        if not recording.add(step, state):
+            _LOGGER.warning(
+                "Recording of %s stopped at the size limit", self.config_entry.title
+            )
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                recording_full_issue(self.config_entry.entry_id),
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="recording_full",
+                translation_placeholders={
+                    "floor": self.config_entry.title,
+                    "size": f"{recording.max_bytes / 1_000_000:g} MB",
+                },
+            )
+            self._async_end_recording()
+        elif step.now >= recording.until:
+            self._async_end_recording()
 
     def _sightings_callback(
         self, sensor_id: str
@@ -279,14 +356,25 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for (sensor_id, _track), s in sorted(pending.items())
         ]
         offline = self._offline(now)
-        state = self.engine.step(
+        step = Step(
             now,
-            sightings,
+            tuple(sightings),
             home=people_home(self.hass, self._people, self._guests),
             witnesses=witnesses_on(self.hass, self.model.witnesses),
             offline=offline,
             door_closed=self._door(now),
         )
+        state = self.engine.step(
+            step.now,
+            step.sightings,
+            home=step.home,
+            witnesses=step.witnesses,
+            offline=step.offline,
+            door_closed=step.door_closed,
+        )
+        self._last_state = state
+        if self.recording is not None:
+            self._async_record(step, state)
         data = self._publishable(state, offline)
         if self.data is None or _without_last_seen(data) != _without_last_seen(
             self.data

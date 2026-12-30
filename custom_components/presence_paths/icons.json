@@ -6,7 +6,21 @@
       },
       "reason": {
         "default": "mdi:help-circle-outline"
+      },
+      "recording": {
+        "default": "mdi:record-rec",
+        "state": {
+          "off": "mdi:record-circle-outline"
+        }
       }
+    }
+  },
+  "services": {
+    "start_recording": {
+      "service": "mdi:record-rec"
+    },
+    "stop_recording": {
+      "service": "mdi:stop"
     }
   }
 }

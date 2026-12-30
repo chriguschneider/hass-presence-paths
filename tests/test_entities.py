@@ -106,8 +106,8 @@ async def test_no_attribute_holds_a_coordinate(
         for state in hass.states.async_all()
         if state.entity_id.startswith(("binary_sensor.", "sensor."))
     ]
-    # Floor: 2, place: 3, sensor: 1.
-    assert len(states) == 6
+    # Floor: 3, place: 3, sensor: 1.
+    assert len(states) == 7
     dumped = json.dumps([state.as_dict() for state in states], default=str)
     for value in (*AT_DESK, *AWAY):
         assert str(value) not in dumped
@@ -226,6 +226,7 @@ def test_translations_name_every_entity() -> None:
         ("binary_sensor", "connected"),
         ("sensor", "people"),
         ("sensor", "reason"),
+        ("sensor", "recording"),
     }
     for language in ("en", "de"):
         assert set(names(COMPONENT / "translations" / f"{language}.json")) == keys

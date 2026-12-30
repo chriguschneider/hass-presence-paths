@@ -1,0 +1,19 @@
+start_recording:
+  fields:
+    floor:
+      required: true
+      selector:
+        config_entry:
+          integration: presence_paths
+    duration:
+      default:
+        hours: 1
+      selector:
+        duration:
+stop_recording:
+  fields:
+    floor:
+      required: true
+      selector:
+        config_entry:
+          integration: presence_paths

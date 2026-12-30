@@ -8,8 +8,10 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .coordinator import (
@@ -17,13 +19,22 @@ from .coordinator import (
     IntegrationConfigEntry,
     IntegrationCoordinator,
     IntegrationData,
+    recording_full_issue,
     storage_key,
 )
 from .model import FloorModel, build
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the recording actions, whether a floor is loaded or not."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
@@ -76,7 +87,8 @@ def _async_update_issues(
     hass: HomeAssistant, entry: ConfigEntry, model: FloorModel
 ) -> None:
     """One repair issue per place without a sensor and per unusable subentry."""
-    keep: set[str] = set()
+    # A full recording is not about the configuration; a new one clears it.
+    keep: set[str] = {recording_full_issue(entry.entry_id)}
     for place_id, name in model.without_sensor.items():
         issue_id = f"{entry.entry_id}_{place_id}_without_sensor"
         keep.add(issue_id)

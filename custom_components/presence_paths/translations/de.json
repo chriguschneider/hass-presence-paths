@@ -222,6 +222,18 @@
           "emergency_exit": "Notausstiegszeit abgelaufen",
           "unknown": "Unbekannt"
         }
+      },
+      "recording": {
+        "name": "Aufzeichnung",
+        "state": {
+          "off": "Aus",
+          "on": "Läuft"
+        },
+        "state_attributes": {
+          "ends": {
+            "name": "Endet"
+          }
+        }
       }
     }
   },
@@ -233,6 +245,50 @@
     "invalid_subentry": {
       "title": "{name} kann nicht verwendet werden",
       "description": "{name} auf {floor} wird weggelassen, weil die Einstellungen nicht verwendet werden können ({error}). Ändere es, oder entferne es und füge es neu hinzu."
+    },
+    "recording_full": {
+      "title": "Aufzeichnung von {floor} gestoppt",
+      "description": "Die Aufzeichnung von {floor} hat {size} erreicht und wurde gestoppt. Die Datei liegt im Ordner presence_paths/recordings deiner Konfiguration. Lösche, was du nicht mehr brauchst, und starte eine kürzere Aufzeichnung, wenn du eine weitere brauchst."
+    }
+  },
+  "services": {
+    "start_recording": {
+      "name": "Aufzeichnung starten",
+      "description": "Zeichnet auf, was die Logik eines Stockwerks als Eingabe bekommt, eine Zeile pro Sekunde, um später herauszufinden, warum ein Ort falsch war. Die Datei zeigt, wie Menschen leben: halte sie privat und hänge sie nie an ein öffentliches Issue.",
+      "fields": {
+        "floor": {
+          "name": "Stockwerk",
+          "description": "Das Stockwerk, das aufgezeichnet wird."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange aufgezeichnet wird, von 1 Minute bis 24 Stunden. Ein Neustart beendet die Aufzeichnung früher."
+        }
+      }
+    },
+    "stop_recording": {
+      "name": "Aufzeichnung stoppen",
+      "description": "Beendet die Aufzeichnung eines Stockwerks sofort.",
+      "fields": {
+        "floor": {
+          "name": "Stockwerk",
+          "description": "Das Stockwerk, dessen Aufzeichnung endet."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_floor": {
+      "message": "Das ist kein Stockwerk von Presence Paths."
+    },
+    "floor_not_loaded": {
+      "message": "{floor} ist nicht geladen."
+    },
+    "already_recording": {
+      "message": "Eine Aufzeichnung von {floor} läuft schon. Stoppe sie zuerst."
+    },
+    "cannot_record": {
+      "message": "Die Aufzeichnung von {floor} kann nicht geschrieben werden. Details stehen im Log."
     }
   }
 }
