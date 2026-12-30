@@ -95,14 +95,16 @@ Per place and track the engine remembers a **side**, `in` or `out`:
    - never below the number seen inside in 5 of the last 60 s,
    - to 0 only when nobody was seen inside for 20 s,
    - not while a witness is on, and not when `home` is unknown.
-5. *Nobody home*: `home` is 0: `count = 0`.
+5. *Nobody home*: `home` is 0 and nobody was seen inside for 60 s: `count = 0`.
+   What a sensor sees beats what the phones say.
 6. *Emergency exit*: nobody seen inside and no witness for `exit_after_s`:
    `count = 0`. Every place has this time (ADR-0004).
 
 A **witness** blocks 3 (for the last person), 4 and 6. It never raises `count`.
 
 `home` is the number of people who are at home, or unknown (`None`). The caller
-passes `None` when it cannot know, for example while guests are in the house.
+passes `None` when it cannot know, for example while guests or children without
+a phone are in the house. Then 4 and 5 do not apply.
 
 ### What is published
 
@@ -133,8 +135,8 @@ passes `None` when it cannot know, for example while guests are in the house.
 |---|---|---|
 | Bed for two, `release_delay_s` 30 | someone is asleep | 98.3 % (sensor zones of the whole room: 56.4 %) |
 | Bed for two, the number of people | two asleep / one asleep | 89 % / 89 % right |
-| Desk, 15 min exit, PC as witness | someone uses the PC | 98.9 % (zone: 77.1 %) |
-| Desk, 15 min exit, no witness | someone uses the PC | 90.5 % |
+| Desk, 15 min exit, PC as witness | someone uses the PC | 98.7 % (zone: 77.1 %) |
+| Desk, 15 min exit, no witness (measured with 5 s instead of 3 s in rule 3) | someone uses the PC | 90.5 % |
 | Shower next to the sensor, 5 min exit, steam as witness | first to last sighting | 88 % (zone: 48 %) |
 
 A desk that people often pass needs a longer stay (`enter_s` 15 of 30 s).
@@ -147,8 +149,8 @@ was asleep: 96.2 % instead of 98.3 %.
 The floor is occupied when any place is, or when someone was seen in 3 of the
 last 20 s. It stays occupied
 
-- with a **closed door**: until the door opens, nobody is home, or the
-  emergency exit time of the floor (default 12 h) has passed without anybody
+- with a **closed door**: until the door opens, `home` is 0 and nobody was
+  seen for 10 min, or the emergency exit time of the floor (default 12 h) has passed without anybody
   being seen;
 - with an open, unknown or missing door: for 5 min after the last sighting.
 
@@ -157,8 +159,8 @@ A door that opens does not empty the floor by itself, it only ends the hold: the
 
 The floor is unknown when it is not occupied and one of its sensors is offline.
 
-Its count is the larger of the number of people seen now and the sum of its
-places, never more than `home` when that is known.
+Its count is the sum of its places, at most `home` when that is known, or the
+number of people seen now if that is larger.
 
 ## Not decided yet
 
