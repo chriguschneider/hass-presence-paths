@@ -65,5 +65,6 @@ with a sensor in each lower corner, a desk and a bed for two:
 | `test_an_occupied_place_*`, `test_nobody_home_*`, `test_emergency_exit_*` | Alex at the desk; `home` 0 with a closed door | A place holds the floor; `nobody_home` 10 min after the last sighting; the floor's exit time |
 | `test_offline_*`, `test_an_unknown_place_*` | A sensor goes offline; start without a saved state | Empty becomes unknown, occupied stays |
 | `test_count_*`, `test_two_seen_at_once_*` | Sam in bed unseen, Alex at the desk | Sum of places, at most `home`, at least the number seen |
+| `test_count_is_steady_*`, `test_a_short_second_*`, `test_two_tracks_*` | Sam is seen with gaps; a 5 s ghost; two tracks 0.9 m apart | The count rises once and falls once; neither ghost nor echo is a person |
 | `test_two_sensors_*`, `test_replay_*`, `test_snapshot_*` | Sam goes to bed, Alex works and leaves; sensors 0.6 m apart | Right counts at every checkpoint, identical replays, a snapshot goes on |
 | `test_a_day_with_four_people_*` | Four people repeat an hour for 24 h | The engine replays a day well under 60 s |

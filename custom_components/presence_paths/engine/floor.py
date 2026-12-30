@@ -9,11 +9,14 @@ from enum import StrEnum
 from typing import Any
 
 from .geometry import Box, Sensor
-from .places import PlaceConfig, PlaceState
+from .places import INSIDE_APART_M, PlaceConfig, PlaceState, apart_count, held
 from .tracks import Track
 
 SEEN_N = 3
 SEEN_WINDOW_S = 20.0
+# Tracks come and go every few seconds while people move, so a number of people
+# counts only when it was seen in this many steps of SEEN_WINDOW_S.
+COUNT_S = 8
 HOLD_S = 5 * 60.0
 NOBODY_HOME_S = 10 * 60.0
 EXIT_AFTER_S = 12 * 3600.0
@@ -81,6 +84,7 @@ class Floor:
     ) -> None:
         self.config = config
         self._seen_hist: deque[float] = deque()
+        self._count_hist: deque[tuple[float, int]] = deque()
         self._last_seen: float | None = None
         # The floor's own decision, before "unknown" is laid over it.
         self._active = False
@@ -142,14 +146,17 @@ class Floor:
         unknown; both act like an open door.
         """
         cfg = self.config
-        n_seen = len(list(tracks))
+        tracks = list(tracks)
         places = list(places)
 
-        if n_seen:
+        if tracks:
             self._seen_hist.append(now)
             self._last_seen = now
         while self._seen_hist and self._seen_hist[0] <= now - SEEN_WINDOW_S:
             self._seen_hist.popleft()
+        self._count_hist.append((now, apart_count(tracks, INSIDE_APART_M)))
+        while self._count_hist[0][0] <= now - SEEN_WINDOW_S:
+            self._count_hist.popleft()
         seen = len(self._seen_hist) >= SEEN_N
 
         quiet = None if self._last_seen is None else now - self._last_seen
@@ -157,7 +164,7 @@ class Floor:
         if door_closed is not True:
             # An opened door ends the hold; the timer runs from the last sighting.
             self._door_hold = False
-        elif n_seen and seen:
+        elif tracks and seen:
             self._door_hold = True
         if self._door_hold and quiet is not None:
             if home == 0 and quiet >= NOBODY_HOME_S:
@@ -197,6 +204,7 @@ class Floor:
         if home is not None:
             count = min(count, home)
         # Whoever makes the floor occupied is at least one person.
+        n_seen = held(self._count_hist, now, SEEN_WINDOW_S, COUNT_S)
         count = max(count, n_seen, 1)
         return self._state(now, count, True, reason)
 

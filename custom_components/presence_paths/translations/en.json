@@ -119,7 +119,7 @@
         },
         "details": {
           "title": "The place",
-          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until someone is seen leaving it, its witnesses are off or the emergency exit time has passed.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. A witness that is on keeps it occupied.",
           "data": {
             "name": "Name",
             "x_from": "x from",

@@ -119,7 +119,7 @@
         },
         "details": {
           "title": "Der Ort",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis jemand beim Verlassen gesehen wird, seine Zeugen aus sind oder die Notausgangszeit vorbei ist.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Ein Zeuge, der an ist, hält ihn belegt.",
           "data": {
             "name": "Name",
             "x_from": "x von",

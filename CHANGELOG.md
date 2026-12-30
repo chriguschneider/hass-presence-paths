@@ -37,6 +37,11 @@ release notes.
   hours. The saved state holds counts and times, never a position, and is
   deleted with the floor.
 
+- The number of people on a floor is steady while they walk around; it no
+  longer jumps with every path that starts or ends.
+- The form of a place says correctly what a witness does: it keeps the place
+  occupied, and turning off does not empty it.
+
 ### Under the hood
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
