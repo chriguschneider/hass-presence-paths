@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import DOMAIN
+from .model import FloorModel
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ class IntegrationData:
     """Everything a loaded entry needs, stored on ``entry.runtime_data``."""
 
     coordinator: IntegrationCoordinator
+    model: FloorModel
 
 
 type IntegrationConfigEntry = ConfigEntry[IntegrationData]

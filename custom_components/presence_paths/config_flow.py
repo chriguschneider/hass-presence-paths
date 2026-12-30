@@ -1,12 +1,13 @@
 """Config flow for Presence Paths: one entry per floor (ADR-0005).
 
-Sensors are subentries of the floor. Places and exits follow in later issues.
+Sensors and places are subentries of the floor. Exits follow in a later issue.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import fields
 from typing import Any
 
 import voluptuous as vol
@@ -20,8 +21,12 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    DurationSelector,
+    DurationSelectorConfig,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -29,19 +34,35 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
     ObjectSelector,
     ObjectSelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
 )
 
 from .const import (
     BOX_FIELDS,
+    CAPACITY_MAX,
+    CONF_ADVANCED,
+    CONF_BOX,
+    CONF_CAPACITY,
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
+    CONF_ENTER_S,
+    CONF_ENTER_WINDOW_S,
+    CONF_EXIT_AFTER,
+    CONF_EXIT_AFTER_S,
     CONF_FLOOR_BOX,
     CONF_GUESTS,
     CONF_HEADING,
     CONF_IGNORE,
+    CONF_KIND,
     CONF_PEOPLE,
+    CONF_RELEASE_DELAY_S,
+    CONF_SENSORS,
+    CONF_WITNESSES,
     CONF_X,
     CONF_X_FROM,
     CONF_X_TO,
@@ -49,8 +70,12 @@ from .const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     DOMAIN,
+    PLACE_KIND_DEFAULTS,
+    SUBENTRY_PLACE,
     SUBENTRY_SENSOR,
+    WITNESS_DOMAINS,
 )
+from .engine.places import PlaceConfig
 from .sources.shelly import (
     AuthenticationRequired,
     CannotConnect,
@@ -156,7 +181,7 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_SENSOR: SensorSubentryFlow}
+        return {SUBENTRY_SENSOR: SensorSubentryFlow, SUBENTRY_PLACE: PlaceSubentryFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -299,3 +324,214 @@ class SensorSubentryFlow(ConfigSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
             errors=errors,
         )
+
+
+_ADVANCED = (CONF_ENTER_S, CONF_ENTER_WINDOW_S, CONF_RELEASE_DELAY_S)
+_ENGINE_DEFAULTS: dict[str, Any] = {
+    f.name: f.default
+    for f in fields(PlaceConfig)
+    if f.name in (CONF_CAPACITY, *_ADVANCED)
+}
+
+
+def _seconds_selector(minimum: int) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            mode=NumberSelectorMode.BOX, min=minimum, step=1, unit_of_measurement="s"
+        )
+    )
+
+
+def _duration(seconds: float) -> dict[str, int]:
+    hours, rest = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rest, 60)
+    return {"hours": hours, "minutes": minutes, "seconds": secs}
+
+
+def _box_inside(inner: Mapping[str, float], outer: Mapping[str, float]) -> bool:
+    return (
+        outer[CONF_X_FROM] <= inner[CONF_X_FROM]
+        and outer[CONF_Y_FROM] <= inner[CONF_Y_FROM]
+        and inner[CONF_X_TO] <= outer[CONF_X_TO]
+        and inner[CONF_Y_TO] <= outer[CONF_Y_TO]
+    )
+
+
+class PlaceSubentryFlow(ConfigSubentryFlow):
+    """Add or change one place of a floor.
+
+    A new place starts with a kind, which only fills in the form; the kind is
+    not stored, so nothing in the engine depends on it.
+    """
+
+    def __init__(self) -> None:
+        self._values: dict[str, Any] = {}
+        self._pending: tuple[str, dict[str, Any]] | None = None
+
+    def _sensor_options(self) -> list[SelectOptionDict]:
+        return [
+            SelectOptionDict(value=subentry.subentry_id, label=subentry.title)
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_type == SUBENTRY_SENSOR
+        ]
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        options = self._sensor_options()
+        if not options:
+            return self.async_abort(reason="no_sensors")
+        if user_input is not None:
+            values = {**_ENGINE_DEFAULTS, **PLACE_KIND_DEFAULTS[user_input[CONF_KIND]]}
+            if len(options) == 1:
+                values[CONF_SENSORS] = [options[0]["value"]]
+            self._values = self._form_values(values)
+            return await self.async_step_details()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_KIND): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(PLACE_KIND_DEFAULTS),
+                        mode=SelectSelectorMode.LIST,
+                        translation_key=CONF_KIND,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        if not self._sensor_options():
+            return self.async_abort(reason="no_sensors")
+        subentry = self._get_reconfigure_subentry()
+        self._values = self._form_values(
+            {**subentry.data, **subentry.data[CONF_BOX]}, subentry.title
+        )
+        return await self.async_step_details()
+
+    def _form_values(
+        self, values: Mapping[str, Any], name: str | None = None
+    ) -> dict[str, Any]:
+        """Stored values (or a kind's defaults) as the form shows them."""
+        existing = {option["value"] for option in self._sensor_options()}
+        form: dict[str, Any] = {
+            key: values[key] for key in (*BOX_FIELDS, CONF_CAPACITY) if key in values
+        }
+        if name is not None:
+            form[CONF_NAME] = name
+        # A removed sensor is not offered any more; the user picks another.
+        form[CONF_SENSORS] = [s for s in values.get(CONF_SENSORS, []) if s in existing]
+        form[CONF_WITNESSES] = list(values.get(CONF_WITNESSES, []))
+        form[CONF_EXIT_AFTER] = _duration(values[CONF_EXIT_AFTER_S])
+        form[CONF_ADVANCED] = {key: values[key] for key in _ADVANCED}
+        return form
+
+    def _schema(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                vol.Required(CONF_NAME): TextSelector(),
+                **{vol.Required(field): _METRES for field in BOX_FIELDS},
+                vol.Required(CONF_CAPACITY): NumberSelector(
+                    NumberSelectorConfig(
+                        mode=NumberSelectorMode.BOX, min=1, max=CAPACITY_MAX, step=1
+                    )
+                ),
+                vol.Required(CONF_SENSORS): SelectSelector(
+                    SelectSelectorConfig(options=self._sensor_options(), multiple=True)
+                ),
+                vol.Optional(CONF_WITNESSES): EntitySelector(
+                    EntitySelectorConfig(domain=list(WITNESS_DOMAINS), multiple=True)
+                ),
+                vol.Required(CONF_EXIT_AFTER): DurationSelector(
+                    DurationSelectorConfig(enable_day=True)
+                ),
+                vol.Required(CONF_ADVANCED): section(
+                    vol.Schema(
+                        {
+                            vol.Required(CONF_ENTER_S): _seconds_selector(1),
+                            vol.Required(CONF_ENTER_WINDOW_S): _seconds_selector(1),
+                            vol.Required(CONF_RELEASE_DELAY_S): _seconds_selector(0),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+            }
+        )
+
+    async def async_step_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._values = user_input
+            data: dict[str, Any] = {}
+            try:
+                data[CONF_BOX] = parse_box(user_input)
+            except BoxError as err:
+                errors["base"] = str(err)
+            sensors = list(user_input.get(CONF_SENSORS) or [])
+            if not sensors:
+                errors[CONF_SENSORS] = "no_sensor"
+            exit_after_s = cv.time_period_dict(
+                user_input[CONF_EXIT_AFTER]
+            ).total_seconds()
+            if exit_after_s <= 0:
+                errors[CONF_EXIT_AFTER] = "no_exit_time"
+            advanced = user_input[CONF_ADVANCED]
+            enter_s = int(advanced[CONF_ENTER_S])
+            enter_window_s = int(advanced[CONF_ENTER_WINDOW_S])
+            if enter_s > enter_window_s:
+                errors["base"] = "stay_longer_than_window"
+            if not errors:
+                data.update(
+                    {
+                        CONF_CAPACITY: int(user_input[CONF_CAPACITY]),
+                        CONF_SENSORS: sensors,
+                        CONF_WITNESSES: list(user_input.get(CONF_WITNESSES) or []),
+                        CONF_EXIT_AFTER_S: exit_after_s,
+                        CONF_ENTER_S: enter_s,
+                        CONF_ENTER_WINDOW_S: enter_window_s,
+                        CONF_RELEASE_DELAY_S: float(advanced[CONF_RELEASE_DELAY_S]),
+                    }
+                )
+                self._pending = (user_input[CONF_NAME], data)
+                floor_box = self._get_entry().data.get(CONF_FLOOR_BOX)
+                # Places may overlap each other; only a box outside the floor
+                # is worth a second look, since sightings there are dropped.
+                if floor_box and not _box_inside(data[CONF_BOX], floor_box):
+                    return await self.async_step_outside_floor()
+                return self._async_save()
+        return self.async_show_form(
+            step_id="details",
+            data_schema=self.add_suggested_values_to_schema(
+                self._schema(), self._values
+            ),
+            errors=errors,
+        )
+
+    async def async_step_outside_floor(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Warn that the box is not inside the floor's box; saving is allowed."""
+        if user_input is not None:
+            return self._async_save()
+        assert self._pending is not None
+        return self.async_show_form(
+            step_id="outside_floor",
+            data_schema=vol.Schema({}),
+            description_placeholders={"place": self._pending[0]},
+        )
+
+    def _async_save(self) -> SubentryFlowResult:
+        assert self._pending is not None
+        title, data = self._pending
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(title=title, data=data)

@@ -8,6 +8,7 @@ VERSION = "0.0.1"
 
 # Subentries of a floor (ADR-0005).
 SUBENTRY_SENSOR = "sensor"
+SUBENTRY_PLACE = "place"
 
 # A sensor's pose on the plan (docs/engine.md, section 1).
 CONF_X = "x"
@@ -29,6 +30,43 @@ CONF_FLOOR_BOX = "floor_box"
 CONF_DOOR = "door"
 CONF_PEOPLE = "people"
 CONF_GUESTS = "guests"
+
+# A place (docs/engine.md, section 4). Times are stored in seconds.
+CONF_KIND = "kind"
+CONF_BOX = "box"
+CONF_CAPACITY = "capacity"
+CONF_SENSORS = "sensors"
+CONF_WITNESSES = "witnesses"
+CONF_EXIT_AFTER = "exit_after"
+CONF_EXIT_AFTER_S = "exit_after_s"
+CONF_ADVANCED = "advanced"
+CONF_ENTER_S = "enter_s"
+CONF_ENTER_WINDOW_S = "enter_window_s"
+CONF_RELEASE_DELAY_S = "release_delay_s"
+CAPACITY_MAX = 6
+WITNESS_DOMAINS = ("binary_sensor", "input_boolean", "switch")
+
+# A kind only fills in the form; it is not stored (issue #11). Values not
+# listed are the engine's defaults. Desk stay and bed release delay are the
+# measured ones in docs/engine.md; the other values are set by issue #11.
+PLACE_KIND_DEFAULTS: dict[str, dict[str, float]] = {
+    "bed": {
+        CONF_CAPACITY: 2,
+        CONF_RELEASE_DELAY_S: 30,
+        CONF_EXIT_AFTER_S: 12 * 3600,
+    },
+    "desk": {
+        CONF_ENTER_S: 15,
+        CONF_ENTER_WINDOW_S: 30,
+        CONF_EXIT_AFTER_S: 15 * 60,
+    },
+    "shower": {CONF_EXIT_AFTER_S: 5 * 60},
+    "other": {
+        CONF_ENTER_S: 5,
+        CONF_ENTER_WINDOW_S: 10,
+        CONF_EXIT_AFTER_S: 15 * 60,
+    },
+}
 
 # Shelly Presence Gen4, measured in docs/upstream.md unless noted.
 SHELLY_RPC_SRC = "presence_paths"

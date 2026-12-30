@@ -102,6 +102,73 @@
         "already_configured": "Dieser Sensor ist schon auf einem Stockwerk.",
         "reconfigure_successful": "Der Sensor wurde geändert."
       }
+    },
+    "place": {
+      "entry_type": "Ort",
+      "initiate_flow": {
+        "user": "Ort hinzufügen",
+        "reconfigure": "Ort ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Ort hinzufügen",
+          "description": "Was für ein Ort ist es? Die Art füllt nur das nächste Formular aus; dort lässt sich jeder Wert ändern.",
+          "data": {
+            "kind": "Art"
+          }
+        },
+        "details": {
+          "title": "Der Ort",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis jemand beim Verlassen gesehen wird, seine Zeugen aus sind oder die Notausgangszeit vorbei ist.",
+          "data": {
+            "name": "Name",
+            "x_from": "x von",
+            "y_from": "y von",
+            "x_to": "x bis",
+            "y_to": "y bis",
+            "capacity": "Platz für Personen",
+            "sensors": "Sensoren, die ihn sehen",
+            "witnesses": "Zeugen",
+            "exit_after": "Notausgangszeit"
+          },
+          "data_description": {
+            "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
+            "sensors": "Der Ort ist unbekannt, solange einer dieser Sensoren offline ist.",
+            "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Ein Zeuge hält einen Ort belegt, er belegt ihn nie.",
+            "exit_after": "Der Ort wird leer, wenn so lange niemand darin gesehen wurde und kein Zeuge an war."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Erweitert",
+              "data": {
+                "enter_s": "Aufenthalt",
+                "enter_window_s": "Innerhalb von",
+                "release_delay_s": "Freigabeverzögerung"
+              },
+              "data_description": {
+                "enter_s": "Jemand muss so viele Sekunden darin gesehen werden ...",
+                "enter_window_s": "... innerhalb so vieler Sekunden, bevor der Ort ihn zählt.",
+                "release_delay_s": "Ein leerer Ort wird erst nach so vielen Sekunden gemeldet, und gar nicht, wenn vorher wieder jemand da ist."
+              }
+            }
+          }
+        },
+        "outside_floor": {
+          "title": "Ausserhalb des Stockwerks",
+          "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, dieser Teil des Orts sieht also nie jemanden. Absenden, um ihn trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
+        }
+      },
+      "error": {
+        "box_incomplete": "Alle vier Werte des Rechtecks ausfüllen.",
+        "box_no_area": "Das Rechteck hat keine Fläche: von und bis müssen sich bei x und bei y unterscheiden.",
+        "no_sensor": "Mindestens einen Sensor wählen.",
+        "no_exit_time": "Ein Ort braucht eine Notausgangszeit grösser als 0.",
+        "stay_longer_than_window": "Der Aufenthalt kann nicht länger sein als die Zeit, in der er liegt."
+      },
+      "abort": {
+        "no_sensors": "Zuerst einen Sensor zu diesem Stockwerk hinzufügen.",
+        "reconfigure_successful": "Der Ort wurde geändert."
+      }
     }
   },
   "selector": {
@@ -120,6 +187,24 @@
           "name": "y bis"
         }
       }
+    },
+    "kind": {
+      "options": {
+        "bed": "Bett",
+        "desk": "Schreibtisch",
+        "shower": "Dusche",
+        "other": "Anderes"
+      }
+    }
+  },
+  "issues": {
+    "place_without_sensor": {
+      "title": "{place} hat keinen Sensor",
+      "description": "Jeder Sensor, der den Ort {place} auf {floor} sah, wurde entfernt. Der Ort ist unbekannt, bis du einen Sensor dafür wählst: das Stockwerk öffnen und den Ort ändern."
+    },
+    "invalid_subentry": {
+      "title": "{name} kann nicht verwendet werden",
+      "description": "{name} auf {floor} wird weggelassen, weil die Einstellungen nicht verwendet werden können ({error}). Ändere es, oder entferne es und füge es neu hinzu."
     }
   }
 }

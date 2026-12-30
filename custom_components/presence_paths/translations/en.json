@@ -102,6 +102,73 @@
         "already_configured": "This sensor is already on a floor.",
         "reconfigure_successful": "The sensor was changed."
       }
+    },
+    "place": {
+      "entry_type": "Place",
+      "initiate_flow": {
+        "user": "Add place",
+        "reconfigure": "Change place"
+      },
+      "step": {
+        "user": {
+          "title": "Add a place",
+          "description": "What kind of place is it? The kind only fills in the next form; every value can be changed there.",
+          "data": {
+            "kind": "Kind"
+          }
+        },
+        "details": {
+          "title": "The place",
+          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until someone is seen leaving it, its witnesses are off or the emergency exit time has passed.",
+          "data": {
+            "name": "Name",
+            "x_from": "x from",
+            "y_from": "y from",
+            "x_to": "x to",
+            "y_to": "y to",
+            "capacity": "People who fit",
+            "sensors": "Sensors that cover it",
+            "witnesses": "Witnesses",
+            "exit_after": "Emergency exit time"
+          },
+          "data_description": {
+            "capacity": "How many people the place counts at most, from 1 to 6.",
+            "sensors": "The place is unknown while one of these sensors is offline.",
+            "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. A witness keeps a place occupied, it never makes it occupied.",
+            "exit_after": "The place becomes empty when nobody was seen inside and no witness was on for this long."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced",
+              "data": {
+                "enter_s": "Stay",
+                "enter_window_s": "Within",
+                "release_delay_s": "Release delay"
+              },
+              "data_description": {
+                "enter_s": "Someone must be seen inside for this many seconds ...",
+                "enter_window_s": "... within this many seconds before the place counts them.",
+                "release_delay_s": "An empty place is reported only after this many seconds, and not at all when someone is back before."
+              }
+            }
+          }
+        },
+        "outside_floor": {
+          "title": "Outside the floor",
+          "description": "The box of {place} is not completely inside the floor's box. Sightings outside the floor's box are dropped, so that part of the place never sees anybody. Submit to save it anyway, or close this dialog to save nothing."
+        }
+      },
+      "error": {
+        "box_incomplete": "Fill in all four values of the box.",
+        "box_no_area": "The box has no area: from and to must differ for x and for y.",
+        "no_sensor": "Choose at least one sensor.",
+        "no_exit_time": "A place needs an emergency exit time longer than 0.",
+        "stay_longer_than_window": "The stay cannot be longer than the time it lies within."
+      },
+      "abort": {
+        "no_sensors": "Add a sensor to this floor first.",
+        "reconfigure_successful": "The place was changed."
+      }
     }
   },
   "selector": {
@@ -120,6 +187,24 @@
           "name": "y to"
         }
       }
+    },
+    "kind": {
+      "options": {
+        "bed": "Bed",
+        "desk": "Desk",
+        "shower": "Shower",
+        "other": "Other"
+      }
+    }
+  },
+  "issues": {
+    "place_without_sensor": {
+      "title": "{place} has no sensor",
+      "description": "Every sensor that covered the place {place} on {floor} was removed. The place is unknown until you choose a sensor for it: open the floor and change the place."
+    },
+    "invalid_subentry": {
+      "title": "{name} cannot be used",
+      "description": "{name} on {floor} is left out because its settings cannot be used ({error}). Change it, or remove it and add it again."
     }
   }
 }
