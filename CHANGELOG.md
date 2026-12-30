@@ -19,6 +19,15 @@ release notes.
   switch for people without a phone, such as guests or children. Every part
   is optional and can be emptied again.
 - Diagnostics leave out each sensor's host and device id.
+- Add, change and remove places on a floor's page: a box, how many people
+  fit, the sensors that cover it, witnesses such as steam or a PC in use, and
+  the emergency exit time. Choosing bed, desk, shower or other fills in
+  sensible defaults, which you can change; how long someone must stay and the
+  release delay are under *Advanced*. A box outside the floor asks before it
+  is saved.
+- A place whose sensors were all removed stays unknown instead of empty, and
+  a repair names it. A sensor or place whose settings cannot be used is left
+  out and named in a repair too.
 
 ### Under the hood
 
@@ -27,6 +36,8 @@ release notes.
 - The engine decides for the whole floor in one step: sensor positions to
   paths, places and the floor with its door contact; recorded steps replay
   exactly. Not wired into the integration yet.
+- `model.py` turns a floor's entry and its subentries into the engine's
+  configuration; ids are subentry ids, so renaming keeps them.
 
 ## [v0.0.1] — 2026-12-30
 
