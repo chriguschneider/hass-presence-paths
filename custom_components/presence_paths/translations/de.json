@@ -197,6 +197,34 @@
       }
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "occupied": {
+        "name": "Belegt"
+      },
+      "connected": {
+        "name": "Verbunden"
+      }
+    },
+    "sensor": {
+      "people": {
+        "name": "Personen"
+      },
+      "reason": {
+        "name": "Grund",
+        "state": {
+          "seen": "Jemand wird darin gesehen",
+          "held": "Nicht gesehen, niemand ist gegangen",
+          "witness": "Nicht gesehen, ein Zeuge ist an",
+          "path_out": "Jemand wurde beim Verlassen gesehen",
+          "elsewhere": "Alle werden woanders gesehen",
+          "nobody_home": "Niemand ist zu Hause",
+          "emergency_exit": "Notausstiegszeit abgelaufen",
+          "unknown": "Unbekannt"
+        }
+      }
+    }
+  },
   "issues": {
     "place_without_sensor": {
       "title": "{place} hat keinen Sensor",

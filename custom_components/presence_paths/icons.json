@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "sensor": {
+      "people": {
+        "default": "mdi:account-multiple"
+      },
+      "reason": {
+        "default": "mdi:help-circle-outline"
+      }
+    }
+  }
+}

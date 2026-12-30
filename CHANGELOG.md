@@ -37,6 +37,13 @@ release notes.
   hours. The saved state holds counts and times, never a position, and is
   deleted with the floor.
 
+- Every place is a device with *Occupied*, *People* and *Reason* entities,
+  the floor has *Occupied* and *People*, and every sensor a *Connected*
+  entity. What the engine cannot know is *unknown*, not *off*. *Occupied*
+  carries the reason and when someone was last seen, never a position. Places
+  and sensors you add show up without a restart, a renamed one keeps its
+  entity and history, and a removed one takes its entities with it.
+
 ### Under the hood
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
@@ -45,7 +52,7 @@ release notes.
   paths, places and the floor with its door contact; recorded steps replay
   exactly.
 - The coordinator only wakes listeners when a published value changes;
-  entities follow in a later release.
+  `last_seen` alone never does.
 - `model.py` turns a floor's entry and its subentries into the engine's
   configuration; ids are subentry ids, so renaming keeps them.
 

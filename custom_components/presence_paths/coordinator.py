@@ -288,7 +288,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             door_closed=self._door(now),
         )
         data = self._publishable(state, offline)
-        if data != self.data:
+        if self.data is None or _without_last_seen(data) != _without_last_seen(
+            self.data
+        ):
             self.async_set_updated_data(data)
         self._schedule_save()
 
@@ -318,8 +320,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> dict[str, Any]:
         """What entities and diagnostics see: no track, no position.
 
-        ``last_seen`` is left out on purpose: it changes every second while
-        someone is seen, and would wake every listener with it.
+        ``last_seen`` changes every second while someone is seen, so it never
+        wakes listeners on its own: it is published together with another
+        change (see ``_without_last_seen``).
         """
         floor = state.floor
         return {
@@ -328,6 +331,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "occupied": floor.occupied,
                 "reason": floor.reason.value,
                 "since": floor.since,
+                "last_seen": floor.last_seen,
             },
             "places": {
                 place_id: {
@@ -335,6 +339,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "occupied": place.occupied,
                     "reason": place.reason.value,
                     "since": place.since,
+                    "last_seen": place.last_seen,
                 }
                 for place_id, place in state.places.items()
             },
@@ -368,6 +373,19 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._door_at is not None:
             stored["door"] = {"closed": self._door_closed, "at": self._door_at}
         return stored
+
+
+def _without_last_seen(data: Mapping[str, Any]) -> dict[str, Any]:
+    """`data` as compared for changes: every ``last_seen`` dropped."""
+
+    def strip(item: Mapping[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in item.items() if key != "last_seen"}
+
+    return {
+        "floor": strip(data["floor"]),
+        "places": {pid: strip(place) for pid, place in data["places"].items()},
+        "connections": data["connections"],
+    }
 
 
 def _is_number(value: Any) -> bool:

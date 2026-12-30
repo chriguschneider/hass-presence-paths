@@ -70,6 +70,37 @@ Each floor is one entry. You will add its sensors (where they hang and where
 they look), its places and its exits in the UI. This section grows with the
 features.
 
+## Entities
+
+| Entity | On | What it says |
+|---|---|---|
+| Occupied (`occupancy`) | each place, the floor | `on`, `off`, or `unknown` when the engine cannot know (for example a sensor is offline). Attributes: `reason`, `last_seen`. |
+| People | each place, the floor | How many people are there; `unknown` as above. |
+| Reason (`enum`, diagnostic) | each place | Why the place is in its state: `seen`, `held`, `witness`, `path_out`, `elsewhere`, `nobody_home`, `emergency_exit`, `unknown`. |
+| Connected (`connectivity`, diagnostic) | each sensor | Whether the connection to the sensor is up. |
+
+Every place and sensor is a device of its own. Positions are never an
+attribute. `last_seen` is only written together with another change, so it
+is not a live clock.
+
+Example: switch the study light off once the desk is empty.
+
+```yaml
+automation:
+  - alias: Study light off
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.desk_occupied
+        to: "off"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.study
+```
+
+`unknown` does not match `to: "off"`, so a sensor that is offline never
+switches a light off.
+
 ## AI-assisted development
 
 Built by Chrigu Schneider & Claude, a human and an LLM working together. The
