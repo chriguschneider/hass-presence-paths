@@ -1,0 +1,169 @@
+# How the engine decides
+
+The specification of `engine/`. ADR-0003 and ADR-0004 say why it is built this
+way; this page says exactly what it does. Code and this page change together.
+
+Every default below was chosen by replaying ten days of private recordings
+from one home (four Shelly Presence Gen4, 2026-12-20 to 2026-12-30). The rules
+were tuned on the same days they were tested on, so expect somewhat worse
+results elsewhere.
+
+## The step
+
+The caller runs `Engine.step(...)` once per second with everything the sensors
+reported since the last step (the newest position per person and sensor). The
+engine never reads a clock, never sleeps and never logs a position.
+
+- **Durations** (how long ago) use the `now` that is passed in, in seconds.
+- **"n of the last m seconds"** counts steps.
+
+Order within a step: geometry, fusion, tracks, places, floor.
+
+## 1. Geometry (`geometry.py`)
+
+- The plan of a floor is in metres, right-handed: `x` to the right, `y` up, as
+  on a drawing seen from above.
+- A sensor has a **pose**: `x`, `y`, `heading` and a correction `dx`, `dy`.
+  `heading` is the viewing direction in degrees, counter-clockwise from the
+  plan's `+x` axis (0 looks right, 90 looks up).
+- With `h = heading`, forward is `f = (cos h, sin h)` and the sensor's right is
+  `r = (sin h, -cos h)`. A sighting `(sx, sy)` of the sensor (`sx` sideways,
+  right positive; `sy` forward; see `upstream.md`) becomes
+  `(x + dx, y + dy) + sx * r + sy * f`.
+- A **box** is an axis-aligned rectangle. `distance(point)` is 0 inside.
+- A sighting is dropped when it lies outside the floor's box (if one is set) or
+  inside one of the **ignore boxes of the sensor that saw it**. Ignore boxes
+  are per sensor, because reflections "behind a wall" and a bundle of cables
+  that looks like a person exist for one sensor only.
+
+## 2. Fusion (`fusion.py`)
+
+Two sensors disagree by 0.4 to 0.7 m about the same person. Sightings of
+**different** sensors less than `FUSE_M = 1.0` m apart are one person, at the
+mean of the sightings. Two sightings of the **same** sensor are never merged:
+the sensor already decided that they are two people.
+
+Sightings are taken in a fixed order (sensor id, then position) and join the
+nearest group that has no sighting of that sensor yet, so the result does not
+depend on the order of arrival.
+
+## 3. Tracks (`tracks.py`)
+
+- A point joins a live track when it is at most `1.0 m + 1.2 m/s * dt` away
+  (`dt` since the track was last seen, at most 3 s). Closest pairs first; every
+  point and every track is used once.
+- A track that was not seen for more than 6 s ends. A point without a track
+  starts a new one.
+- A new track **continues** an older one when that one was last seen at most
+  8 s ago, not in this very step, and less than 1.5 m away (the nearest, if
+  several). The new track carries the id of the one it continues, and the
+  places treat it as the same person.
+
+## 4. Places (`places.py`)
+
+A place is a box with a number of people in it, `count`, from 0 to `capacity`.
+
+Per place and track the engine remembers a **side**, `in` or `out`:
+
+- A track that continues another one inherits its side.
+- Otherwise it is `in` when it starts at most `NEAR_M = 0.6` m from the box,
+  else `out`. Someone who sat still unseen and stands up appears at the edge:
+  that person comes from inside.
+- Between the box and `FAR_M = 0.8` m around it nothing changes. "Inside" is
+  distance 0, "away" is more than `FAR_M`.
+
+`count` goes **up**:
+
+1. *Seen*: at least `k` people are seen inside at once in 5 of the last 10 s
+   (`enter_s` of `enter_window_s`) and `count < k`: `count = k`. Two people of
+   the same step count as two only when they are more than 1.0 m apart.
+2. *Path in*: a track with side `out` is seen inside for 5 s (`enter_s`) without
+   being away in between: its side becomes `in` and `count` rises by one, up to
+   `capacity`.
+
+`count` goes **down**:
+
+3. *Path out*: a track with side `in` is seen away for 3 s without being inside
+   in between: its side becomes `out`.
+   - With `count > 1`, `count` drops by one at once.
+   - With `count == 1` this was the last person. The place becomes empty once
+     nobody was seen inside for 20 s and no witness is on. If that does not
+     happen within 60 s, or `count` changes, the exit is forgotten.
+4. *Elsewhere*: `m` people are seen away from the place in 8 of the last 20 s
+   (`m` is 1, or 2 when two of them are more than 2.5 m apart). Then at most
+   `home - m` people can be inside. `count` is lowered to that number, but
+   - never below the number seen inside in 5 of the last 60 s,
+   - to 0 only when nobody was seen inside for 20 s,
+   - not while a witness is on, and not when `home` is unknown.
+5. *Nobody home*: `home` is 0: `count = 0`.
+6. *Emergency exit*: nobody seen inside and no witness for `exit_after_s`:
+   `count = 0`. Every place has this time (ADR-0004).
+
+A **witness** blocks 3 (for the last person), 4 and 6. It never raises `count`.
+
+`home` is the number of people who are at home, or unknown (`None`). The caller
+passes `None` when it cannot know, for example while guests are in the house.
+
+### What is published
+
+- `count`, `occupied` and a `reason`: `seen` (someone was seen inside in the
+  last 20 s), `held` (not seen, nobody left), `witness` (not seen, a witness is
+  on), `path_out`, `elsewhere`, `nobody_home`, `emergency_exit` (why it is
+  empty), `unknown`.
+- `release_delay_s`: an empty place is published only after this time, and not
+  at all when someone is back before it is over. Default 0, for a bed 30.
+
+### Unknown
+
+- A sensor counts as offline 60 s after its connection was lost. Twelve
+  interruptions were recorded; the connection was back 10 to 30 s after the
+  loss was noticed.
+- A place is **unknown** while a sensor that covers it is offline, unless
+  another sensor sees someone inside right now or a witness is on for a place
+  that was occupied.
+- Counting stops during that time and goes on with the old `count` afterwards;
+  the emergency exit time starts again.
+- After a start without a saved state a place is unknown until someone is seen
+  inside, a rule above empties it, or `exit_after_s` has passed. A person lying
+  still must not be reported as an empty bed after a restart.
+
+### Measured with these rules
+
+| Place | Compared with | Occupied while it should be |
+|---|---|---|
+| Bed for two, `release_delay_s` 30 | someone is asleep | 98.3 % (sensor zones of the whole room: 56.4 %) |
+| Bed for two, the number of people | two asleep / one asleep | 89 % / 89 % right |
+| Desk, 15 min exit, PC as witness | someone uses the PC | 98.9 % (zone: 77.1 %) |
+| Desk, 15 min exit, no witness | someone uses the PC | 90.5 % |
+| Shower next to the sensor, 5 min exit, steam as witness | first to last sighting | 88 % (zone: 48 %) |
+
+A desk that people often pass needs a longer stay (`enter_s` 15 of 30 s).
+
+Without counting, one person leaving the bed freed it although the other one
+was asleep: 96.2 % instead of 98.3 %.
+
+## 5. The floor (`floor.py`)
+
+The floor is occupied when any place is, or when someone was seen in 3 of the
+last 20 s. It stays occupied
+
+- with a **closed door**: until the door opens, nobody is home, or the
+  emergency exit time of the floor (default 12 h) has passed without anybody
+  being seen;
+- with an open, unknown or missing door: for 5 min after the last sighting.
+
+A door that opens does not empty the floor by itself, it only ends the hold: the
+5 min run from the last sighting.
+
+The floor is unknown when it is not occupied and one of its sensors is offline.
+
+Its count is the larger of the number of people seen now and the sum of its
+places, never more than `home` when that is known.
+
+## Not decided yet
+
+- Which of two people left a bed. The engine counts, it does not identify
+  (ADR-0004). Two narrow places next to each other instead of one bed were
+  right only 57 to 76 % of the time when one of two people was up.
+- Exits such as stairs. A path ending there could empty the floor at once; this
+  has not been measured.

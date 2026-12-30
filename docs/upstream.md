@@ -35,6 +35,26 @@ instead of rewriting history.
   - Two devices disagree by 0.4 to 0.7 m about a walking person.
   - Lying people are reported towards the foot of the bed.
   - A bundle of cables can appear as a person who never moves.
+- **Frames, measured 2026-12-30** (`aiohttp` client, authentication off; ids,
+  positions and times replaced):
+  - Request `{"id":2,"src":"presence_paths","method":"Presence.LiveTrack"}`,
+    answer `{"id":2,"src":"shellypresence-aabbccddeeff","dst":"presence_paths","result":null}`.
+    A `NotifyStatus` with `presence.live_track` (`interval` 1.00,
+    `timer_duration` 60.00) follows.
+  - Unknown method: `{"id":3,...,"error":{"code":404,"message":"No handler for Presence.Nope"}}`.
+  - Position: `{"src":"shellypresence-aabbccddeeff","dst":"presence_paths","method":"NotifyEvent","params":{"ts":1700000000.43,"events":[{"component":"presence","event":"track","object":[{"id":4,"x":-2.70,"y":4.79,"z":1.10,"minz":0.65,"maxz":0.95}],"ts":1700000000.43}]}}`
+  - The same connection carries unrelated events, for example
+    `{"component":"script:1","event":"ble.scan_result",...}` several times per
+    second and `presencezone:<n>` events. Ignore everything that is not
+    component `presence`, event `track`.
+  - `Shelly.GetDeviceInfo` returns among others `id`, `mac`, `model`
+    (`S4SN-0U61X`), `gen` (4), `ver` (`2.2.2`), `app` (`PresenceG4`), `auth_en`
+    (bool) and `name` (may be null).
+- **Interruptions:** 12 in ten days over four devices (timeout, reset, server
+  close). Waiting 10 s and connecting again worked at the first try eight times
+  and at the second try four times (all four devices in the same minute, so
+  probably the network).
+- **Not measured:** a device with authentication on.
 - **Not available through Home Assistant:** `aioshelly` does not map
   `Presence.LiveTrack`
   ([aioshelly #1420](https://github.com/home-assistant-libs/aioshelly/issues/1420),

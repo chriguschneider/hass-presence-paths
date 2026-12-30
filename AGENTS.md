@@ -147,7 +147,8 @@ custom_components/presence_paths/
 │   ├── geometry.py      # sensor coordinates -> floor plan
 │   ├── fusion.py        # same person seen by several sensors -> one point
 │   ├── tracks.py        # points -> paths
-│   └── places.py        # boxes, witnesses, emergency exit (ADR-0004)
+│   ├── places.py        # boxes, witnesses, emergency exit (ADR-0004)
+│   └── floor.py         # the whole floor, door contact
 ├── sources/             # one module per sensor type (ADR-0002)
 │   └── shelly.py        # local RPC, live tracking
 ├── coordinator.py       # feeds the engine, publishes its state
@@ -162,6 +163,7 @@ tests/                   # pytest + pytest-homeassistant-custom-component
 ├── fixtures/            # synthetic scenes (tests/README.md)
 └── README.md            # fixture inventory
 docs/adr/                # decisions
+docs/engine.md           # the rules of the engine, with defaults
 docs/upstream.md         # measured facts about the sensors
 ```
 
@@ -178,6 +180,8 @@ fill it in.
   never in diagnostics or logs (ADR-0002).
 - **`engine/` has no HA imports and no clock** (ADR-0003).
 - **Offline is unknown, never empty** (ADR-0004).
+- **`docs/engine.md` is the specification.** Rules and defaults change there
+  and in the code together.
 - **No place without an emergency exit time** (ADR-0004).
 - **A witness extends occupancy, it never starts it** (ADR-0004).
 - **Rooms are configuration.** No name, coordinate or rule of one particular

@@ -41,3 +41,15 @@ Replaying ten days of recordings from one home showed:
 - Still people stay counted without long timeouts.
 - Every place needs an emergency exit time. There is no "forever".
 - Automations can tell "seen" from "held", because the reason is published.
+
+## Amendment 2026-12-30 (docs/engine.md)
+
+A place counts the people in it, up to its capacity. A path out takes one person
+away and does not empty the place while others are still inside. Replaying the
+same ten days with the original rule, one person getting up freed a bed for two
+although the other one was asleep (occupied 96.2 % of the sleeping time; with
+counting 98.3 %). "Everybody is seen elsewhere" becomes: at most as many people
+can be inside as are at home and not seen elsewhere.
+
+The exact rules and defaults are in [`docs/engine.md`](../engine.md). Decided
+by: maintainer, from the replay.
