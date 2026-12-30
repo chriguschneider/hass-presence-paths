@@ -159,7 +159,12 @@ class _Rpc:
             if frame["method"] == "NotifyEvent":
                 self._on_notify_event(frame.get("params"))
             return
-        future = self._pending.get(frame.get("id"))
+        # An unhashable id (a list, an object) would raise here and end the
+        # reader task, which would stop the reconnect loop for good.
+        request_id = frame.get("id")
+        if not isinstance(request_id, int):
+            return
+        future = self._pending.get(request_id)
         if future is None or future.done():
             return
         error = frame.get("error")

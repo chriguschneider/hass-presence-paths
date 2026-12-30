@@ -232,6 +232,7 @@ async def test_position_frame_is_one_sighting_per_person(
     await fake.send(_event("script:1", "ble.scan_result"))
     await fake.send(_event("presencezone:1", "track"))
     await fake.send("{not json")
+    await fake.send({"id": [1], "result": {}})
     await fake.send(
         {
             **POSITION,
