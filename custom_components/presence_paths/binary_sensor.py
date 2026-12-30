@@ -96,7 +96,9 @@ class ConnectedBinarySensor(PresenceEntity, BinarySensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, subject_id: str, name: str) -> None:
-        super().__init__(coordinator, subject_id, name, "connected", SECTION_CONNECTIONS)
+        super().__init__(
+            coordinator, subject_id, name, "connected", SECTION_CONNECTIONS
+        )
 
     @property
     def is_on(self) -> bool | None:

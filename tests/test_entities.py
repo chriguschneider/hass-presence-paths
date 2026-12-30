@@ -106,7 +106,8 @@ async def test_no_attribute_holds_a_coordinate(
         for state in hass.states.async_all()
         if state.entity_id.startswith(("binary_sensor.", "sensor."))
     ]
-    assert len(states) >= 7
+    # Floor: 2, place: 3, sensor: 1.
+    assert len(states) == 6
     dumped = json.dumps([state.as_dict() for state in states], default=str)
     for value in (*AT_DESK, *AWAY):
         assert str(value) not in dumped
@@ -134,7 +135,8 @@ async def test_rename_keeps_the_entity_and_remove_removes_it(
     assert after.id == before.id
     assert hass.states.get(DESK) is not None
     assert registry.async_get("binary_sensor.standing_desk_occupied") is None
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "desk")})
+    devices = dr.async_get(hass)
+    device = devices.async_get_device_by_identifier((DOMAIN, "desk"), entry.entry_id)
     assert device.name == "Standing desk"
 
     hass.config_entries.async_remove_subentry(entry, "desk")
@@ -144,7 +146,9 @@ async def test_rename_keeps_the_entity_and_remove_removes_it(
     assert hass.states.get(DESK) is None
     assert registry.async_get("sensor.desk_people") is None
     assert registry.async_get("sensor.desk_reason") is None
-    assert dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "desk")}) is None
+    assert (
+        devices.async_get_device_by_identifier((DOMAIN, "desk"), entry.entry_id) is None
+    )
     # The floor and the sensor stay.
     assert hass.states.get(FLOOR) is not None
     assert hass.states.get("binary_sensor.study_connected") is not None
