@@ -5,6 +5,7 @@ Sensors are subentries of the floor. Places and exits follow in later issues.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -58,6 +59,8 @@ from .sources.shelly import (
     NotPresenceGen4,
     async_probe,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 _METRES = NumberSelector(
     NumberSelectorConfig(
@@ -129,6 +132,8 @@ def _probe_error(err: Exception) -> str:
         return "no_live_track"
     if isinstance(err, CannotConnect):
         return "cannot_connect"
+    # The form promises details in the log for this one.
+    _LOGGER.error("Unexpected error while probing a sensor", exc_info=err)
     return "unknown"
 
 
