@@ -17,6 +17,9 @@ SEEN_WINDOW_S = 20.0
 # Tracks come and go every few seconds while people move, so a number of people
 # counts only when it was seen in this many steps of SEEN_WINDOW_S.
 COUNT_S = 8
+# Reflections show up as a person for a few seconds. Only someone who was seen in
+# this many steps of SEEN_WINDOW_S keeps the floor occupied after the last sighting.
+STEADY_S = 15
 HOLD_S = 5 * 60.0
 NOBODY_HOME_S = 10 * 60.0
 EXIT_AFTER_S = 12 * 3600.0
@@ -45,7 +48,7 @@ class FloorConfig:
     """A floor as the user configured it.
 
     `box` drops sightings outside it, if set. `hold_s` is how long the floor
-    stays occupied after the last sighting without a closed door,
+    stays occupied after someone was last seen steadily without a closed door,
     `exit_after_s` the emergency exit time with a closed door.
     """
 
@@ -86,9 +89,11 @@ class Floor:
         self._seen_hist: deque[float] = deque()
         self._count_hist: deque[tuple[float, int]] = deque()
         self._last_seen: float | None = None
+        # The last sighting of someone seen steadily: the holds run from here.
+        self._last_steady: float | None = None
         # The floor's own decision, before "unknown" is laid over it.
         self._active = False
-        # Someone was seen while the door was closed, and it has not opened.
+        # Someone was seen steadily while the door was closed, and it has not opened.
         self._door_hold = False
         self._empty_reason = FloorReason.TIMEOUT
         self._occupied: bool | None = None
@@ -102,6 +107,7 @@ class Floor:
             "active": self._active,
             "door_hold": self._door_hold,
             "last_seen": self._last_seen,
+            "last_steady": self._last_steady,
             "since": self._since,
             "reason": self._empty_reason.value,
         }
@@ -110,6 +116,8 @@ class Floor:
         active = snapshot.get("active")
         door_hold = snapshot.get("door_hold")
         last_seen = snapshot.get("last_seen")
+        # Snapshots of older versions only know the last sighting.
+        last_steady = snapshot.get("last_steady", last_seen)
         since = snapshot.get("since")
         try:
             reason = FloorReason(snapshot.get("reason"))
@@ -119,7 +127,7 @@ class Floor:
             return
         if not isinstance(active, bool) or not isinstance(door_hold, bool):
             return
-        for value in (last_seen, since):
+        for value in (last_seen, last_steady, since):
             if value is not None and (
                 not isinstance(value, (int, float)) or isinstance(value, bool)
             ):
@@ -127,6 +135,7 @@ class Floor:
         self._active = active
         self._door_hold = door_hold
         self._last_seen = last_seen
+        self._last_steady = last_steady
         self._since = since
         self._empty_reason = reason
         self._occupied = active if since is not None else None
@@ -158,13 +167,16 @@ class Floor:
         while self._count_hist[0][0] <= now - SEEN_WINDOW_S:
             self._count_hist.popleft()
         seen = len(self._seen_hist) >= SEEN_N
+        steady = bool(tracks) and len(self._seen_hist) >= STEADY_S
+        if steady:
+            self._last_steady = now
 
-        quiet = None if self._last_seen is None else now - self._last_seen
+        quiet = None if self._last_steady is None else now - self._last_steady
         ended: FloorReason | None = None
         if door_closed is not True:
-            # An opened door ends the hold; the timer runs from the last sighting.
+            # An opened door ends the hold; the timer keeps running.
             self._door_hold = False
-        elif tracks and seen:
+        elif steady:
             self._door_hold = True
         if self._door_hold and quiet is not None:
             if home == 0 and quiet >= NOBODY_HOME_S:

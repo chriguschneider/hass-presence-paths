@@ -49,8 +49,8 @@ def _run(scene: Scene, end: int, **kw):
 
 
 def _seen_once():
-    """Alex comes in, is seen for 10 s in the hall and lies down unseen."""
-    return person(walk([DOOR, HALL], 0), stand(HALL, 2, 10), sensors=("a", "b"))
+    """Alex comes in, is seen for 20 s in the hall and lies down unseen."""
+    return person(walk([DOOR, HALL], 0), stand(HALL, 2, 20), sensors=("a", "b"))
 
 
 THREE_H = 3 * 3600
@@ -81,15 +81,15 @@ def test_opened_door_empties_five_minutes_after_the_last_sighting() -> None:
     states = _run(Scene(_seen_once()), 400, door_closed=lambda t: t < 130)
     floor = {t: s.floor for t, s in states.items()}
     assert floor[130].reason is FloorReason.RECENT
-    assert floor[309].occupied
-    assert floor[310].occupied is False
+    assert floor[319].occupied
+    assert floor[320].occupied is False
 
 
 def test_door_closed_after_someone_left_does_not_hold() -> None:
     # Alex leaves through the open door and closes it from outside.
-    states = _run(Scene(_seen_once()), 400, door_closed=lambda t: t >= 15)
-    assert states[309].floor.occupied
-    assert states[310].floor.occupied is False
+    states = _run(Scene(_seen_once()), 400, door_closed=lambda t: t >= 25)
+    assert states[319].floor.occupied
+    assert states[320].floor.occupied is False
 
 
 @pytest.mark.parametrize("door", [None, False])
@@ -100,10 +100,57 @@ def test_without_a_closed_door_empty_five_minutes_after_the_last_sighting(
     floor = {t: s.floor for t, s in states.items()}
     assert floor[20].reason is FloorReason.SEEN
     assert floor[100].reason is FloorReason.RECENT
-    assert floor[309].occupied
-    assert floor[310].occupied is False
-    assert floor[310].reason is FloorReason.TIMEOUT
-    assert floor[310].last_seen == 10
+    assert floor[319].occupied
+    assert floor[320].occupied is False
+    assert floor[320].reason is FloorReason.TIMEOUT
+    assert floor[320].last_seen == 20
+
+
+def _ghost(*starts: int, for_s: int = 5):
+    """A reflection that looks like a person for a few seconds."""
+    return person(*(stand(HALL, t, t + for_s - 1) for t in starts), sensors=("a",))
+
+
+@pytest.mark.parametrize("door", [None, False, True])
+def test_a_reflection_does_not_hold_an_empty_floor(door: bool | None) -> None:
+    states = _run(Scene(_ghost(100, for_s=10)), 400, door_closed=lambda _t: door)
+    occupied = [t for t, s in states.items() if s.floor.occupied]
+    # Occupied from the third sighting until the window has passed, no hold.
+    assert occupied == list(range(102, 127))
+    assert states[127].floor.reason is FloorReason.TIMEOUT
+
+
+def test_reflections_do_not_extend_the_hold_after_someone_left() -> None:
+    # Alex was last seen at 20; without the rule each ghost adds 5 min.
+    scene = Scene(_seen_once(), _ghost(*range(60, 1200, 110)))
+    states = _run(scene, 1300)
+    assert states[319].floor.occupied
+    assert states[320].floor.occupied is False
+    assert sum(1 for t, s in states.items() if t > 330 and s.floor.occupied) <= 8 * 22
+
+
+def test_reflections_do_not_postpone_an_empty_house() -> None:
+    scene = Scene(_seen_once(), _ghost(*range(100, 600, 110)))
+    states = _run(
+        scene, 700, home=lambda _t: 0, door_closed=lambda _t: True
+    )
+    assert states[619].floor.reason is FloorReason.DOOR
+    assert states[620].floor.occupied is False
+    assert states[620].floor.reason is FloorReason.NOBODY_HOME
+
+
+def test_snapshot_without_steady_time_goes_on_from_the_last_sighting() -> None:
+    floor = {
+        "active": True,
+        "door_hold": False,
+        "last_seen": 20.0,
+        "since": 2.0,
+        "reason": "timeout",
+    }
+    saved = {"floor": floor, "places": {"desk": EMPTY, "bed": EMPTY}}
+    engine = Engine(CONFIG, saved)
+    assert engine.step(319.0, ()).floor.occupied
+    assert engine.step(320.0, ()).floor.occupied is False
 
 
 def test_an_occupied_place_keeps_the_floor_occupied() -> None:
@@ -139,9 +186,9 @@ def test_emergency_exit_of_the_floor() -> None:
         Engine(config),
         steps(Scene(_seen_once()), 3700, POSES, door_closed=lambda _t: True),
     )
-    assert states[3609].floor.occupied
-    assert states[3610].floor.occupied is False
-    assert states[3610].floor.reason is FloorReason.EMERGENCY_EXIT
+    assert states[3619].floor.occupied
+    assert states[3620].floor.occupied is False
+    assert states[3620].floor.reason is FloorReason.EMERGENCY_EXIT
 
 
 def test_offline_sensor_makes_an_empty_floor_unknown() -> None:
@@ -151,9 +198,9 @@ def test_offline_sensor_makes_an_empty_floor_unknown() -> None:
     floor = {t: s.floor for t, s in states.items()}
     # Occupied stays occupied, empty becomes unknown.
     assert floor[250].occupied
-    assert floor[310].occupied is None
-    assert floor[310].count is None
-    assert floor[310].reason is FloorReason.UNKNOWN
+    assert floor[320].occupied is None
+    assert floor[320].count is None
+    assert floor[320].reason is FloorReason.UNKNOWN
 
 
 def test_an_unknown_place_makes_an_empty_floor_unknown() -> None:
@@ -296,6 +343,7 @@ def test_snapshot_has_no_positions() -> None:
         "active",
         "door_hold",
         "last_seen",
+        "last_steady",
         "since",
         "reason",
     }

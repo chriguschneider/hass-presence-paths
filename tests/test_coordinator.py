@@ -193,7 +193,7 @@ async def test_door_unavailable(
 ) -> None:
     hass.states.async_set(DOOR, STATE_OFF)
     coordinator = await _setup(hass, _study(hass, **{CONF_DOOR: DOOR}))
-    await _run(hass, freezer, 5, mock_upstream, AT_DESK)
+    await _run(hass, freezer, 20, mock_upstream, AT_DESK)
     assert coordinator.data["floor"]["reason"] == "seen"
 
     hass.states.async_set(DOOR, STATE_UNAVAILABLE)

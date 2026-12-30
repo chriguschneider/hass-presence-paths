@@ -150,15 +150,30 @@ The floor is occupied when any place is, or when someone was seen in 3 of the
 last 20 s. It stays occupied
 
 - with a **closed door**: until the door opens, `home` is 0 and nobody was
-  seen for 10 min, or the emergency exit time of the floor (default 12 h) has passed without anybody
-  being seen;
-- with an open, unknown or missing door: for 5 min after the last sighting.
+  seen steadily for 10 min, or the emergency exit time of the floor (default
+  12 h) has passed without anybody being seen steadily;
+- with an open, unknown or missing door: for 5 min after someone was last seen
+  steadily.
+
+*Steadily* means in 15 of the last 20 s. A reflection looks like a person for a
+few seconds: it makes the floor occupied while it is there (3 of the last 20 s,
+so that someone coming in is reported at once), but it holds nothing.
 
 A door that opens does not empty the floor by itself, it only ends the hold: the
-5 min run from the last sighting.
+5 min keep running from when someone was last seen steadily.
 
-The door holds only when someone was seen while it was closed: whoever leaves
-and closes the door from outside is not held.
+The door holds only when someone was seen steadily while it was closed: whoever
+leaves and closes the door from outside is not held.
+
+Over ten recorded days, with the hold after any sighting and after a steady one:
+
+| | any sighting | steady |
+|---|---|---|
+| Nobody home (60 h), wrongly occupied | 104 min | 7 min |
+| Someone asleep or typing (133 h), occupied | 99.92 % | 99.90 % |
+
+The price: someone who is seen for less than 15 s and then stays unseen outside
+every place is not held. That happened once in the ten days, for 4 min.
 
 The floor is unknown when it is not occupied and one of its sensors is offline,
 or one of its places is unknown (for example after a start without a saved
@@ -181,7 +196,8 @@ place is occupied), `door` (held by the closed door), `recent` (within the
 `unknown`.
 
 `Engine.snapshot()` keeps every place's snapshot and, for the floor, whether it
-is occupied, whether the door holds, the last sighting and the reason. No
+is occupied, whether the door holds, the last sighting, the last steady one and
+the reason. No
 position and no track.
 
 ## Not decided yet
