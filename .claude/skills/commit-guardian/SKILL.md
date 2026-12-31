@@ -68,7 +68,8 @@ From the ADRs:
   recording, IP address, real name or real floor plan in the diff.
 - **ADR-0004** — flag a code path that reports "empty" while no sensor of the
   place, room or floor is available or while one is still waiting after a start,
-  one in which an outage itself empties something, a wait without a limit, a
+  one in which an outage itself empties something, coverage sums that grow while
+  a sensor of the place is missing, a wait without a limit, a
   place without an emergency exit, or a witness that starts occupancy.
 - **ADR-0005** — flag names or coordinates of a specific room in the code.
 - **ADR-0007** — flag positions in an entity state or attribute, a heat map

@@ -33,7 +33,7 @@ the floor's entry (ADR-0005).
 | Floor | name, door, people, plan, heat map |
 | Room | one or more boxes; rooms touch each other without gaps |
 | Sensor | position, viewing direction, and the rooms it sees (several are possible, for example through an opening) |
-| Place | a box that lies in one room; it is covered by the sensors that see that room |
+| Place | a box that lies in one room; it is covered by the sensors that see that room (and see enough of the place, ADR-0004) |
 
 **The room rule**, before the fusion. A sighting counts when it lies in a room
 its sensor sees, or at most 0.5 m beside one, but not when it lies in a room
@@ -90,13 +90,12 @@ area and called "so far seen": furniture is never walked on.
 - Once a sensor has rooms, it sees nobody in an area that is not drawn.
   Corridors and stairs need a room too.
 - A place can no longer leave out a sensor of its room. A sensor at the far end
-  that fails does no harm: the others go on. But if the one next to the bed
-  fails, the bed is judged by a sensor that hardly sees it, and can be reported
-  empty with someone in it.
+  that fails does no harm: the others go on. If the only one that really sees
+  the bed fails, the bed is unknown, although others look into the room: a
+  sensor that hardly ever saw someone there does not cover it (ADR-0004).
 - Rooms get entities and devices; the first version of rooms had none.
 - Recordings carry the rooms. Older ones still replay.
 - The order leaves space for suggesting rooms from everyday use later. The user
   would confirm them (ADR-0005).
 
-Decided by: owner. The room worked out from the box and the device of a sensor
-with several rooms were filled in while writing; merging this ADR confirms them.
+Decided by: owner.

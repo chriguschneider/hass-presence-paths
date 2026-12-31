@@ -83,12 +83,26 @@ online: those that are left are enough.
 The reason: with places covered by every sensor of their room (ADR-0008), one
 sensor that fails would make a whole room and its places unknown.
 
+A sensor **covers** a place only when it saw someone there in at least 5 % of
+the seconds in which any sensor did. Otherwise the last sensor that sees a desk
+could fail, and the place would be judged by one that only looks into the room.
+Replaying outages of an hour with someone there, two places were reported empty
+for 25 % and 12 % of that time; with this rule never, but unknown. Until people
+were seen there for 600 s, every sensor that sees the place's room covers it.
+
+For this the engine keeps sums per place and sensor: seconds, no time and no
+position. Old values fade with use. The sums stand still while a sensor of the
+place is missing, or the failed one would be forgotten, and start again when the
+box, a sensor or the room changes. This is observed and not confirmed by the
+user. It is not learning in the sense of ADR-0005, because it changes no
+setting: it only decides when the place is unknown.
+
 The price is accepted: a place can be reported empty although someone is there
-whom only the failed sensor would have seen.
+whom only the failed sensor would have seen at that moment.
 
 An outage itself still empties nothing:
 
-- With no sensor available, counting stops. The quiet times start again when the
+- With no covering sensor available, counting stops. The quiet times start again when the
   first sensor is back.
 - While a sensor that covers the place is missing, a path that only started at
   the edge of the box is no path out. Somebody passing by would otherwise free a
@@ -104,8 +118,7 @@ counts as offline and the others go on without it. A place restored as occupied
 stays occupied for those 90 s, not 60 s. A connection that was there and is lost
 still counts as offline after 60 s.
 
-Decided by: owner. The three rules under "an outage itself" and the 90 s were
-worked out while writing; merging this amendment confirms them.
+Decided by: owner.
 
 ## Not built (2026-12-31)
 
