@@ -9,9 +9,25 @@ release notes.
 
 ## [Unreleased]
 
-The first beta. Everything below is new.
+## [v0.1.0-beta.1] — 2026-12-31
 
-### Added
+![A desk in Home Assistant's history: the sensor loses the person twice, but Occupied stays on until someone is seen leaving.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/desk-history.png)
+
+**The light stays on when you sit still.** Silly Walks follows people across
+your Shelly Presence Gen4 sensors. Whoever sat down at the desk or went to
+bed is still there until someone is seen leaving, even when the sensor loses
+them.
+
+This first beta is for people with such a sensor who like to test. In the
+Marketplace choose *Include pre-releases* in the ⋮ menu of Silly Walks, then
+install it.
+
+**What you need to do:** restart Home Assistant, add *Silly Walks* and follow
+the [setup guide](https://github.com/chriguschneider/hass-silly-walks/blob/master/docs/setup.md).
+
+### Details
+
+#### Added
 
 - **Places that stay occupied until someone leaves.** A bed, desk, shower or
   other place is a box on your plan. It stays occupied while people lie or
@@ -54,22 +70,14 @@ The first beta. Everything below is new.
   how people live: never attach it to a public issue.
 - **Diagnostics** you can attach to a public issue: no names, entity ids,
   hosts or coordinates.
-- A [setup guide](docs/setup.md) for drawing the plan, measuring a sensor and
-  checking it with a test place. English and German.
+- **A setup guide** for drawing the plan, measuring a sensor and checking it
+  with a test place. The forms are in English and German.
 
-### Under the hood
+#### Under the hood
 
 - A pure Python engine decides for the whole floor once per second;
   recorded steps replay exactly (ADR-0003).
 - The coordinator only wakes listeners when a published value changes.
 
-## [v0.0.1] — 2026-12-30
-
-### Added
-
-- Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
-  process, CI, release workflow and opt-in agent automation.
-- An empty integration that can be added once per floor.
-
-[Unreleased]: https://github.com/chriguschneider/hass-silly-walks/compare/v0.0.1...HEAD
-[v0.0.1]: https://github.com/chriguschneider/hass-silly-walks/releases/tag/v0.0.1
+[Unreleased]: https://github.com/chriguschneider/hass-silly-walks/compare/v0.1.0-beta.1...HEAD
+[v0.1.0-beta.1]: https://github.com/chriguschneider/hass-silly-walks/releases/tag/v0.1.0-beta.1

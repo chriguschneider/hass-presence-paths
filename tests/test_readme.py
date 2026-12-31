@@ -21,13 +21,13 @@ STRINGS = json.loads(
 )
 MAX_WORDS = 1500
 
-# Words of Home Assistant's and HACS's own UI, and states the README stresses.
+# Words of Home Assistant's own UI, and states the README stresses.
 UI_WORDS = {
     "Custom repositories",
     "Integration",
     "Silly Walks",
     "Reconfigure",
-    "Pre-release",
+    "Include pre-releases",
     "unknown",
 }
 # Backticked words in the Entities section that are not reasons.

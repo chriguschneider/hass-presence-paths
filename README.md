@@ -11,14 +11,14 @@
   <a href="https://hacs.xyz/"><img alt="HACS Custom" src="https://img.shields.io/badge/HACS-Custom-orange.svg" /></a>
   <a href="https://github.com/chriguschneider/hass-silly-walks/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/chriguschneider/hass-silly-walks/total" /></a>
   <a href="https://github.com/chriguschneider/hass-silly-walks/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/chriguschneider/hass-silly-walks/ci.yml?branch=master&label=CI" /></a>
-  <a href="https://github.com/chriguschneider/hass-silly-walks/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-silly-walks" /></a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-silly-walks?include_prereleases" /></a>
   <a href="https://github.com/chriguschneider/hass-silly-walks/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/chriguschneider/hass-silly-walks" /></a>
   <a href="https://buymeacoffee.com/chriguschneider"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg" /></a>
   <a href="#ai-assisted-development"><img alt="AI Assisted" src="https://img.shields.io/badge/AI-assisted-2196F3.svg" /></a>
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-silly-walks&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS" /></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-silly-walks&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in the Home Assistant Marketplace or HACS" /></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/chriguschneider/hass-silly-walks/issues">Issues</a>
   &nbsp;·&nbsp;
@@ -30,6 +30,8 @@
 Presence sensors lose people who sit or lie still, and the light goes out on
 them. Silly Walks fixes that by following where people go: whoever sat down
 at the desk is still there until somebody is seen walking away from it.
+
+![A desk in Home Assistant's history: the sensor loses the person twice, but Occupied stays on until someone is seen leaving.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/desk-history.png)
 
 - **Several sensors, one picture.** Sensors that see the same person are
   merged, so nobody is counted twice.
@@ -52,9 +54,8 @@ when you leave the house.
 > **Status: beta, for people who like to test.** It runs in one home so far.
 > Settings and names can still change. Tell us what works and what does not
 > in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
-> To get a beta in HACS, switch on the *Pre-release* entity of the Silly Walks
-> repository, then update. How it works and why is written down in
-> [`docs/adr/`](docs/adr/) and [`docs/engine.md`](docs/engine.md).
+> How it works and why is written down in [`docs/adr/`](docs/adr/) and
+> [`docs/engine.md`](docs/engine.md).
 
 ### Supported sensors
 
@@ -69,12 +70,16 @@ configured. Tested with firmware 2.2.2. Needs Home Assistant 2026.10.0 or newer.
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace (HACS before Home Assistant 2026.11)
 
-1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
-   `https://github.com/chriguschneider/hass-silly-walks` as type *Integration*.
-2. Download **Silly Walks** and restart Home Assistant.
-3. Settings → Devices & services → **Add integration** → *Silly Walks*.
+1. Use the button above, or in Settings → Marketplace → ⋮ → *Custom
+   repositories* add `https://github.com/chriguschneider/hass-silly-walks` as
+   type *Integration*.
+2. There is only a beta so far: first choose *Include pre-releases* in the ⋮
+   menu of Silly Walks, or the installation fails. In HACS pick the version
+   when you download.
+3. Install **Silly Walks** and restart Home Assistant.
+4. Settings → Devices & services → **Add integration** → *Silly Walks*.
 
 ### Manual
 

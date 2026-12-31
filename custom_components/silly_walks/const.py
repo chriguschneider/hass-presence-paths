@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "silly_walks"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
-VERSION = "0.0.1"
+VERSION = "0.1.0-beta.1"
 
 # Subentries of a floor (ADR-0005).
 SUBENTRY_SENSOR = "sensor"
