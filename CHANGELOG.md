@@ -25,7 +25,12 @@ release notes.
 - Change a floor: its box, a door contact, the people who live here and a
   switch for people without a phone, such as guests or children. Every part
   is optional and can be emptied again.
-- Diagnostics leave out each sensor's host and device id.
+- Diagnostics are safe to attach to a public issue: they leave out names,
+  entity ids, hosts, device ids and every coordinate. Places and sensors are
+  called `place 1`, `sensor 1`, and so on; entities show only their domain,
+  boxes only their size. Per sensor they tell the firmware, how many
+  position events could and could not be read, and since when it is
+  connected.
 - Add, change and remove places on a floor's page: a box, how many people
   fit, the sensors that cover it, witnesses such as steam or a PC in use, and
   the emergency exit time. Choosing bed, desk, shower or other fills in

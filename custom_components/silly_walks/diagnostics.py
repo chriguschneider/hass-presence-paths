@@ -1,28 +1,65 @@
 """Diagnostics for Silly Walks (its entry → ⋮ → Download diagnostics).
 
-Users attach this file to bug reports, and bug reports are public: every
-secret and everything that locates the user is redacted. Add new keys to
-``TO_REDACT`` in the same PR that stores them.
+Users attach this file to bug reports, and bug reports are public. The file
+is built from what is known to be safe, not from the stored data minus a
+list: every stored key has a rule below, and a key without one is redacted
+and named under ``unlisted_keys`` (``tests/test_diagnostics.py`` fails until
+the new key gets a rule).
+
+What it contains: how many people, witnesses and ignore boxes there are and
+the domain of each entity, the size of each box in metres, kinds and times,
+and per sensor the firmware, event counts and the connection. What it leaves
+out: titles (replaced by ``floor``, ``place 1``, ``sensor 1``, the same number
+wherever that place or sensor appears), entity ids, hosts, device ids, and
+every coordinate and viewing direction (ADR-0002).
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, is_dataclass
+from collections.abc import Callable, Mapping
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.const import (
     CONF_API_KEY,
     CONF_HOST,
     CONF_LATITUDE,
     CONF_LONGITUDE,
+    CONF_NAME,
     CONF_PASSWORD,
     CONF_TOKEN,
     CONF_USERNAME,
 )
 from homeassistant.core import HomeAssistant
 
-from .const import VERSION
+from .const import (
+    CONF_BOX,
+    CONF_CAPACITY,
+    CONF_DOOR,
+    CONF_DX,
+    CONF_DY,
+    CONF_ENTER_S,
+    CONF_ENTER_WINDOW_S,
+    CONF_EXIT_AFTER_S,
+    CONF_FLOOR_BOX,
+    CONF_GUESTS,
+    CONF_HEADING,
+    CONF_IGNORE,
+    CONF_KIND,
+    CONF_PEOPLE,
+    CONF_RELEASE_DELAY_S,
+    CONF_SENSORS,
+    CONF_WITNESSES,
+    CONF_X,
+    CONF_X_FROM,
+    CONF_X_TO,
+    CONF_Y,
+    CONF_Y_FROM,
+    CONF_Y_TO,
+    SUBENTRY_PLACE,
+    SUBENTRY_SENSOR,
+    VERSION,
+)
 from .coordinator import IntegrationConfigEntry
 
 TO_REDACT = {
@@ -39,46 +76,152 @@ TO_REDACT = {
 }
 
 
+def _size(box: Any) -> dict[str, float] | None:
+    """A box as its size in metres; where it lies is not told."""
+    if not isinstance(box, Mapping):
+        return None
+    try:
+        return {
+            "width_m": round(abs(float(box[CONF_X_TO]) - float(box[CONF_X_FROM])), 3),
+            "depth_m": round(abs(float(box[CONF_Y_TO]) - float(box[CONF_Y_FROM])), 3),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _domain(entity_id: Any) -> str | None:
+    if not isinstance(entity_id, str) or "." not in entity_id:
+        return None
+    return entity_id.split(".", 1)[0]
+
+
+def _domains(entity_ids: Any) -> list[str | None]:
+    """One domain per entity: how many there are and of which kind."""
+    if not isinstance(entity_ids, list | tuple):
+        return []
+    return [_domain(entity_id) for entity_id in entity_ids]
+
+
+def _sizes(boxes: Any) -> list[dict[str, float] | None]:
+    if not isinstance(boxes, list | tuple):
+        return []
+    return [_size(box) for box in boxes]
+
+
+def _keep(value: Any) -> Any:
+    return value
+
+
+# How each stored key is shown; None leaves the key out. A key that is not
+# here is redacted.
+type Rules = dict[str, Callable[[Any], Any] | None]
+
+FLOOR_RULES: Rules = {
+    CONF_NAME: None,  # the floor's title
+    CONF_FLOOR_BOX: _size,
+    CONF_DOOR: _domain,
+    CONF_PEOPLE: _domains,
+    CONF_GUESTS: _domain,
+}
+SENSOR_RULES: Rules = {
+    CONF_HOST: None,
+    CONF_X: None,
+    CONF_Y: None,
+    CONF_HEADING: None,
+    CONF_DX: None,
+    CONF_DY: None,
+    CONF_IGNORE: _sizes,
+}
+PLACE_RULES: Rules = {
+    CONF_BOX: _size,
+    CONF_KIND: _keep,
+    CONF_CAPACITY: _keep,
+    # Subentry ids, not names.
+    CONF_SENSORS: _keep,
+    CONF_WITNESSES: _domains,
+    CONF_EXIT_AFTER_S: _keep,
+    CONF_ENTER_S: _keep,
+    CONF_ENTER_WINDOW_S: _keep,
+    CONF_RELEASE_DELAY_S: _keep,
+}
+SUBENTRY_RULES = {SUBENTRY_SENSOR: SENSOR_RULES, SUBENTRY_PLACE: PLACE_RULES}
+
+
+def _apply(rules: Rules, data: Mapping[str, Any], unlisted: list[str]) -> dict:
+    shown: dict[str, Any] = {}
+    for key, value in data.items():
+        if key not in rules:
+            unlisted.append(key)
+            shown[key] = REDACTED
+            continue
+        rule = rules[key]
+        if rule is not None:
+            shown[key] = rule(value)
+    return shown
+
+
+def _connection(source: Any) -> dict[str, Any]:
+    """What a source tells about itself; no host, no id."""
+    since = source.last_change if source.connected else None
+    return {
+        "connected": source.connected,
+        "unreadable": source.unreadable,
+        "connected_since": since.isoformat() if since else None,
+        "firmware": getattr(source, "firmware", None),
+        "events_read": getattr(source, "events_read", None),
+        "events_unreadable": getattr(source, "events_unreadable", None),
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     coordinator = entry.runtime_data.coordinator
-    data = coordinator.data
-    # async_redact_data only walks dicts and lists; a dataclass would slip
-    # through unredacted.
-    if is_dataclass(data) and not isinstance(data, type):
-        data = asdict(data)
+    sources = coordinator.sources
+    unlisted: list[str] = []
+
+    counters = {SUBENTRY_PLACE: 0, SUBENTRY_SENSOR: 0}
+    subentries = []
+    for subentry in entry.subentries.values():
+        kind = subentry.subentry_type
+        shown: dict[str, Any] = {"type": kind, "id": subentry.subentry_id}
+        if kind not in SUBENTRY_RULES:
+            # A type nobody wrote a rule for: nothing of it is shown.
+            unlisted.append(f"subentry type {kind}")
+            shown["title"] = REDACTED
+            subentries.append(shown)
+            continue
+        counters[kind] += 1
+        shown["title"] = f"{kind} {counters[kind]}"
+        shown["data"] = _apply(SUBENTRY_RULES[kind], subentry.data, unlisted)
+        if kind == SUBENTRY_SENSOR:
+            source = sources.get(subentry.subentry_id)
+            shown["connection"] = _connection(source) if source else None
+        subentries.append(shown)
+
+    unlisted.extend(f"options.{key}" for key in entry.options)
+
     return async_redact_data(
         {
             "version": VERSION,
             "entry": {
-                "title": entry.title,
-                "unique_id": entry.unique_id,
-                "data": dict(entry.data),
-                "options": dict(entry.options),
+                "title": "floor",
+                "data": _apply(FLOOR_RULES, entry.data, unlisted),
+                "options": {key: REDACTED for key in entry.options},
             },
-            # A sensor's unique_id is its device id, which carries its MAC
-            # (shellypresence-<mac>, docs/upstream.md); "unique_id" and
-            # "host" are both in TO_REDACT.
-            "subentries": [
-                {
-                    "type": subentry.subentry_type,
-                    "title": subentry.title,
-                    "unique_id": subentry.unique_id,
-                    "data": dict(subentry.data),
-                }
-                for subentry in entry.subentries.values()
-            ],
+            "subentries": subentries,
+            "unlisted_keys": sorted(set(unlisted)),
             "coordinator": {
                 "last_update_success": coordinator.last_update_success,
+                # The message may name a sensor or an entity.
                 "last_exception": (
-                    repr(coordinator.last_exception)
+                    type(coordinator.last_exception).__name__
                     if coordinator.last_exception
                     else None
                 ),
                 "update_interval": str(coordinator.update_interval),
-                "data": data,
+                "data": coordinator.data,
             },
         },
         TO_REDACT,
