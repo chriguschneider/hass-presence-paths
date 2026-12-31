@@ -54,7 +54,7 @@ class NotPresenceGen4(ShellyError):
 
 
 class AuthenticationRequired(ShellyError):
-    """The device has authentication on; it is not supported yet."""
+    """The device has authentication on; the integration needs it off."""
 
 
 class LiveTrackNotSupported(ShellyError):

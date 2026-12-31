@@ -116,8 +116,7 @@ class Floor:
         active = snapshot.get("active")
         door_hold = snapshot.get("door_hold")
         last_seen = snapshot.get("last_seen")
-        # Snapshots of older versions only know the last sighting.
-        last_steady = snapshot.get("last_steady", last_seen)
+        last_steady = snapshot.get("last_steady")
         since = snapshot.get("since")
         try:
             reason = FloorReason(snapshot.get("reason"))

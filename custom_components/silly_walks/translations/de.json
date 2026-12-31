@@ -25,9 +25,9 @@
         },
         "data_description": {
           "x_from": "Sichtungen ausserhalb des Stockwerks werden verworfen. Alle vier leer lassen für keine Begrenzung.",
-          "door": "Solange die Tür zu ist, kann niemand das Stockwerk ungesehen verlassen.",
-          "people": "Ihre Handys sagen, wie viele Personen zu Hause sind.",
-          "guests": "Einschalten, solange Gäste oder Kinder ohne Handy da sind."
+          "door": "Solange die Tür zu ist, nachdem jemand gesehen wurde, kann niemand das Stockwerk ungesehen verlassen: es bleibt belegt, höchstens 12 Stunden.",
+          "people": "Ihre Handys sagen, wie viele Personen zu Hause sind. Damit wird ein Ort auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Leer lassen, um das auszuschalten.",
+          "guests": "Ein input_boolean oder binary_sensor. Einschalten, solange Gäste oder Kinder ohne Handy da sind: dann werden die Handys nicht gefragt, und Orte werden nicht leer, weil scheinbar niemand zu Hause ist."
         }
       },
       "floor_outside": {
@@ -74,7 +74,7 @@
         },
         "details": {
           "title": "Wo der Sensor ist",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben. Die [Anleitung](https://github.com/chriguschneider/hass-silly-walks/blob/master/docs/setup.md) zeigt, wie man das misst und prüft.",
           "data": {
             "name": "Name",
             "x": "Position x",
@@ -86,8 +86,8 @@
           },
           "data_description": {
             "heading": "Grad, im Gegenuhrzeigersinn: 0 schaut nach rechts, 90 nach oben.",
-            "dx": "Gemessen, indem man auf bekannten Punkten steht. 0 lassen, wenn nicht gemessen.",
-            "dy": "Gemessen, indem man auf bekannten Punkten steht. 0 lassen, wenn nicht gemessen.",
+            "dx": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
+            "dy": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
             "ignore": "Sichtungen dieses Sensors in diesen Rechtecken werden verworfen, zum Beispiel Spiegelungen hinter einer Wand."
           }
         }
@@ -123,7 +123,7 @@
         },
         "details": {
           "title": "Der Ort",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Ein Zeuge, der an ist, hält ihn belegt. Ein neuer Ort ist bis zu 10 Minuten unbekannt, bis seine Sensoren gesehen haben, dass niemand darin ist.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Sind beim Stockwerk die Personen gesetzt, wird er auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Ein neuer Ort ist bis zu 10 Minuten unbekannt, bis seine Sensoren gesehen haben, dass niemand darin ist.",
           "data": {
             "name": "Name",
             "kind": "Art",
@@ -140,7 +140,7 @@
             "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, folgen der Art, wenn ihre Vorgaben besser werden.",
             "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
             "sensors": "Der Ort ist unbekannt, solange einer dieser Sensoren offline ist.",
-            "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Ein Zeuge hält einen Ort belegt, er belegt ihn nie.",
+            "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Solange einer an ist, wird der Ort weder durch einen Weg hinaus noch dadurch, dass alle woanders gesehen werden, noch durch die Notausgangszeit leer; nur wenn niemand zu Hause ist, wird er trotzdem leer. Ein Zeuge macht einen Ort nie belegt.",
             "exit_after": "Der Ort wird leer, wenn so lange niemand darin gesehen wurde und kein Zeuge an war."
           },
           "sections": {
@@ -225,7 +225,7 @@
           "path_out": "Jemand wurde beim Verlassen gesehen",
           "elsewhere": "Alle werden woanders gesehen",
           "nobody_home": "Niemand ist zu Hause",
-          "emergency_exit": "Notausstiegszeit abgelaufen",
+          "emergency_exit": "Notausgangszeit abgelaufen",
           "unknown": "Unbekannt"
         }
       },

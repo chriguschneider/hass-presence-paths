@@ -1,6 +1,7 @@
 """Config flow for Silly Walks: one entry per floor (ADR-0005).
 
-Sensors and places are subentries of the floor. Exits follow in a later issue.
+Sensors and places are subentries of the floor. Exits (ADR-0005) are not
+built.
 """
 
 from __future__ import annotations

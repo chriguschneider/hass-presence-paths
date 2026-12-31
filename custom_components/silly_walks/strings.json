@@ -25,9 +25,9 @@
         },
         "data_description": {
           "x_from": "Sightings outside the floor's box are dropped. Leave all four empty for no box.",
-          "door": "While the door is closed, nobody can leave the floor unseen.",
-          "people": "Their phones tell how many people are at home.",
-          "guests": "Switch this on while guests or children without a phone are here."
+          "door": "While the door is closed after someone was seen, nobody can leave the floor unseen: it stays occupied, for up to 12 hours.",
+          "people": "Their phones tell how many people are at home. With them, a place also empties when nobody is home, or when everyone at home is seen elsewhere. Leave empty to switch that off.",
+          "guests": "An input_boolean or binary_sensor. Switch it on while guests or children without a phone are here: then the phones are not asked, and places do not empty because nobody seems to be home."
         }
       },
       "floor_outside": {
@@ -74,7 +74,7 @@
         },
         "details": {
           "title": "Where the sensor is",
-          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up. The [setup guide](https://github.com/chriguschneider/hass-silly-walks/blob/master/docs/setup.md) shows how to measure and check this.",
           "data": {
             "name": "Name",
             "x": "Position x",
@@ -86,8 +86,8 @@
           },
           "data_description": {
             "heading": "Degrees, counter-clockwise: 0 looks right, 90 looks up.",
-            "dx": "Measured by standing on known spots. Leave 0 if you have not measured it.",
-            "dy": "Measured by standing on known spots. Leave 0 if you have not measured it.",
+            "dx": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
+            "dy": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
             "ignore": "Sightings of this sensor inside these boxes are dropped, for example reflections behind a wall."
           }
         }
@@ -123,7 +123,7 @@
         },
         "details": {
           "title": "The place",
-          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. A witness that is on keeps it occupied. A new place is unknown for up to 10 minutes, until its sensors have seen that nobody is inside.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. With the floor's people set, it also empties when nobody is home, or when everyone at home is seen elsewhere. A new place is unknown for up to 10 minutes, until its sensors have seen that nobody is inside.",
           "data": {
             "name": "Name",
             "kind": "Kind",
@@ -140,7 +140,7 @@
             "kind": "Changing the kind keeps the values in this form. Values equal to the kind's defaults follow the kind if its defaults improve.",
             "capacity": "How many people the place counts at most, from 1 to 6.",
             "sensors": "The place is unknown while one of these sensors is offline.",
-            "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. A witness keeps a place occupied, it never makes it occupied.",
+            "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. While one is on, the place is not emptied by a path out, by everyone being seen elsewhere or by the emergency exit time; only nobody being home still empties it. A witness never makes a place occupied.",
             "exit_after": "The place becomes empty when nobody was seen inside and no witness was on for this long."
           },
           "sections": {
