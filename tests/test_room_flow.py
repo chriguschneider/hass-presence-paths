@@ -75,9 +75,7 @@ async def test_a_room_needs_a_box(hass: HomeAssistant) -> None:
 async def test_a_box_without_area_is_refused(hass: HomeAssistant) -> None:
     entry = floor(hass)
     flat = {**LIVING, CONF_X_TO: 0.0}
-    result = await _start(
-        hass, entry, {CONF_NAME: "Study", CONF_BOXES: [LIVING, flat]}
-    )
+    result = await _start(hass, entry, {CONF_NAME: "Study", CONF_BOXES: [LIVING, flat]})
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_BOXES: "box_no_area"}
@@ -135,6 +133,7 @@ async def test_a_room_creates_no_entity_and_no_device(
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert not [e for e in entities if "living" in e.unique_id]
     assert not [d for d in devices if "living" in str(d.identifiers)]
-    assert "living room" not in " ".join(
-        e.entity_id + (e.original_name or "") for e in entities
-    ).lower()
+    assert (
+        "living room"
+        not in " ".join(e.entity_id + (e.original_name or "") for e in entities).lower()
+    )

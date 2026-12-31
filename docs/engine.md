@@ -164,7 +164,13 @@ a phone are in the house. Then 4 and 5 do not apply.
   on for a place that was occupied. Counting goes on meanwhile. A place
   restored as occupied stays occupied. As soon as the sensor connects, or
   counts as offline while another sensor of the place is left, the place's own
-  state is published; with all its sensors offline it is unknown. Recordings keep `waiting`, so a replay that starts
+  state is published; with all its sensors offline it is unknown. A sensor
+  that has not connected since the start counts as offline after
+  `START_WAIT_S = 90` s (one that lost its connection after 60 s), so the others
+  go on without it; with only that sensor the place stays unknown. The *Occupied*
+  entity of a place and of the floor says in `sensors_missing` how many of the
+  sensors that cover it are offline or waiting (the floor's sensors for a place
+  without its own). Recordings keep `waiting`, so a replay that starts
   right after a reload gives the same result.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying

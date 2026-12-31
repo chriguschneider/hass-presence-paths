@@ -431,7 +431,7 @@ def _place_boxes(entry: ConfigEntry) -> list[tuple[str, Mapping[str, Any]]]:
             continue
         try:
             boxes.append((subentry.title, parse_box(subentry.data[CONF_BOX])))
-        except (BoxError, KeyError, TypeError):
+        except BoxError, KeyError, TypeError:
             continue  # model.py reports it as a repair already.
     return boxes
 

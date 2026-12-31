@@ -173,8 +173,9 @@ def test_a_witness_holds_an_occupied_place_while_all_sensors_are_offline() -> No
     assert states[20].occupied is None
 
 
-def test_a_witness_does_not_occupy_an_empty_place_while_all_sensors_are_offline(
-) -> None:
+def test_a_witness_does_not_occupy_an_empty_place_while_all_sensors_are_offline() -> (
+    None
+):
     states = run(
         Place(_offline_desk(), EMPTY),
         Scene(),

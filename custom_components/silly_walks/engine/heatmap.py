@@ -94,9 +94,7 @@ class HeatMap:
     def snapshot(self) -> dict[str, Any]:
         """Plain JSON types, keys sorted so that no order is kept."""
         return {
-            "cells": {
-                _key(c): list(v) for c, v in sorted(self._cells.items())
-            },
+            "cells": {_key(c): list(v) for c, v in sorted(self._cells.items())},
             "seen": {
                 sensor: {
                     "pose": list(pose),

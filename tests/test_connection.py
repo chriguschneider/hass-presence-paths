@@ -27,7 +27,11 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.silly_walks.const import CONF_DOOR, CONF_HEADING
+from custom_components.silly_walks.const import (
+    CONF_DOOR,
+    CONF_HEADING,
+    CONF_SENSORS,
+)
 from custom_components.silly_walks.coordinator import storage_key
 from custom_components.silly_walks.sources import shelly
 
@@ -42,7 +46,7 @@ from .test_coordinator import (
     _study,
     whole_second,
 )
-from .test_model import floor, sensor
+from .test_model import floor, place, sensor
 from .test_source_shelly import DEVICE, FakeShelly, fake  # noqa: F401
 
 DESK = "binary_sensor.desk_occupied"
@@ -89,6 +93,22 @@ def _store(
     }
 
 
+def _missing(hass: HomeAssistant, entity_id: str) -> Any:
+    state = hass.states.get(entity_id)
+    assert state is not None, entity_id
+    return state.attributes["sensors_missing"]
+
+
+def _two_sensors(hass: HomeAssistant, **desk: Any) -> MockConfigEntry:
+    # Both sensors sit at the same spot and see the desk.
+    return floor(
+        hass,
+        sensor("study", "Study", **{CONF_HEADING: 90.0}),
+        sensor("hall", "Hall", **{CONF_HEADING: 90.0}),
+        _desk(**{CONF_SENSORS: ["study", "hall"], **desk}),
+    )
+
+
 class History:
     """Every state an entity took, in order."""
 
@@ -122,6 +142,11 @@ async def test_never_connects(
         await _run(hass, freezer, 40)
     assert STATE_OFF not in history.states[DESK]
     assert STATE_OFF not in history.states[FLOOR]
+    # With only that sensor, unknown stays unknown.
+    await _run(hass, freezer, 600, every=10)
+    assert _state(hass, DESK) == STATE_UNKNOWN
+    assert _state(hass, FLOOR) == STATE_UNKNOWN
+    assert _missing(hass, DESK) == 1
 
 
 async def test_connects_late(
@@ -149,7 +174,7 @@ async def test_connects_late(
     assert _state(hass, DESK) == STATE_ON
 
 
-async def test_restored_occupied_holds_for_a_minute(
+async def test_restored_occupied_holds_for_the_start_wait(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     hass_storage: dict[str, Any],
@@ -161,7 +186,7 @@ async def test_restored_occupied_holds_for_a_minute(
     await _setup(hass, entry)
     assert _state(hass, DESK) == STATE_ON
     assert _state(hass, FLOOR) == STATE_ON
-    await _run(hass, freezer, 60)
+    await _run(hass, freezer, 90)
     assert _state(hass, DESK) == STATE_ON
     await _run(hass, freezer, 2)
     assert _state(hass, DESK) == STATE_UNKNOWN
@@ -293,9 +318,7 @@ async def test_real_source_end_to_end(
     """
     entry = floor(
         hass,
-        sensor(
-            "study", "Study", **{CONF_HEADING: 90.0, CONF_HOST: shelly_device.host}
-        ),
+        sensor("study", "Study", **{CONF_HEADING: 90.0, CONF_HOST: shelly_device.host}),
         _desk(),
     )
     coordinator = await _setup(hass, entry)
@@ -391,3 +414,117 @@ async def test_stop_saves_at_once(
     raw = json.dumps(saved)
     for value in AT_DESK:
         assert str(value) not in raw
+
+
+# --- the start wait of 90 s and `sensors_missing` (issue #75) ---------------
+
+
+async def test_second_sensor_never_connects_the_first_goes_on(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _two_sensors(hass)
+    _store(hass_storage, entry, 0)
+    mock_upstream.connect_on_start = False
+    await _setup(hass, entry)
+    mock_upstream["Study"].set_connected(True)
+    history = History(hass, DESK, FLOOR)
+
+    await _run(hass, freezer, 85)
+    assert _state(hass, DESK) == STATE_UNKNOWN
+    assert _missing(hass, DESK) == 1
+    await _run(hass, freezer, 10)
+    assert _state(hass, DESK) == STATE_OFF
+    assert _state(hass, FLOOR) == STATE_OFF
+    assert _missing(hass, DESK) == 1
+    assert _missing(hass, FLOOR) == 1
+    # Not once "off" before the wait was over.
+    assert history.states[DESK][:1] == [STATE_UNKNOWN]
+    assert history.states[DESK].count(STATE_OFF) == 1
+
+
+async def test_second_sensor_connects_after_40_seconds(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _two_sensors(hass)
+    _store(hass_storage, entry, 0)
+    mock_upstream.connect_on_start = False
+    await _setup(hass, entry)
+    mock_upstream["Study"].set_connected(True)
+    history = History(hass, DESK)
+
+    await _run(hass, freezer, 40)
+    assert STATE_OFF not in history.states[DESK]
+    assert _missing(hass, DESK) == 1
+    mock_upstream["Hall"].set_connected(True)
+    await _run(hass, freezer, 1)
+    assert _missing(hass, DESK) == 0
+    assert _missing(hass, FLOOR) == 0
+    assert _state(hass, DESK) == STATE_OFF
+
+
+async def test_restored_occupied_with_a_second_sensor_stays_occupied(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _two_sensors(hass)
+    _store(hass_storage, entry, 1)
+    mock_upstream.connect_on_start = False
+    await _setup(hass, entry)
+    mock_upstream["Study"].set_connected(True)
+    await _run(hass, freezer, 80)
+    assert _state(hass, DESK) == STATE_ON
+    await _run(hass, freezer, 30)
+    assert _state(hass, DESK) == STATE_ON
+
+
+async def test_a_blip_of_30_seconds_changes_nothing(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _study(hass, _desk())
+    _store(hass_storage, entry, 0)
+    await _setup(hass, entry)
+    assert _missing(hass, DESK) == 0
+    mock_upstream["Study"].set_connected(False)
+    await _run(hass, freezer, 30)
+    assert _state(hass, DESK) == STATE_OFF
+    assert _missing(hass, DESK) == 0
+    await _run(hass, freezer, 31)
+    assert _state(hass, DESK) == STATE_UNKNOWN
+    assert _missing(hass, DESK) == 1
+
+
+async def test_sensors_missing_without_own_sensors_and_with_a_removed_one(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = floor(
+        hass,
+        sensor("study", "Study", **{CONF_HEADING: 90.0}),
+        sensor("hall", "Hall", **{CONF_HEADING: 90.0}),
+        _desk(**{CONF_SENSORS: ["study", "hall"]}),
+        place("bed", "Bed", **{CONF_SENSORS: ["gone"]}),
+    )
+    mock_upstream.connect_on_start = False
+    await _setup(hass, entry)
+    mock_upstream["Study"].set_connected(True)
+    await _run(hass, freezer, 1)
+    assert _missing(hass, DESK) == 1
+    # The removed sensor counts as missing for ever.
+    assert _missing(hass, "binary_sensor.bed_occupied") == 1
+    assert _missing(hass, FLOOR) == 1
+    await _run(hass, freezer, 100)
+    assert _missing(hass, DESK) == 1
+    assert _missing(hass, "binary_sensor.bed_occupied") == 1

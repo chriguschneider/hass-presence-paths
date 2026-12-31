@@ -78,9 +78,7 @@ def test_a_walk_goes_on_over_a_short_gap(missed: set[int]) -> None:
 
 
 def test_jump_after_a_gap_draws_no_line() -> None:
-    scene = Scene(
-        person(stand((0.05, 0.05), 0, 2), stand((8.05, 0.05), 6, 8))
-    )
+    scene = Scene(person(stand((0.05, 0.05), 0, 2), stand((8.05, 0.05), 6, 8)))
     got = cells(collect(scene, 8))
     assert set(got) == {(0, 0), (80, 0)}
     assert got[(0, 0)] == (3, 0)

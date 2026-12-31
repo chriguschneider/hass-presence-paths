@@ -57,6 +57,11 @@ STEP_INTERVAL = timedelta(seconds=1)
 # docs/engine.md, "Unknown": a sensor counts as offline 60 s after its
 # connection was lost.
 OFFLINE_AFTER_S = 60.0
+# ADR-0004 (amendment of 2026-12-31): a sensor that has not connected since the
+# start is waited for this long, then the others go on without it. Connection
+# attempts start at 0, about 20 and about 60 s and take up to 10 s each, so
+# after 90 s three of them are certain.
+START_WAIT_S = 90.0
 # Issue #12: after a restart the door contact often needs a minute, and an
 # unknown door ends the floor's hold, so its last state is kept this long.
 DOOR_KEEP_S = 10 * 60.0
@@ -481,6 +486,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for (sensor_id, _track), s in sorted(pending.items())
         ]
         offline = self._offline(now)
+        waiting = frozenset(
+            sensor_id
+            for sensor_id, source in self._sources.items()
+            if not source.ever_connected and sensor_id not in offline
+        )
         step = Step(
             now,
             tuple(sightings),
@@ -488,11 +498,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             witnesses=witnesses_on(self.hass, self.model.witnesses),
             offline=offline,
             door_closed=self._door(now),
-            waiting=frozenset(
-                sensor_id
-                for sensor_id, source in self._sources.items()
-                if not source.ever_connected
-            ),
+            waiting=waiting,
         )
         state = self.engine.step(
             step.now,
@@ -517,7 +523,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # A copy: a subscriber may unsubscribe while it is called.
             for on_live in list(self._live):
                 on_live(live)
-        data = self._publishable(state, offline)
+        data = self._publishable(state, offline, waiting)
         if self.data is None or _without_last_seen(data) != _without_last_seen(
             self.data
         ):
@@ -528,9 +534,10 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         offline = set(self.model.offline)
         for sensor_id, source in self._sources.items():
             # A sensor whose data cannot be read has had its minute already.
+            # `last_change` is the start for one that never connected.
+            limit = OFFLINE_AFTER_S if source.ever_connected else START_WAIT_S
             if source.unreadable or (
-                not source.connected
-                and now - source.last_change.timestamp() > OFFLINE_AFTER_S
+                not source.connected and now - source.last_change.timestamp() > limit
             ):
                 offline.add(sensor_id)
         return frozenset(offline)
@@ -546,8 +553,17 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return self._door_closed
         return None
 
+    def _sensors_missing(self, sensors: Iterable[str], missing: frozenset[str]) -> int:
+        """How many of `sensors` are offline or waiting; the floor's sensors
+        when a place has none of its own."""
+        ids = frozenset(sensors) or frozenset(self.model.config.sensors)
+        return len(ids & missing)
+
     def _publishable(
-        self, state: EngineState, offline: frozenset[str]
+        self,
+        state: EngineState,
+        offline: frozenset[str],
+        waiting: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         """What entities and diagnostics see: no track, no position.
 
@@ -556,6 +572,8 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         change (see ``_without_last_seen``).
         """
         floor = state.floor
+        missing = offline | waiting
+        places = {place.id: place for place in self.model.config.places}
         return {
             "floor": {
                 "count": floor.count,
@@ -563,6 +581,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "reason": floor.reason.value,
                 "since": floor.since,
                 "last_seen": floor.last_seen,
+                "sensors_missing": self._sensors_missing((), missing),
             },
             "places": {
                 place_id: {
@@ -571,6 +590,10 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "reason": place.reason.value,
                     "since": place.since,
                     "last_seen": place.last_seen,
+                    "sensors_missing": self._sensors_missing(
+                        places[place_id].sensors if place_id in places else (),
+                        missing,
+                    ),
                 }
                 for place_id, place in state.places.items()
             },

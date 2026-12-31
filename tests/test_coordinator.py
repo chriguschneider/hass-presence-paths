@@ -426,9 +426,7 @@ async def test_a_new_place_is_empty_after_ten_minutes(
             "data": {
                 "saved_at": old,
                 "engine": {
-                    "places": {
-                        "desk": {**stored, "since": old, "last_seen": old}
-                    }
+                    "places": {"desk": {**stored, "since": old, "last_seen": old}}
                 },
             },
         }

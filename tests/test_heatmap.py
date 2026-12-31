@@ -416,4 +416,3 @@ async def test_diagnostics_with_it_off(
     await _setup(hass, entry)
     result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     assert result["heat_map"] == {"enabled": False, "cells": None}
-

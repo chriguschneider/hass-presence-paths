@@ -89,7 +89,7 @@ def _size(box: Any) -> dict[str, float] | None:
             "width_m": round(abs(float(box[CONF_X_TO]) - float(box[CONF_X_FROM])), 3),
             "depth_m": round(abs(float(box[CONF_Y_TO]) - float(box[CONF_Y_FROM])), 3),
         }
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return None
 
 

@@ -135,9 +135,7 @@ def test_reflections_do_not_extend_the_hold_after_someone_left() -> None:
 
 def test_reflections_do_not_postpone_an_empty_house() -> None:
     scene = Scene(_seen_once(), _ghost(*range(100, 600, 110)))
-    states = _run(
-        scene, 700, home=lambda _t: 0, door_closed=lambda _t: True
-    )
+    states = _run(scene, 700, home=lambda _t: 0, door_closed=lambda _t: True)
     assert states[619].floor.reason is FloorReason.DOOR
     assert states[620].floor.occupied is False
     assert states[620].floor.reason is FloorReason.NOBODY_HOME
@@ -157,9 +155,7 @@ def test_an_occupied_place_keeps_the_floor_occupied() -> None:
 
 def test_nobody_home_empties_a_closed_floor_but_not_while_someone_is_seen() -> None:
     alex = person(walk([DOOR, HALL], 0), stand(HALL, 2, 1000), sensors=("a", "b"))
-    states = _run(
-        Scene(alex), 1700, home=lambda _t: 0, door_closed=lambda _t: True
-    )
+    states = _run(Scene(alex), 1700, home=lambda _t: 0, door_closed=lambda _t: True)
     floor = {t: s.floor for t, s in states.items()}
     assert all(floor[t].occupied for t in range(2, 1600))
     assert floor[1000].reason is FloorReason.SEEN
@@ -336,9 +332,7 @@ BIAS = {"a": (0.3, 0.0), "b": (-0.3, 0.0)}
 
 def _evening():
     """Sam goes to bed, Alex works at the desk, then leaves the house."""
-    sam = person(
-        walk([DOOR, IN_BED], 10), stand(IN_BED, 15, 60), sensors=("a", "b")
-    )
+    sam = person(walk([DOOR, IN_BED], 10), stand(IN_BED, 15, 60), sensors=("a", "b"))
     alex = person(
         walk([DOOR, AT_DESK], 0),
         stand(AT_DESK, 6, 120),
@@ -478,12 +472,8 @@ DAY = 24 * 3600
 def _household():
     """Four people, each repeating one invented hour all day."""
     return Scene(
-        Periodic(
-            person(walk([DOOR, AT_DESK], 0), stand(AT_DESK, 6, 1500)), 3600
-        ),
-        Periodic(
-            person(walk([DOOR, IN_BED], 0), stand(IN_BED, 5, 300)), 3600
-        ),
+        Periodic(person(walk([DOOR, AT_DESK], 0), stand(AT_DESK, 6, 1500)), 3600),
+        Periodic(person(walk([DOOR, IN_BED], 0), stand(IN_BED, 5, 300)), 3600),
         Periodic(
             person(
                 walk([(9.0, 1.0), (1.0, 1.0), (9.0, 1.0)], 0, speed=0.5),

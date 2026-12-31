@@ -88,7 +88,7 @@ async def test_connected(
     assert _state(hass, "binary_sensor.study_connected") == STATE_OFF
 
 
-async def test_attributes_are_reason_and_last_seen_only(
+async def test_attributes_are_reason_last_seen_and_sensors_missing_only(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock_upstream: FakeUpstream
 ) -> None:
     await _setup(hass, _study(hass, _desk()))
@@ -98,7 +98,7 @@ async def test_attributes_are_reason_and_last_seen_only(
     for entity_id in (DESK, FLOOR):
         attributes = hass.states.get(entity_id).attributes
         extra = set(attributes) - {"device_class", "friendly_name"}
-        assert extra == {"reason", "last_seen"}
+        assert extra == {"reason", "last_seen", "sensors_missing"}
         assert attributes["last_seen"] is not None
 
 

@@ -148,14 +148,10 @@ def _readable_floor(
         or entry.domain != DOMAIN
         or entry.state is not ConfigEntryState.LOADED
     ):
-        connection.send_error(
-            msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found"
-        )
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")
         return None
     if not may_read(hass, connection.user, entry.entry_id):
-        connection.send_error(
-            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized"
-        )
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
         return None
     return entry
 

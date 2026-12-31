@@ -232,9 +232,7 @@ class Floor:
         self._active = reason not in _EMPTY_REASONS
 
         if not self._active and (
-            all_offline
-            or set(cfg.sensors) & waiting
-            or any(p.maybe for p in places)
+            all_offline or set(cfg.sensors) & waiting or any(p.maybe for p in places)
         ):
             return self._state(now, None, None, FloorReason.UNKNOWN)
         if not self._active:

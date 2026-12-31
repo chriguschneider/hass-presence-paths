@@ -52,6 +52,7 @@ def _kind_place(subentry_id: str, title: str, kind: str, **data: Any):
             del stored["data"][key]
     return stored
 
+
 BOX = {CONF_X_FROM: 3.0, CONF_Y_FROM: 2.0, CONF_X_TO: 4.0, CONF_Y_TO: 3.0}
 
 
@@ -388,9 +389,7 @@ async def test_box_outside_the_floor_warns(hass: HomeAssistant, mock_upstream) -
         s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PLACE
     ]
 
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {}
-    )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     (created,) = (
         s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PLACE

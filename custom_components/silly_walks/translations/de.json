@@ -141,7 +141,7 @@
           "data_description": {
             "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, folgen der Art, wenn ihre Vorgaben besser werden.",
             "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
-            "sensors": "Der Ort ist unbekannt, solange einer dieser Sensoren offline ist.",
+            "sensors": "Der Ort ist unbekannt, wenn keiner dieser Sensoren verfügbar ist; fällt einer aus, machen die anderen weiter.",
             "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Solange einer an ist, wird der Ort weder durch einen Weg hinaus noch dadurch, dass alle woanders gesehen werden, noch durch die Notausgangszeit leer; nur wenn niemand zu Hause ist, wird er trotzdem leer. Ein Zeuge macht einen Ort nie belegt.",
             "exit_after": "Der Ort wird leer, wenn so lange niemand darin gesehen wurde und kein Zeuge an war."
           },

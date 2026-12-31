@@ -139,9 +139,7 @@ def _lying_in_bed() -> list:
 @pytest.mark.parametrize("home", [2, None])
 def test_elsewhere(home: int | None) -> None:
     alex = person(*_lying_in_bed(), stand((6.0, 6.0), 200, 230))
-    sam = person(
-        walk([(8.0, 5.0), (-4.0, 5.0)], 100), stand((6.0, 1.0), 200, 230)
-    )
+    sam = person(walk([(8.0, 5.0), (-4.0, 5.0)], 100), stand((6.0, 1.0), 200, 230))
     states = run(Place(_bed(capacity=1), EMPTY), Scene(alex, sam), 230, home=home)
     # Sam alone walking past does not free the bed.
     assert all(states[t].occupied for t in range(10, 200))

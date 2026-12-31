@@ -86,6 +86,7 @@ class OccupiedBinarySensor(PresenceEntity, BinarySensorEntity):
                 if last_seen is None
                 else dt_util.utc_from_timestamp(last_seen).isoformat()
             ),
+            "sensors_missing": subject["sensors_missing"],
         }
 
 

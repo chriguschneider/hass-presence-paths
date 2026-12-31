@@ -372,12 +372,7 @@ class Place:
         """
         if not self._is_new():
             return
-        if (
-            self._new_from is None
-            or inside
-            or witness
-            or self.config.sensors & waiting
-        ):
+        if self._new_from is None or inside or witness or self.config.sensors & waiting:
             self._new_from = now
         quiet = min(NEW_PLACE_EMPTY_S, self.config.exit_after_s)
         if now - self._new_from >= quiet:
@@ -454,9 +449,7 @@ class Place:
             self._since = now
         assert self._since is not None
         maybe = occupied is None and self._count != 0
-        return PlaceState(
-            count, occupied, reason, self._since, self._last_seen, maybe
-        )
+        return PlaceState(count, occupied, reason, self._since, self._last_seen, maybe)
 
 
 def held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:

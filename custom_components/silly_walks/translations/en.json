@@ -141,7 +141,7 @@
           "data_description": {
             "kind": "Changing the kind keeps the values in this form. Values equal to the kind's defaults follow the kind if its defaults improve.",
             "capacity": "How many people the place counts at most, from 1 to 6.",
-            "sensors": "The place is unknown while one of these sensors is offline.",
+            "sensors": "The place is unknown when none of these sensors is available; when one fails, the others go on.",
             "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. While one is on, the place is not emptied by a path out, by everyone being seen elsewhere or by the emergency exit time; only nobody being home still empties it. A witness never makes a place occupied.",
             "exit_after": "The place becomes empty when nobody was seen inside and no witness was on for this long."
           },
