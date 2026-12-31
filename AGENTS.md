@@ -219,7 +219,7 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 ### Testing
 
 - `pip install -r requirements_test.txt` once.
-- **Lint**: `ruff check custom_components tests`.
+- **Lint**: `ruff check custom_components scripts tests`.
 - **Tests**: `pytest -q`. Metadata/changelog tests are stdlib-only;
   integration tests use `pytest-homeassistant-custom-component`
   (`hass` fixture, `enable_custom_integrations`), with the sensors
