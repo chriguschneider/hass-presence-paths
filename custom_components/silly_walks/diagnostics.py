@@ -11,7 +11,8 @@ the domain of each entity, the size of each box in metres, kinds and times,
 and per sensor the firmware, event counts and the connection. What it leaves
 out: titles (replaced by ``floor``, ``place 1``, ``sensor 1``, the same number
 wherever that place or sensor appears), entity ids, hosts, device ids, and
-every coordinate and viewing direction (ADR-0002).
+every coordinate and viewing direction (ADR-0002), and of the heat map
+everything but whether it is on and how many cells it has (ADR-0007).
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from .const import (
     CONF_FLOOR_BOX,
     CONF_GUESTS,
     CONF_HEADING,
+    CONF_HEAT_MAP,
     CONF_IGNORE,
     CONF_KIND,
     CONF_PEOPLE,
@@ -124,6 +126,7 @@ FLOOR_RULES: Rules = {
     CONF_DOOR: _domain,
     CONF_PEOPLE: _domains,
     CONF_GUESTS: _domain,
+    CONF_HEAT_MAP: _keep,
 }
 SENSOR_RULES: Rules = {
     CONF_HOST: None,
@@ -219,6 +222,15 @@ async def async_get_config_entry_diagnostics(
             },
             "subentries": subentries,
             "unlisted_keys": sorted(set(unlisted)),
+            # Whether it is on and how big; no cell and no date (ADR-0007).
+            "heat_map": {
+                "enabled": coordinator.heat_map is not None,
+                "cells": (
+                    coordinator.heat_map.cell_count
+                    if coordinator.heat_map is not None
+                    else None
+                ),
+            },
             "coordinator": {
                 "last_update_success": coordinator.last_update_success,
                 # The message may name a sensor or an entity.

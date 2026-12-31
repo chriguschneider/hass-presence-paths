@@ -86,6 +86,11 @@ class HeatMap:
             walker.last = cell
             self._see(track.sensors, cell)
 
+    @property
+    def cell_count(self) -> int:
+        """How many cells hold a stay or a walk."""
+        return len(self._cells)
+
     def snapshot(self) -> dict[str, Any]:
         """Plain JSON types, keys sorted so that no order is kept."""
         return {

@@ -21,13 +21,15 @@
           "y_to": "Floor y to",
           "door": "Door contact",
           "people": "People who live here",
-          "guests": "People without a phone are here"
+          "guests": "People without a phone are here",
+          "heat_map": "Heat map"
         },
         "data_description": {
           "x_from": "Sightings outside the floor's box are dropped. Leave all four empty for no box.",
           "door": "While the door is closed after someone was seen, nobody can leave the floor unseen: it stays occupied, for up to 12 hours.",
           "people": "Their phones tell how many people are at home. With them, a place also empties when nobody is home, or when everyone at home is seen elsewhere. Leave empty to switch that off.",
-          "guests": "An input_boolean or binary_sensor. Switch it on while guests or children without a phone are here: then the phones are not asked, and places do not empty because nobody seems to be home."
+          "guests": "An input_boolean or binary_sensor. Switch it on while guests or children without a phone are here: then the phones are not asked, and places do not empty because nobody seems to be home.",
+          "heat_map": "Keeps, for every spot of 10 cm, how long somebody stayed there, how often somebody walked through and which sensors saw somebody: sums only, no times, no paths, no names. It stays on this device and is shown on the map card. Switching it off deletes it."
         }
       },
       "floor_outside": {
@@ -243,6 +245,11 @@
       },
       "connected": {
         "name": "Connected"
+      }
+    },
+    "button": {
+      "delete_heat_map": {
+        "name": "Delete heat map"
       }
     },
     "sensor": {

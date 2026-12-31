@@ -21,13 +21,15 @@
           "y_to": "Stockwerk y bis",
           "door": "Türkontakt",
           "people": "Personen, die hier wohnen",
-          "guests": "Personen ohne Handy sind da"
+          "guests": "Personen ohne Handy sind da",
+          "heat_map": "Heatmap"
         },
         "data_description": {
           "x_from": "Sichtungen ausserhalb des Stockwerks werden verworfen. Alle vier leer lassen für keine Begrenzung.",
           "door": "Solange die Tür zu ist, nachdem jemand gesehen wurde, kann niemand das Stockwerk ungesehen verlassen: es bleibt belegt, höchstens 12 Stunden.",
           "people": "Ihre Handys sagen, wie viele Personen zu Hause sind. Damit wird ein Ort auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Leer lassen, um das auszuschalten.",
-          "guests": "Ein input_boolean oder binary_sensor. Einschalten, solange Gäste oder Kinder ohne Handy da sind: dann werden die Handys nicht gefragt, und Orte werden nicht leer, weil scheinbar niemand zu Hause ist."
+          "guests": "Ein input_boolean oder binary_sensor. Einschalten, solange Gäste oder Kinder ohne Handy da sind: dann werden die Handys nicht gefragt, und Orte werden nicht leer, weil scheinbar niemand zu Hause ist.",
+          "heat_map": "Speichert für jede Stelle von 10 cm, wie lange sich jemand dort aufhielt, wie oft jemand durchging und welche Sensoren jemanden sahen: nur Summen, keine Zeiten, keine Wege, keine Namen. Sie bleibt auf diesem Gerät und wird auf der Kartenkarte gezeigt. Ausschalten löscht sie."
         }
       },
       "floor_outside": {
@@ -243,6 +245,11 @@
       },
       "connected": {
         "name": "Verbunden"
+      }
+    },
+    "button": {
+      "delete_heat_map": {
+        "name": "Heatmap löschen"
       }
     },
     "sensor": {

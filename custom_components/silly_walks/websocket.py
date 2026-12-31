@@ -4,6 +4,9 @@
 then its state after every engine step, and `gone` when the floor is
 unloaded. Positions go only here: never into an entity, a log or the
 diagnostics (ADR-0002, amendment).
+
+`silly_walks/heat_map` answers once with the floor's heat map, or that it is
+off.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from .coordinator import IntegrationConfigEntry, LiveState
 from .engine.geometry import Box
 
 COMMAND_LIVE = f"{DOMAIN}/live"
+COMMAND_HEAT_MAP = f"{DOMAIN}/heat_map"
 # A place stored before kinds existed shows as the catch-all kind.
 DEFAULT_KIND = "other"
 
@@ -32,6 +36,7 @@ DEFAULT_KIND = "other"
 def async_setup_websocket(hass: HomeAssistant) -> None:
     """Register the commands; once per run, from `async_setup`."""
     websocket_api.async_register_command(hass, ws_live)
+    websocket_api.async_register_command(hass, ws_heat_map)
 
 
 def _box(box: Box) -> dict[str, float]:
@@ -129,6 +134,56 @@ def may_read(hass: HomeAssistant, user: User, entry_id: str) -> bool:
     return user.permissions.check_entity(entity_id, POLICY_READ)
 
 
+def _readable_floor(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> IntegrationConfigEntry | None:
+    """The loaded floor the user may read, or None after sending the error."""
+    entry: IntegrationConfigEntry | None = hass.config_entries.async_get_entry(
+        msg["entry_id"]
+    )
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+    ):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found"
+        )
+        return None
+    if not may_read(hass, connection.user, entry.entry_id):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized"
+        )
+        return None
+    return entry
+
+
+def heat_map_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
+    """The floor's heat map as the card draws it, or that it is off."""
+    coordinator = entry.runtime_data.coordinator
+    heat_map = coordinator.heat_map
+    if heat_map is None:
+        return {"enabled": False}
+    return {"enabled": True, "since": coordinator.heat_map_since, **heat_map.view()}
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND_HEAT_MAP, vol.Required("entry_id"): str}
+)
+@callback
+def ws_heat_map(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Answer once with the floor's heat map."""
+    entry = _readable_floor(hass, connection, msg)
+    if entry is not None:
+        connection.send_result(msg["id"], heat_map_message(entry))
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): COMMAND_LIVE, vol.Required("entry_id"): str}
 )
@@ -140,18 +195,8 @@ def ws_live(
 ) -> None:
     """Subscribe to a floor: layout, then a state per step, `gone` at unload."""
     msg_id = msg["id"]
-    entry: IntegrationConfigEntry | None = hass.config_entries.async_get_entry(
-        msg["entry_id"]
-    )
-    if (
-        entry is None
-        or entry.domain != DOMAIN
-        or entry.state is not ConfigEntryState.LOADED
-    ):
-        connection.send_error(msg_id, websocket_api.ERR_NOT_FOUND, "Floor not found")
-        return
-    if not may_read(hass, connection.user, entry.entry_id):
-        connection.send_error(msg_id, websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+    entry = _readable_floor(hass, connection, msg)
+    if entry is None:
         return
 
     coordinator = entry.runtime_data.coordinator

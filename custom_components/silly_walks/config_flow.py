@@ -25,6 +25,7 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     DurationSelector,
     DurationSelectorConfig,
     EntitySelector,
@@ -58,6 +59,7 @@ from .const import (
     CONF_FLOOR_BOX,
     CONF_GUESTS,
     CONF_HEADING,
+    CONF_HEAT_MAP,
     CONF_IGNORE,
     CONF_KIND,
     CONF_PEOPLE,
@@ -131,6 +133,7 @@ _FLOOR_SCHEMA = vol.Schema(
         vol.Optional(CONF_GUESTS): EntitySelector(
             EntitySelectorConfig(domain=["input_boolean", "binary_sensor"])
         ),
+        vol.Optional(CONF_HEAT_MAP, default=False): BooleanSelector(),
     }
 )
 
@@ -229,6 +232,9 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
             for key in (CONF_DOOR, CONF_PEOPLE, CONF_GUESTS):
                 if user_input.get(key):
                     data[key] = user_input[key]
+            # Stored only when on: a floor without the key has it off.
+            if user_input.get(CONF_HEAT_MAP):
+                data[CONF_HEAT_MAP] = True
             if not errors:
                 self._pending_floor = data
                 box = data.get(CONF_FLOOR_BOX)

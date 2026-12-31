@@ -33,6 +33,8 @@ CONF_FLOOR_BOX = "floor_box"
 CONF_DOOR = "door"
 CONF_PEOPLE = "people"
 CONF_GUESTS = "guests"
+# Opt-in heat map of the floor (ADR-0007); stored only while it is on.
+CONF_HEAT_MAP = "heat_map"
 
 # A place (docs/engine.md, section 4). Times are stored in seconds.
 CONF_KIND = "kind"

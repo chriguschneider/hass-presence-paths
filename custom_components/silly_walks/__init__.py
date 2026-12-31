@@ -16,12 +16,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN, VERSION
+from .const import CONF_HEAT_MAP, DOMAIN, VERSION
 from .coordinator import (
+    HEAT_MAP_STORAGE_VERSION,
     STORAGE_VERSION,
     IntegrationConfigEntry,
     IntegrationCoordinator,
     IntegrationData,
+    heat_map_storage_key,
     recording_full_issue,
     storage_key,
 )
@@ -31,7 +33,7 @@ from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 CARD_FILENAME = "silly-walks-card.js"
@@ -62,8 +64,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     model = build(entry)
     _async_update_issues(hass, entry, model)
     store = _store(hass, entry)
+    heat_map_store: Store[dict[str, Any]] | None = _heat_map_store(hass, entry)
+    heat_map_stored = None
+    if entry.data.get(CONF_HEAT_MAP):
+        heat_map_stored = await heat_map_store.async_load()
+    else:
+        # Switching the heat map off deletes it (ADR-0007).
+        await heat_map_store.async_remove()
+        heat_map_store = None
     coordinator = IntegrationCoordinator(
-        hass, entry, model, store, await store.async_load()
+        hass,
+        entry,
+        model,
+        store,
+        await store.async_load(),
+        heat_map_store,
+        heat_map_stored,
     )
     # A sensor that is offline must not block setup, so there is no first
     # refresh to wait for. Until it answers, its places are never published
@@ -88,9 +104,11 @@ async def async_unload_entry(
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the repair issues and the saved state of a floor that is gone."""
+    """Drop the repair issues, the saved state and the heat map of a floor
+    that is gone."""
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
+    await _heat_map_store(hass, entry).async_remove()
 
 
 async def _async_register_card(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -128,6 +146,10 @@ def _async_release_card(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 def _store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, storage_key(entry))
+
+
+def _heat_map_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    return Store(hass, HEAT_MAP_STORAGE_VERSION, heat_map_storage_key(entry))
 
 
 async def _async_update_listener(

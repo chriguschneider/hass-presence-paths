@@ -233,6 +233,7 @@ def test_translations_name_every_entity() -> None:
     assert keys == {
         ("binary_sensor", "occupied"),
         ("binary_sensor", "connected"),
+        ("button", "delete_heat_map"),
         ("sensor", "people"),
         ("sensor", "reason"),
         ("sensor", "recording"),

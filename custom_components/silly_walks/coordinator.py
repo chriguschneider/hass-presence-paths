@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -43,7 +43,9 @@ from .const import (
     SUBENTRY_SENSOR,
 )
 from .engine import Engine, EngineState, Step, known_places
+from .engine.geometry import Pose
 from .engine.geometry import Sighting as PlanSighting
+from .engine.heatmap import HeatMap
 from .model import FloorModel
 from .recorder import MAX_BYTES, Recording
 from .sources import Sighting, Source
@@ -63,6 +65,10 @@ DOOR_KEEP_S = 10 * 60.0
 SAVE_DELAY_S = 30.0
 SNAPSHOT_MAX_AGE_S = 12 * 3600.0
 STORAGE_VERSION = 1
+# Issue #56: the heat map is written at most every 30 minutes, and when the
+# floor or Home Assistant stops.
+HEAT_MAP_SAVE_DELAY_S = 30 * 60.0
+HEAT_MAP_STORAGE_VERSION = 1
 
 _UNKNOWN_STATES = frozenset({STATE_UNKNOWN, STATE_UNAVAILABLE})
 
@@ -96,6 +102,34 @@ type LiveCallback = Callable[[LiveState | None], None]
 def storage_key(entry: ConfigEntry) -> str:
     """The file in ``.storage`` that keeps a floor's snapshot."""
     return f"{DOMAIN}.{entry.entry_id}"
+
+
+def heat_map_storage_key(entry: ConfigEntry) -> str:
+    """The file in ``.storage`` that keeps a floor's heat map (ADR-0007)."""
+    return f"{DOMAIN}.{entry.entry_id}.heat_map"
+
+
+def _today() -> str:
+    """The local date, the only date a heat map keeps."""
+    return dt_util.now().date().isoformat()
+
+
+def _stored_heat_map(
+    stored: Any,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """The map and the date it started from a stored heat map; a broken part
+    is None."""
+    if not isinstance(stored, Mapping):
+        return None, None
+    raw_map = stored.get("map")
+    raw_since = stored.get("since")
+    since: str | None = None
+    if isinstance(raw_since, str):
+        try:
+            since = date.fromisoformat(raw_since).isoformat()
+        except ValueError:
+            since = None
+    return (raw_map if isinstance(raw_map, Mapping) else None), since
 
 
 def recording_full_issue(entry_id: str) -> str:
@@ -180,7 +214,10 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         model: FloorModel,
         store: Store[dict[str, Any]],
         stored: Mapping[str, Any] | None = None,
+        heat_map_store: Store[dict[str, Any]] | None = None,
+        heat_map_stored: Mapping[str, Any] | None = None,
     ) -> None:
+        """`heat_map_store` is given only while the floor's heat map is on."""
         super().__init__(
             hass,
             _LOGGER,
@@ -218,7 +255,27 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._live: list[LiveCallback] = []
         # Only while the user asked for one (ADR-0002); a restart ends it.
         self.recording: Recording | None = None
+        # Only while the user switched it on (ADR-0007). No rule reads it.
+        self.heat_map: HeatMap | None = None
+        self.heat_map_since: str | None = None
+        self._heat_map_store = heat_map_store
+        self._heat_map_changed = False
+        self._heat_map_save_scheduled = False
+        if heat_map_store is not None:
+            raw_map, since = _stored_heat_map(heat_map_stored)
+            self.heat_map = HeatMap(self._poses(), raw_map)
+            if since is None:
+                # The first start: the date is written at the next save.
+                since = _today()
+                self._heat_map_changed = True
+            self.heat_map_since = since
         self.data = None  # type: ignore[assignment]
+
+    def _poses(self) -> dict[str, Pose]:
+        return {
+            sensor_id: sensor.pose
+            for sensor_id, sensor in self.model.config.sensors.items()
+        }
 
     @property
     def sources(self) -> Mapping[str, Source]:
@@ -304,6 +361,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pending.clear()
         await self.async_stop_recording()
         await self._store.async_save(self._to_store())
+        await self._async_save_heat_map()
 
     async def _async_on_hass_stop(self, _event: Event) -> None:
         self._unsub_stop = None
@@ -312,6 +370,22 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # A delayed save that is still pending is written by the Store itself
         # when Home Assistant stops; this one also catches the last steps.
         await self._store.async_save(self._to_store())
+        await self._async_save_heat_map()
+
+    async def _async_save_heat_map(self) -> None:
+        """Write the heat map now, if it changed since it was last written."""
+        if self._heat_map_store is not None and self._heat_map_changed:
+            await self._heat_map_store.async_save(self._heat_map_to_store())
+
+    async def async_delete_heat_map(self) -> None:
+        """Empty the heat map, start it again today and write that at once."""
+        if self._heat_map_store is None:
+            return
+        self.heat_map = HeatMap(self._poses())
+        self.heat_map_since = _today()
+        self._heat_map_changed = True
+        await self._async_save_heat_map()
+        _LOGGER.info("Heat map of %s deleted", self.config_entry.title)
 
     async def _async_stop_sources(self) -> None:
         sources, self._sources = self._sources, {}
@@ -433,6 +507,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_offline = offline
         if self.recording is not None:
             self._async_record(step, state)
+        if self.heat_map is not None:
+            self.heat_map.step(step.now, state.tracks)
+            # Without a track nothing is counted.
+            if state.tracks:
+                self._schedule_heat_map_save()
         if self._live:
             live = LiveState(state, offline)
             # A copy: a subscriber may unsubscribe while it is called.
@@ -512,6 +591,23 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self._save_scheduled = True
         self._store.async_delay_save(self._to_store, SAVE_DELAY_S)
+
+    def _schedule_heat_map_save(self) -> None:
+        self._heat_map_changed = True
+        if self._heat_map_save_scheduled:
+            return
+        assert self._heat_map_store is not None
+        self._heat_map_save_scheduled = True
+        self._heat_map_store.async_delay_save(
+            self._heat_map_to_store, HEAT_MAP_SAVE_DELAY_S
+        )
+
+    @callback
+    def _heat_map_to_store(self) -> dict[str, Any]:
+        assert self.heat_map is not None
+        self._heat_map_save_scheduled = False
+        self._heat_map_changed = False
+        return {"since": self.heat_map_since, "map": self.heat_map.snapshot()}
 
     @callback
     def _to_store(self) -> dict[str, Any]:
