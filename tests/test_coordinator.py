@@ -7,7 +7,7 @@ plan, so its coordinates are the plan's, and a desk a little in front of it.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
 
@@ -48,9 +48,12 @@ from .test_model import _box, floor, place, sensor
 # sensor's (and the plan's) coordinates. Odd digits, so a leak is easy to find.
 AT_DESK = (1.37, 2.61)
 AWAY = (1.37, 4.13)
-WHOLE_SECOND = "2026-01-05 12:00:00+00:00"
 DOOR = "binary_sensor.front_door"
 WITNESS = "binary_sensor.pc_in_use"
+
+
+def whole_second() -> datetime:
+    return dt_util.utcnow().replace(microsecond=0)
 
 
 def _study(
@@ -376,7 +379,7 @@ async def test_diagnostics_have_states_and_no_positions(
     mock_upstream,
 ) -> None:
     # Whole seconds: a random fraction could spell a coordinate.
-    freezer.move_to(WHOLE_SECOND)
+    freezer.move_to(whole_second())
     entry = _study(hass, _desk())
     await _setup(hass, entry)
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)

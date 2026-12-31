@@ -29,12 +29,12 @@ from .conftest import FakeUpstream
 from .test_coordinator import (
     AT_DESK,
     AWAY,
-    WHOLE_SECOND,
     _box,
     _desk,
     _run,
     _setup,
     _study,
+    whole_second,
 )
 from .test_model import place
 
@@ -107,7 +107,7 @@ async def test_no_attribute_holds_a_coordinate(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock_upstream: FakeUpstream
 ) -> None:
     # Whole seconds: a random fraction could spell a coordinate.
-    freezer.move_to(WHOLE_SECOND)
+    freezer.move_to(whole_second())
     await _setup(hass, _study(hass, _desk()))
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)
     await _run(hass, freezer, 10, mock_upstream, AWAY)

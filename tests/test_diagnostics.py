@@ -44,7 +44,7 @@ from custom_components.silly_walks.const import (
     SUBENTRY_SENSOR,
 )
 
-from .test_coordinator import WHOLE_SECOND
+from .test_coordinator import whole_second
 from .test_model import _box, place, sensor
 
 SECRET = "s3cr3t-api-key"
@@ -105,7 +105,7 @@ async def test_diagnostics_leave_out_names_entity_ids_and_coordinates(
     hass: HomeAssistant, hass_client, freezer: FrozenDateTimeFactory, mock_upstream
 ) -> None:
     # Whole seconds: a random fraction could spell a coordinate.
-    freezer.move_to(WHOLE_SECOND)
+    freezer.move_to(whole_second())
     entry = _populated(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
