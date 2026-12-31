@@ -78,6 +78,21 @@ class IntegrationData:
 type IntegrationConfigEntry = ConfigEntry[IntegrationData]
 
 
+@dataclass(frozen=True)
+class LiveState:
+    """One step as an open card sees it: the engine's state and which sensors
+    count as offline. Holds positions, so it only goes to live subscribers
+    (ADR-0007), never into ``coordinator.data``.
+    """
+
+    state: EngineState
+    offline: frozenset[str]
+
+
+# Called with every step, and once with None when the floor is unloaded.
+type LiveCallback = Callable[[LiveState | None], None]
+
+
 def storage_key(entry: ConfigEntry) -> str:
     """The file in ``.storage`` that keeps a floor's snapshot."""
     return f"{DOMAIN}.{entry.entry_id}"
@@ -198,6 +213,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._saved_snapshot: dict[str, Any] | None = None
         self._save_scheduled = False
         self._last_state: EngineState | None = None
+        self._last_offline: frozenset[str] = frozenset()
+        # Open cards (ADR-0007); empty while none is open.
+        self._live: list[LiveCallback] = []
         # Only while the user asked for one (ADR-0002); a restart ends it.
         self.recording: Recording | None = None
         self.data = None  # type: ignore[assignment]
@@ -206,6 +224,35 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def sources(self) -> Mapping[str, Source]:
         """The running sources by sensor id."""
         return self._sources
+
+    @property
+    def live_state(self) -> LiveState | None:
+        """The last step, or None before the first one."""
+        if self._last_state is None:
+            return None
+        return LiveState(self._last_state, self._last_offline)
+
+    @callback
+    def async_subscribe_live(self, on_live: LiveCallback) -> Callable[[], None]:
+        """Call `on_live` after every step until the returned function is
+        called; once with None when the floor is unloaded, which also ends
+        the subscription.
+        """
+        self._live.append(on_live)
+
+        @callback
+        def unsubscribe() -> None:
+            # The floor may have ended it already.
+            if on_live in self._live:
+                self._live.remove(on_live)
+
+        return unsubscribe
+
+    @callback
+    def _async_end_live(self) -> None:
+        live, self._live = self._live, []
+        for on_live in live:
+            on_live(None)
 
     async def async_start(self) -> None:
         """Start one source per sensor, publish a first state, start stepping.
@@ -246,6 +293,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_stop(self) -> None:
         """Stop the timer and every source, then save the snapshot now."""
+        self._async_end_live()
         if self._unsub_step is not None:
             self._unsub_step()
             self._unsub_step = None
@@ -382,8 +430,14 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             waiting=step.waiting,
         )
         self._last_state = state
+        self._last_offline = offline
         if self.recording is not None:
             self._async_record(step, state)
+        if self._live:
+            live = LiveState(state, offline)
+            # A copy: a subscriber may unsubscribe while it is called.
+            for on_live in list(self._live):
+                on_live(live)
         data = self._publishable(state, offline)
         if self.data is None or _without_last_seen(data) != _without_last_seen(
             self.data

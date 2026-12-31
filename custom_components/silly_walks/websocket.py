@@ -1,0 +1,180 @@
+"""Live positions for an open map card over the WebSocket connection.
+
+`silly_walks/live` is a subscription (ADR-0007): first the floor's layout,
+then its state after every engine step, and `gone` when the floor is
+unloaded. Positions go only here: never into an entity, a log or the
+diagnostics (ADR-0002, amendment).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+
+from .const import CONF_KIND, DOMAIN
+from .coordinator import IntegrationConfigEntry, LiveState
+from .engine.geometry import Box
+
+COMMAND_LIVE = f"{DOMAIN}/live"
+# A place stored before kinds existed shows as the catch-all kind.
+DEFAULT_KIND = "other"
+
+
+@callback
+def async_setup_websocket(hass: HomeAssistant) -> None:
+    """Register the commands; once per run, from `async_setup`."""
+    websocket_api.async_register_command(hass, ws_live)
+
+
+def _box(box: Box) -> dict[str, float]:
+    return {
+        "x_from": box.x_min,
+        "y_from": box.y_min,
+        "x_to": box.x_max,
+        "y_to": box.y_max,
+    }
+
+
+def _kind(entry: IntegrationConfigEntry, place_id: str) -> str:
+    subentry = entry.subentries.get(place_id)
+    kind = subentry.data.get(CONF_KIND) if subentry is not None else None
+    return kind or DEFAULT_KIND
+
+
+def _title(entry: IntegrationConfigEntry, subentry_id: str) -> str:
+    subentry = entry.subentries.get(subentry_id)
+    return subentry_id if subentry is None else subentry.title
+
+
+def layout_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
+    """The floor as configured: what the card draws under the people."""
+    model = entry.runtime_data.model
+    config = model.config
+    return {
+        "type": "layout",
+        "floor": {
+            "name": entry.title,
+            "box": None if config.box is None else _box(config.box),
+        },
+        "rooms": [
+            {
+                "id": room.id,
+                "name": room.name,
+                "boxes": [_box(box) for box in room.boxes],
+            }
+            for room in model.rooms
+        ],
+        "places": [
+            {
+                "id": place.id,
+                "name": model.names.get(place.id, place.id),
+                "kind": _kind(entry, place.id),
+                "box": _box(place.box),
+            }
+            for place in config.places
+        ],
+        "sensors": [
+            {
+                "id": sensor_id,
+                "name": _title(entry, sensor_id),
+                # Where it hangs; the measured correction dx, dy is left out.
+                "x": sensor.pose.x,
+                "y": sensor.pose.y,
+                "heading": sensor.pose.heading,
+            }
+            for sensor_id, sensor in config.sensors.items()
+        ],
+    }
+
+
+def state_message(live: LiveState) -> dict[str, Any]:
+    """One step: the tracks, rounded to 1 cm, and the occupancy."""
+    state = live.state
+    return {
+        "type": "state",
+        "people": [
+            {
+                "id": track.id,
+                "x": round(track.x, 2),
+                "y": round(track.y, 2),
+                "sensors": sorted(track.sensors),
+            }
+            for track in state.tracks
+        ],
+        "floor": {"count": state.floor.count, "occupied": state.floor.occupied},
+        "places": {
+            place_id: {"count": place.count, "occupied": place.occupied}
+            for place_id, place in state.places.items()
+        },
+        "offline": sorted(live.offline),
+    }
+
+
+def may_read(hass: HomeAssistant, user: User, entry_id: str) -> bool:
+    """Whether `user` may read the floor's *Occupied* entity (ADR-0007)."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        Platform.BINARY_SENSOR, DOMAIN, f"{entry_id}_occupied"
+    )
+    if entity_id is None:
+        # Nothing to check the right against: only an admin may.
+        return user.is_admin
+    return user.permissions.check_entity(entity_id, POLICY_READ)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND_LIVE, vol.Required("entry_id"): str}
+)
+@callback
+def ws_live(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Subscribe to a floor: layout, then a state per step, `gone` at unload."""
+    msg_id = msg["id"]
+    entry: IntegrationConfigEntry | None = hass.config_entries.async_get_entry(
+        msg["entry_id"]
+    )
+    if (
+        entry is None
+        or entry.domain != DOMAIN
+        or entry.state is not ConfigEntryState.LOADED
+    ):
+        connection.send_error(msg_id, websocket_api.ERR_NOT_FOUND, "Floor not found")
+        return
+    if not may_read(hass, connection.user, entry.entry_id):
+        connection.send_error(msg_id, websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+
+    coordinator = entry.runtime_data.coordinator
+
+    @callback
+    def forward(live: LiveState | None) -> None:
+        if live is None:
+            # The coordinator has ended the subscription itself.
+            connection.subscriptions.pop(msg_id, None)
+            connection.send_message(
+                websocket_api.event_message(msg_id, {"type": "gone"})
+            )
+            return
+        connection.send_message(
+            websocket_api.event_message(msg_id, state_message(live))
+        )
+
+    # Closing the connection calls every unsubscribe in `subscriptions`.
+    connection.subscriptions[msg_id] = coordinator.async_subscribe_live(forward)
+    connection.send_result(msg_id)
+    connection.send_message(websocket_api.event_message(msg_id, layout_message(entry)))
+    live = coordinator.live_state
+    if live is not None:
+        connection.send_message(
+            websocket_api.event_message(msg_id, state_message(live))
+        )
