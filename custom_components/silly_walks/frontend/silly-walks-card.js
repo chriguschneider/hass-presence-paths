@@ -18,6 +18,28 @@ export const HOLD_MS = 3000;
 export const RETRY_MS = 5000;
 /** Margin around everything in the layout when the floor has no box. */
 export const MARGIN_M = 0.5;
+/** The answer of websocket.py's `heat_map` command (ADR-0007). */
+export const HEAT_COMMAND = 'silly_walks/heat_map';
+/** How often an open heat map or coverage view asks again. */
+export const HEAT_REFRESH_MS = 5 * 60 * 1000;
+/** The views of the card; `view` in the config chooses the first one. */
+export const VIEWS = ['live', 'heat_map', 'coverage'];
+/** Cell size when the answer has none: docs/engine.md, section 6. */
+export const CELL_M = 0.1;
+/** A cell stayed in for less is left empty. */
+export const STAY_MIN_S = 5;
+/** Where somebody stayed and walked, staying wins from this on. */
+export const STAY_WINS_S = 60;
+/** Walks are fully opaque from this percentile of the walked cells on. */
+export const WALK_PERCENTILE = 0.95;
+// Blue and orange stay apart for every common colour blindness, and both
+// read on light and dark themes. Three stops of the blue: light, base, dark.
+export const BLUE_RAMP = [
+  [202, 221, 245],
+  [42, 120, 214],
+  [23, 66, 118],
+];
+export const ORANGE = [231, 102, 36];
 /** Card width at which text on the plan must still be readable. */
 export const MIN_WIDTH_PX = 360;
 /** Text height on the plan at MIN_WIDTH_PX; it grows with the card. */
@@ -42,6 +64,29 @@ export const TEXTS = {
     aria_many: '{count} people seen.',
     aria_occupied: 'Occupied: {places}.',
     aria_none_occupied: 'No place occupied.',
+    views: 'Views',
+    view_live: 'Live',
+    view_heat_map: 'Heat map',
+    view_coverage: 'Coverage',
+    layer_stay: 'Stayed',
+    layer_walk: 'Walked',
+    walked_through: 'walked through',
+    since: 'since {date}',
+    coverage_1: 'Seen by 1 sensor',
+    coverage_2: 'by 2',
+    coverage_3: 'by 3 or more',
+    coverage_sensor: 'Seen by {sensor}',
+    coverage_hint: 'Tap a sensor to see only what it sees.',
+    heat_off: "The heat map is off: switch it on under the floor's Reconfigure.",
+    heat_empty: 'Nothing has been collected yet.',
+    heat_error: 'The heat map could not be loaded.',
+    duration_s: '{n} s',
+    duration_min: '{n} min',
+    duration_h: '{n} h',
+    duration_d: '{n} d',
+    aria_longest: 'Longest stay: {place}, {duration}.',
+    aria_longest_outside: 'Longest stay outside every place: {duration}.',
+    aria_coverage: 'Seen by: {sensors}.',
   },
   de: {
     no_floor: 'Wähle in den Karten-Einstellungen ein Stockwerk.',
@@ -57,13 +102,40 @@ export const TEXTS = {
     aria_many: '{count} Personen gesehen.',
     aria_occupied: 'Besetzt: {places}.',
     aria_none_occupied: 'Kein Platz besetzt.',
+    views: 'Ansichten',
+    view_live: 'Live',
+    view_heat_map: 'Heatmap',
+    view_coverage: 'Abdeckung',
+    layer_stay: 'Aufenthalt',
+    layer_walk: 'Durchgang',
+    walked_through: 'durchgegangen',
+    since: 'seit {date}',
+    coverage_1: 'Von 1 Sensor gesehen',
+    coverage_2: 'von 2',
+    coverage_3: 'von 3 oder mehr',
+    coverage_sensor: 'Von {sensor} gesehen',
+    coverage_hint: 'Tippe auf einen Sensor, um nur zu sehen, was er sieht.',
+    heat_off: 'Die Heatmap ist aus: Schalte sie beim Stockwerk unter Neu konfigurieren ein.',
+    heat_empty: 'Es wurde noch nichts gesammelt.',
+    heat_error: 'Die Heatmap konnte nicht geladen werden.',
+    duration_s: '{n} s',
+    duration_min: '{n} min',
+    duration_h: '{n} h',
+    duration_d: '{n} T',
+    aria_longest: 'Längster Aufenthalt: {place}, {duration}.',
+    aria_longest_outside: 'Längster Aufenthalt ausserhalb aller Plätze: {duration}.',
+    aria_coverage: 'Gesehen von: {sensors}.',
   },
 };
 
 /** The texts for the user's language, English when it is not translated. */
 export function textsFor(hass) {
-  const language = String(hass?.locale?.language ?? hass?.language ?? 'en');
-  return TEXTS[language.split('-')[0]] ?? TEXTS.en;
+  return TEXTS[languageOf(hass).split('-')[0]] ?? TEXTS.en;
+}
+
+/** The user's language as Home Assistant has it. */
+export function languageOf(hass) {
+  return String(hass?.locale?.language ?? hass?.language ?? 'en');
 }
 
 /** Fill `{name}` placeholders. */
@@ -71,13 +143,19 @@ export function format(text, values) {
   return text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? String(values[key]) : all));
 }
 
-/** `floor` is the config entry id of a floor; empty until one is chosen. */
+/**
+ * `floor` is the config entry id of a floor; empty until one is chosen.
+ * `view` is one of VIEWS; the card opens with `live` without it.
+ */
 export function validateConfig(config) {
   if (!config || typeof config !== 'object') {
     throw new Error(`${CARD_TAG}: the card has no config`);
   }
   if (config.floor !== undefined && typeof config.floor !== 'string') {
     throw new Error(`${CARD_TAG}: "floor" must be the id of a Silly Walks floor`);
+  }
+  if (config.view !== undefined && !VIEWS.includes(config.view)) {
+    throw new Error(`${CARD_TAG}: "view" must be one of ${VIEWS.join(', ')}`);
   }
   return { ...config };
 }
@@ -213,6 +291,203 @@ export function ariaText(texts, layout, state, people) {
   return parts.join(' ');
 }
 
+// --- Heat map and coverage ------------------------------------------------
+
+// Cells are floor(x / cell_m); a box edge at 8 m must not become cell 80.
+const EPS = 1e-6;
+
+/**
+ * The grid of cells under a viewBox, one pixel each. `ix` is the leftmost
+ * cell, `iy` the topmost one (the highest y on the plan); pixel rows go down.
+ */
+export function cellBounds(viewBox, cellM = CELL_M) {
+  const xMin = viewBox.x;
+  const xMax = viewBox.x + viewBox.width;
+  const yMin = -(viewBox.y + viewBox.height);
+  const yMax = -viewBox.y;
+  const ixMin = Math.floor(xMin / cellM + EPS);
+  const ixMax = Math.max(ixMin, Math.ceil(xMax / cellM - EPS) - 1);
+  const iyMin = Math.floor(yMin / cellM + EPS);
+  const iyMax = Math.max(iyMin, Math.ceil(yMax / cellM - EPS) - 1);
+  return {
+    ix: ixMin,
+    iy: iyMax,
+    width: ixMax - ixMin + 1,
+    height: iyMax - iyMin + 1,
+    cellM,
+  };
+}
+
+/** Where the image of `bounds` lies, in SVG coordinates. */
+export function boundsRect(bounds) {
+  const c = bounds.cellM;
+  const corner = toSvg(bounds.ix * c, (bounds.iy + 1) * c);
+  return { x: corner.x, y: corner.y, width: bounds.width * c, height: bounds.height * c };
+}
+
+/** The byte offset of a cell's pixel, or -1 outside the bounds. */
+function pixelOffset(bounds, ix, iy) {
+  const col = ix - bounds.ix;
+  const row = bounds.iy - iy;
+  if (col < 0 || row < 0 || col >= bounds.width || row >= bounds.height) return -1;
+  return (row * bounds.width + col) * 4;
+}
+
+function put(data, offset, rgb, alpha) {
+  data[offset] = rgb[0];
+  data[offset + 1] = rgb[1];
+  data[offset + 2] = rgb[2];
+  data[offset + 3] = alpha;
+}
+
+/** The blue at `t` from 0 (light) to 1 (dark). */
+export function blueAt(t) {
+  const clamped = Math.min(1, Math.max(0, t));
+  const [from, to, u] =
+    clamped <= 0.5
+      ? [BLUE_RAMP[0], BLUE_RAMP[1], clamped * 2]
+      : [BLUE_RAMP[1], BLUE_RAMP[2], (clamped - 0.5) * 2];
+  return from.map((value, i) => Math.round(value + (to[i] - value) * u));
+}
+
+/** Nearest-rank percentile of `values`, 0 when there are none. */
+export function percentile(values, p) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+}
+
+/**
+ * The longest stay, the cell it is in and the walk count that is fully
+ * opaque. `cells` are `[ix, iy, stay_s, walks]` as websocket.py sends them.
+ */
+export function heatSummary(cells) {
+  let maxStay = 0;
+  let longest = null;
+  const walks = [];
+  for (const [ix, iy, stay, walked] of cells ?? []) {
+    if (stay > maxStay) {
+      maxStay = stay;
+      longest = [ix, iy];
+    }
+    if (walked > 0) walks.push(walked);
+  }
+  return { maxStay, longest, walkFull: percentile(walks, WALK_PERCENTILE) };
+}
+
+/**
+ * The heat map as RGBA pixels: staying in blue on a log scale from
+ * STAY_MIN_S to the longest stay, walking in orange with its opacity by the
+ * number of walks. Where both are, staying wins from STAY_WINS_S on.
+ */
+export function heatMapPixels(cells, bounds, layers = { stay: true, walk: true }) {
+  const data = new Uint8ClampedArray(bounds.width * bounds.height * 4);
+  const { maxStay, walkFull } = heatSummary(cells);
+  const span = Math.log(maxStay / STAY_MIN_S);
+  for (const [ix, iy, stay, walked] of cells ?? []) {
+    const offset = pixelOffset(bounds, ix, iy);
+    if (offset < 0) continue;
+    const stays = layers.stay && stay >= STAY_MIN_S;
+    const walks = layers.walk && walked > 0;
+    if (stays && (!walks || stay >= STAY_WINS_S)) {
+      const t = span > 0 ? Math.log(stay / STAY_MIN_S) / span : 1;
+      put(data, offset, blueAt(t), 255);
+    } else if (walks) {
+      put(data, offset, ORANGE, Math.round(255 * Math.min(1, walked / walkFull)));
+    }
+  }
+  return { width: bounds.width, height: bounds.height, data };
+}
+
+/**
+ * What the sensors see as RGBA pixels: light where one sees, medium where
+ * two do, dark from three on. With `sensor`, only its cells, in medium.
+ */
+export function coveragePixels(coverage, bounds, sensor = null) {
+  const data = new Uint8ClampedArray(bounds.width * bounds.height * 4);
+  const counts = new Map();
+  for (const [id, cells] of Object.entries(coverage ?? {})) {
+    if (sensor !== null && id !== sensor) continue;
+    for (const [ix, iy] of cells) {
+      const offset = pixelOffset(bounds, ix, iy);
+      if (offset >= 0) counts.set(offset, (counts.get(offset) ?? 0) + 1);
+    }
+  }
+  for (const [offset, count] of counts) {
+    put(data, offset, sensor !== null ? BLUE_RAMP[1] : BLUE_RAMP[Math.min(count, 3) - 1], 255);
+  }
+  return { width: bounds.width, height: bounds.height, data };
+}
+
+/** A duration in the largest unit that fits: "45 s", "12 min", "3 h", "2 d". */
+export function durationText(texts, seconds) {
+  // Rounded in the unit; a value that rounds up to the next unit takes it.
+  if (seconds < 59.5) return format(texts.duration_s, { n: Math.round(seconds) });
+  if (seconds < 59.5 * 60) return format(texts.duration_min, { n: Math.round(seconds / 60) });
+  if (seconds < 23.5 * 3600) return format(texts.duration_h, { n: Math.round(seconds / 3600) });
+  return format(texts.duration_d, { n: Math.round(seconds / 86400) });
+}
+
+/** "since 2 January 2027" for the local date `since` (YYYY-MM-DD). */
+export function sinceText(texts, since, language = 'en') {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(since ?? ''));
+  if (!match) return '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const options = { day: 'numeric', month: 'long', year: 'numeric' };
+  let text;
+  try {
+    text = new Intl.DateTimeFormat(language, options).format(date);
+  } catch {
+    text = new Intl.DateTimeFormat('en', options).format(date);
+  }
+  return format(texts.since, { date: text });
+}
+
+/** Whether there is nothing to draw in a view of a heat map answer. */
+export function heatIsEmpty(heat, view) {
+  if (view === 'coverage') {
+    return !Object.values(heat?.coverage ?? {}).some((cells) => cells.length);
+  }
+  return !(heat?.cells ?? []).length;
+}
+
+/**
+ * The SVG's label in the heat map: where the longest stay is, by the name
+ * of its place (or room), never by coordinates.
+ */
+export function heatAriaText(texts, layout, heat) {
+  const parts = [format(texts.aria_floor, { floor: layout?.floor?.name ?? '' })];
+  const { maxStay, longest } = heatSummary(heat?.cells);
+  if (!longest || maxStay < STAY_MIN_S) {
+    parts.push(texts.heat_empty);
+    return parts.join(' ');
+  }
+  const c = heat.cell_m ?? CELL_M;
+  const x = (longest[0] + 0.5) * c;
+  const y = (longest[1] + 0.5) * c;
+  const place =
+    (layout?.places ?? []).find((p) => inBox(p.box, x, y)) ??
+    (layout?.rooms ?? []).find((room) => (room.boxes ?? []).some((box) => inBox(box, x, y)));
+  const duration = durationText(texts, maxStay);
+  parts.push(
+    place
+      ? format(texts.aria_longest, { place: place.name, duration })
+      : format(texts.aria_longest_outside, { duration }),
+  );
+  return parts.join(' ');
+}
+
+/** The SVG's label in the coverage view: which sensors it shows. */
+export function coverageAriaText(texts, layout, sensor = null) {
+  const names = (layout?.sensors ?? [])
+    .filter((s) => sensor === null || s.id === sensor)
+    .map((s) => s.name);
+  return [
+    format(texts.aria_floor, { floor: layout?.floor?.name ?? '' }),
+    format(texts.aria_coverage, { sensors: names.join(', ') }),
+  ].join(' ');
+}
+
 // --- The element ----------------------------------------------------------
 
 // Colours are theme variables with fallbacks, so light and dark themes work.
@@ -256,7 +531,36 @@ const STYLE = `
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend svg { width: 14px; height: 14px; }
   .legend .person { transition: none; }
+  .legend label { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .row { flex-basis: 100%; }
+  .legend .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+  .legend .ramp {
+    display: inline-block; width: 64px; height: 10px; border-radius: 2px;
+    background: linear-gradient(to right, ${rgb(BLUE_RAMP[0])}, ${rgb(BLUE_RAMP[1])}, ${rgb(BLUE_RAMP[2])});
+  }
+  .views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .views button {
+    font: inherit; padding: 4px 12px; cursor: pointer; border-radius: 16px;
+    border: 1px solid var(--divider-color, #e0e0e0); background: transparent;
+    color: var(--primary-text-color, #212121);
+  }
+  .views button[aria-pressed='true'] {
+    background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4);
+    color: var(--text-primary-color, #fff);
+  }
+  .plan image.heat { image-rendering: pixelated; }
+  /* People and occupancy are live; the heat map and coverage leave them out. */
+  .plan.quiet .people, .plan.quiet .held-places, .plan.quiet .count { display: none; }
+  .plan.quiet .place.occupied rect { fill: transparent; }
+  .plan.coverage .sensor { cursor: pointer; }
+  .plan.coverage .sensor.dimmed path { opacity: 0.35; }
+  .note { margin-top: 8px; }
+  .note:empty { display: none; }
 `;
+
+function rgb(colour) {
+  return `rgb(${colour.join(', ')})`;
+}
 
 function svg(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -294,6 +598,15 @@ export class SillyWalksCard extends Base {
           selector: { config_entry: { integration: 'silly_walks' } },
         },
         { name: 'title', selector: { text: {} } },
+        {
+          name: 'view',
+          selector: {
+            select: {
+              mode: 'dropdown',
+              options: VIEWS.map((view) => ({ value: view, label: TEXTS.en[`view_${view}`] })),
+            },
+          },
+        },
       ],
     };
   }
@@ -308,6 +621,14 @@ export class SillyWalksCard extends Base {
     this._people = new Map();
     this._dots = new Map();
     this._status = '';
+    this._view = 'live';
+    this._heat = null;
+    this._heatStatus = '';
+    this._heatTimer = null;
+    this._heatToken = 0;
+    this._heatAria = '';
+    this._layers = { stay: true, walk: true };
+    this._sensor = null;
     // Swapped in tests; Date.now follows vitest's fake timers anyway.
     this._now = () => Date.now();
   }
@@ -315,16 +636,25 @@ export class SillyWalksCard extends Base {
   setConfig(config) {
     const next = validateConfig(config);
     const changed = this._config?.floor !== next.floor;
+    // The editor calls setConfig on every key; only a new `view` moves the
+    // user away from the view they chose with the buttons.
+    const viewChanged = !this._config || this._config.view !== next.view;
     this._config = next;
     if (changed) {
       this._stop();
+      this._stopHeat();
       this._layout = null;
       this._state = null;
       this._people = new Map();
       this._status = '';
+      this._heat = null;
+      this._heatStatus = '';
+      this._sensor = null;
     }
+    if (viewChanged) this._view = next.view ?? 'live';
     this._render();
     this._start();
+    this._syncHeat();
   }
 
   // Home Assistant sets `hass` on every state change anywhere, and nothing
@@ -335,6 +665,7 @@ export class SillyWalksCard extends Base {
     if (first) {
       this._render();
       this._start();
+      this._syncHeat();
     }
   }
 
@@ -345,11 +676,13 @@ export class SillyWalksCard extends Base {
   connectedCallback() {
     this._connected = true;
     this._start();
+    this._syncHeat();
   }
 
   disconnectedCallback() {
     this._connected = false;
     this._stop();
+    this._stopHeat();
   }
 
   getCardSize() {
@@ -415,6 +748,88 @@ export class SillyWalksCard extends Base {
     }
   }
 
+  // --- Heat map -----------------------------------------------------------
+  // Asked for when the heat map or coverage view opens and every
+  // HEAT_REFRESH_MS while one of them stays open. The live subscription goes
+  // on beside it: it brings the layout.
+
+  _heatWanted() {
+    return (
+      this._connected &&
+      this._view !== 'live' &&
+      Boolean(this._config?.floor) &&
+      typeof this._hass?.callWS === 'function'
+    );
+  }
+
+  _syncHeat() {
+    if (!this._heatWanted()) {
+      this._stopHeat();
+      return;
+    }
+    if (this._heatTimer) return;
+    this._fetchHeat();
+    this._scheduleHeat();
+  }
+
+  _scheduleHeat() {
+    this._heatTimer = setTimeout(() => {
+      this._heatTimer = null;
+      this._syncHeat();
+    }, HEAT_REFRESH_MS);
+  }
+
+  _stopHeat() {
+    clearTimeout(this._heatTimer);
+    this._heatTimer = null;
+    // An answer still on its way is dropped.
+    this._heatToken += 1;
+  }
+
+  _fetchHeat() {
+    this._heatToken += 1;
+    const token = this._heatToken;
+    let request;
+    try {
+      request = Promise.resolve(
+        this._hass.callWS({ type: HEAT_COMMAND, entry_id: this._config.floor }),
+      );
+    } catch (err) {
+      request = Promise.reject(err);
+    }
+    request.then(
+      (heat) => {
+        if (token !== this._heatToken) return;
+        this._heat = heat ?? null;
+        this._heatStatus = '';
+        this._render();
+      },
+      (err) => {
+        if (token !== this._heatToken) return;
+        this._heatStatus = err?.code === 'unauthorized' ? 'unauthorized' : 'heat_error';
+        this._render();
+      },
+    );
+  }
+
+  _setView(view) {
+    if (view === this._view) return;
+    this._view = view;
+    if (view === 'live') this._stopHeat();
+    this._render();
+    this._syncHeat();
+  }
+
+  _chooseSensor(id) {
+    this._sensor = this._sensor === id ? null : id;
+    this._render();
+  }
+
+  _toggleLayer(layer, on) {
+    this._layers = { ...this._layers, [layer]: on };
+    this._render();
+  }
+
   // --- Drawing ------------------------------------------------------------
 
   _setStatus(status) {
@@ -428,6 +843,8 @@ export class SillyWalksCard extends Base {
     if (!this._config || !this._hass) return;
     const texts = textsFor(this._hass);
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+    // Everything is built anew; the control in focus gets it back below.
+    const focus = root.activeElement?.dataset?.focus;
     const style = document.createElement('style');
     style.textContent = STYLE;
     const card = document.createElement('ha-card');
@@ -444,23 +861,178 @@ export class SillyWalksCard extends Base {
       this._statusNode = null;
       return;
     }
+    content.appendChild(this._buildViews(texts));
+    const heat = this._view === 'live' ? null : this._heatToShow();
     if (this._layout) {
-      content.appendChild(this._buildPlan(this._layout));
-      content.appendChild(this._buildLegend(texts));
+      content.appendChild(this._buildPlan(this._layout, heat));
+      if (this._view === 'live') content.appendChild(this._buildLegend(texts));
+      else if (heat) content.appendChild(this._buildHeatLegend(texts, heat));
+      this._heatAria =
+        this._view === 'heat_map'
+          ? heatAriaText(texts, this._layout, this._heat)
+          : coverageAriaText(texts, this._layout, this._sensor);
     }
+    const note = document.createElement('div');
+    note.className = 'note';
+    note.textContent = this._view === 'live' ? '' : this._heatNote(texts);
+    content.appendChild(note);
     this._statusNode = document.createElement('div');
     this._statusNode.className = 'status';
     content.appendChild(this._statusNode);
     this._setStatus(this._status);
     if (this._layout) this._draw();
+    if (focus) root.querySelector(`[data-focus="${focus}"]`)?.focus();
+  }
+
+  /** The heat map answer when there is something to draw in this view. */
+  _heatToShow() {
+    const heat = this._heat;
+    if (!heat?.enabled || heatIsEmpty(heat, this._view)) return null;
+    return heat;
+  }
+
+  /** The sentence under the plan in the heat map and coverage views. */
+  _heatNote(texts) {
+    if (this._heatStatus) return texts[this._heatStatus];
+    if (!this._heat) return '';
+    if (!this._heat.enabled) return texts.heat_off;
+    return heatIsEmpty(this._heat, this._view) ? texts.heat_empty : '';
+  }
+
+  _buildViews(texts) {
+    const bar = document.createElement('div');
+    bar.className = 'views';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', texts.views);
+    for (const view of VIEWS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.view = view;
+      button.dataset.focus = `view-${view}`;
+      button.textContent = texts[`view_${view}`];
+      button.setAttribute('aria-pressed', String(view === this._view));
+      button.addEventListener('click', () => this._setView(view));
+      bar.appendChild(button);
+    }
+    return bar;
+  }
+
+  /** The cells as an SVG image, one pixel per cell; null without a canvas. */
+  _buildHeatImage(view, heat) {
+    const bounds = cellBounds(view, heat.cell_m ?? CELL_M);
+    const pixels =
+      this._view === 'heat_map'
+        ? heatMapPixels(heat.cells, bounds, this._layers)
+        : coveragePixels(heat.coverage, bounds, this._sensor);
+    const href = this._toDataUrl(pixels);
+    if (!href) return null;
+    const rect = boundsRect(bounds);
+    const image = svg('image', {
+      class: 'heat',
+      href,
+      preserveAspectRatio: 'none',
+      style: 'image-rendering: pixelated',
+      'aria-hidden': 'true',
+    });
+    setRect(image, rect);
+    return image;
+  }
+
+  _toDataUrl(pixels) {
+    this._canvas ??= document.createElement('canvas');
+    const canvas = this._canvas;
+    canvas.width = pixels.width;
+    canvas.height = pixels.height;
+    let context = null;
+    try {
+      context = canvas.getContext('2d');
+    } catch {
+      // No canvas (a test DOM, an old browser): the outlines stay.
+    }
+    if (!context) return null;
+    const image = context.createImageData(pixels.width, pixels.height);
+    image.data.set(pixels.data);
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL();
+  }
+
+  _buildHeatLegend(texts, heat) {
+    const legend = document.createElement('div');
+    legend.className = 'legend';
+    const swatch = (colour) => {
+      const node = document.createElement('span');
+      node.className = 'swatch';
+      node.style.background = rgb(colour);
+      return node;
+    };
+    const words = (text) => {
+      const node = document.createElement('span');
+      node.textContent = text;
+      return node;
+    };
+
+    if (this._view === 'heat_map') {
+      const layer = (key, text, ...rest) => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = this._layers[key];
+        box.dataset.layer = key;
+        box.dataset.focus = `layer-${key}`;
+        box.addEventListener('change', () => this._toggleLayer(key, box.checked));
+        label.append(box, words(text));
+        const item = document.createElement('span');
+        item.append(label, ...rest);
+        legend.appendChild(item);
+      };
+      const ramp = document.createElement('span');
+      ramp.className = 'ramp';
+      const { maxStay } = heatSummary(heat.cells);
+      layer(
+        'stay',
+        texts.layer_stay,
+        words(durationText(texts, STAY_MIN_S)),
+        ramp,
+        words(durationText(texts, Math.max(maxStay, STAY_MIN_S))),
+      );
+      layer('walk', texts.layer_walk, swatch(ORANGE), words(texts.walked_through));
+      const since = sinceText(texts, heat.since, languageOf(this._hass));
+      if (since) {
+        const row = words(since);
+        row.className = 'row';
+        legend.appendChild(row);
+      }
+      return legend;
+    }
+
+    const item = (colour, text) => {
+      const span = document.createElement('span');
+      span.append(swatch(colour), words(text));
+      legend.appendChild(span);
+    };
+    const chosen = (this._layout?.sensors ?? []).find((s) => s.id === this._sensor);
+    if (chosen) {
+      item(BLUE_RAMP[1], format(texts.coverage_sensor, { sensor: chosen.name }));
+    } else {
+      item(BLUE_RAMP[0], texts.coverage_1);
+      item(BLUE_RAMP[1], texts.coverage_2);
+      item(BLUE_RAMP[2], texts.coverage_3);
+    }
+    const hint = words(texts.coverage_hint);
+    hint.className = 'row';
+    legend.appendChild(hint);
+    return legend;
   }
 
   /** The DOM of a layout, built once; a state only moves and recolours. */
-  _buildPlan(layout) {
+  _buildPlan(layout, heat = null) {
     const view = viewBoxFor(layout);
     const size = fontSizeFor(view);
+    const classes = ['plan'];
+    if (this._view !== 'live') classes.push('quiet');
+    if (this._view === 'coverage') classes.push('coverage');
     const plan = svg('svg', {
-      class: 'plan',
+      class: classes.join(' '),
       role: 'img',
       viewBox: `${view.x} ${view.y} ${view.width} ${view.height}`,
       preserveAspectRatio: 'xMidYMid meet',
@@ -514,16 +1086,38 @@ export class SillyWalksCard extends Base {
       const title = svg('title');
       title.textContent = sensor.name;
       group.appendChild(title);
+      if (this._view === 'coverage') this._makeChoosable(group, sensor);
       sensors.appendChild(group);
       this._sensors.set(sensor.id, group);
     }
 
     this._peopleLayer = svg('g', { class: 'people' });
     this._dotRadius = size * 0.8;
-    // Back to front: rooms, places, sensors, people, then the held circles.
+    // Back to front: the cells, rooms, places, sensors, people, then the
+    // held circles.
+    const image = heat ? this._buildHeatImage(view, heat) : null;
+    if (image) plan.appendChild(image);
     plan.append(rooms, places, sensors, this._peopleLayer, held);
     this._svg = plan;
     return plan;
+  }
+
+  /** In the coverage view a sensor is a toggle: only its cells, or all. */
+  _makeChoosable(group, sensor) {
+    const pressed = this._sensor === sensor.id;
+    group.setAttribute('role', 'button');
+    group.setAttribute('tabindex', '0');
+    group.setAttribute('aria-pressed', String(pressed));
+    group.setAttribute('aria-label', sensor.name);
+    group.dataset.focus = `sensor-${sensor.id}`;
+    group.classList.toggle('chosen', pressed);
+    group.classList.toggle('dimmed', this._sensor !== null && !pressed);
+    group.addEventListener('click', () => this._chooseSensor(sensor.id));
+    group.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      this._chooseSensor(sensor.id);
+    });
   }
 
   _buildLegend(texts) {
@@ -593,7 +1187,12 @@ export class SillyWalksCard extends Base {
       setTimeout(() => dot.remove(), FADE_MS);
     }
 
-    this._svg.setAttribute('aria-label', ariaText(textsFor(this._hass), layout, state, people));
+    this._svg.setAttribute(
+      'aria-label',
+      this._view === 'live'
+        ? ariaText(textsFor(this._hass), layout, state, people)
+        : this._heatAria,
+    );
   }
 
   _clearPeople() {
