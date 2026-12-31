@@ -142,7 +142,34 @@ a phone are in the house. Then 4 and 5 do not apply.
   right after a reload gives the same result.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying
-  still must not be reported as an empty bed after a restart.
+  still must not be reported as an empty bed after a restart. This holds when
+  the state was lost or is older than 12 h.
+- A **new place**, one that never had a state, is empty after
+  `NEW_PLACE_EMPTY_S = 600` s in which its sensors were online (none offline
+  or waiting), nobody was seen inside and no witness was on, or after
+  `exit_after_s` if that is shorter. The reason is `emergency_exit`. A place is
+  new when its id is in no saved state, also not in one too old to restore
+  (issue #37): an unused bed must not keep itself and the floor unknown for
+  12 h. Its snapshot says it is new until it has a state, so a restart within
+  those minutes does not make it known. Changing a place keeps its id, so it
+  is not new.
+
+### Kinds
+
+A place is a bed, a desk, a shower or other. The kind sets the defaults below;
+a place stores its kind and only the values that differ from them, so a
+better default reaches every place that kept it (issue #37). Capacity is
+always stored. A place stored without a kind keeps the values it stored.
+
+| Kind | Capacity | Stay (`enter_s` of `enter_window_s`) | Release delay | Emergency exit |
+|---|---|---|---|---|
+| Bed | 2 | 5 of 10 s | 30 s | 12 h |
+| Desk | 1 | 15 of 30 s | 0 s | 15 min |
+| Shower | 1 | 5 of 10 s | 0 s | 5 min |
+| Other | 1 | 5 of 10 s | 0 s | 15 min |
+
+Desk stay and bed release delay are measured (below); the other values were
+set in issue #11.
 
 ### Measured with these rules
 

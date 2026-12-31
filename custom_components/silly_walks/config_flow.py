@@ -6,7 +6,7 @@ Sensors and places are subentries of the floor. Exits follow in a later issue.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -195,7 +195,7 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
             name = user_input[CONF_NAME]
             if any(entry.title == name for entry in self._async_current_entries()):
                 return self.async_abort(reason="already_configured")
-            return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
+            return self.async_create_entry(title=name, data=user_input)
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema({vol.Required(CONF_NAME): str})
         )
@@ -234,7 +234,6 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(_FLOOR_SCHEMA, suggested),
             errors=errors,
         )
-
 
     async def async_step_floor_outside(
         self, user_input: dict[str, Any] | None = None
@@ -395,24 +394,24 @@ def _box_inside(inner: Mapping[str, float], outer: Mapping[str, float]) -> bool:
 
 
 def places_outside(
-    floor_box: Mapping[str, float], places: Mapping[str, Mapping[str, Any]]
+    floor_box: Mapping[str, float], places: Iterable[tuple[str, Mapping[str, Any]]]
 ) -> list[str]:
     """The names of the places whose box is not inside the floor's box.
 
     Places may overlap each other; only a box outside the floor is worth a
     second look, since sightings there are dropped.
     """
-    return [name for name, box in places.items() if not _box_inside(box, floor_box)]
+    return [name for name, box in places if not _box_inside(box, floor_box)]
 
 
-def _place_boxes(entry: ConfigEntry) -> dict[str, Mapping[str, Any]]:
-    """The stored box of every place of a floor, by name."""
-    boxes: dict[str, Mapping[str, Any]] = {}
+def _place_boxes(entry: ConfigEntry) -> list[tuple[str, Mapping[str, Any]]]:
+    """The name and stored box of every place of a floor."""
+    boxes: list[tuple[str, Mapping[str, Any]]] = []
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_PLACE:
             continue
         try:
-            boxes[subentry.title] = parse_box(subentry.data[CONF_BOX])
+            boxes.append((subentry.title, parse_box(subentry.data[CONF_BOX])))
         except (BoxError, KeyError, TypeError):
             continue  # model.py reports it as a repair already.
     return boxes
@@ -564,7 +563,7 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                 name = user_input[CONF_NAME]
                 self._pending = (name, place_data(user_input[CONF_KIND], data))
                 floor_box = self._get_entry().data.get(CONF_FLOOR_BOX)
-                if floor_box and places_outside(floor_box, {name: data[CONF_BOX]}):
+                if floor_box and places_outside(floor_box, [(name, data[CONF_BOX])]):
                     return await self.async_step_outside_floor()
                 return self._async_save()
         return self.async_show_form(

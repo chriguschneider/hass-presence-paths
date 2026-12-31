@@ -61,3 +61,12 @@ be published as empty. A place restored as occupied stays occupied for the 60 s
 until its sensor counts as offline, as during any other interruption, then turns
 unknown. Neither is ever reported empty. A sensor whose data cannot be read for
 60 s counts as offline. Decided by: maintainer, in issue #36.
+
+## Amendment 2026-12-31 (issue #37)
+
+"Unknown after a restart" is about a state that was lost. A place that never
+had a state, because it was just created, is empty after 10 minutes in which
+its sensors were online, nobody was seen inside and no witness was on (or
+after its emergency exit time, if shorter), with the reason emergency exit.
+Its sensors must be online, so an offline sensor still never makes it empty.
+Decided by: maintainer, in issue #37.

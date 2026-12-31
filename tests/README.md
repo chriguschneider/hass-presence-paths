@@ -62,6 +62,7 @@ and a place. The scenes of `test_engine_places.py` use an invented desk
 | `test_offline_*`, `test_another_sensor_*` | A covering sensor goes offline | Unknown, then the old count; another sensor seeing someone keeps it occupied |
 | `test_without_saved_state_*`, `test_saved_state_*` | Start with and without a snapshot | Unknown until seen or the exit time; a snapshot restores the count |
 | `test_release_delay_*` | Alex leaves the bed and comes back within the delay | Never published empty; without return, published empty after the delay |
+| `test_a_new_place_*`, `test_a_lost_state_*`, `test_the_ten_minutes_*`, `test_the_engine_knows_*` | A place that never had a state, nobody comes; a witness, an offline or a waiting sensor in between | Empty after 10 quiet minutes (or a shorter exit time), also across a restart; a lost state still waits for the exit time |
 
 `steps()` turns a scene into engine steps in sensor coordinates, with a bias
 per sensor so two sensors disagree like real ones, and `run_engine()` replays

@@ -24,14 +24,19 @@ release notes.
   The same sensor cannot be on two floors.
 - Change a floor: its box, a door contact, the people who live here and a
   switch for people without a phone, such as guests or children. Every part
-  is optional and can be emptied again.
+  is optional and can be emptied again. A floor cannot be added under the
+  name of another floor, also after that one was renamed.
 - Diagnostics leave out each sensor's host and device id.
 - Add, change and remove places on a floor's page: a box, how many people
   fit, the sensors that cover it, witnesses such as steam or a PC in use, and
-  the emergency exit time. Choosing bed, desk, shower or other fills in
-  sensible defaults, which you can change; how long someone must stay and the
-  release delay are under *Advanced*. A box outside the floor asks before it
-  is saved.
+  the emergency exit time. A place is a bed, desk, shower or other, and the
+  kind fills in sensible defaults, which you can change; how long someone
+  must stay and the release delay are under *Advanced*. Values you keep
+  follow the kind when a later version improves its defaults, values you
+  changed stay; changing the kind leaves the values in the form as they are.
+  A new place is unknown for up to 10 minutes, then empty if nobody was
+  seen. A place outside the floor's box asks before it is saved, and so does
+  a floor box that leaves places out.
 - A place whose sensors were all removed stays unknown instead of empty, and
   a repair names it. A sensor or place whose settings cannot be used is left
   out and named in a repair too.
