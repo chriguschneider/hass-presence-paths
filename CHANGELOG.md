@@ -9,92 +9,59 @@ release notes.
 
 ## [Unreleased]
 
-### Changed
-
-- **The integration is now called Silly Walks**, with a new icon. The domain is
-  `silly_walks`, the repository `hass-silly-walks`. Nothing was released under
-  the old name, Presence Paths, so there is no migration: a floor that was set
-  up from the repository has to be added again.
+The first beta. Everything below is new.
 
 ### Added
 
-- Add, change and remove Shelly Presence Gen4 sensors on a floor's page:
-  the host is checked first and every problem is explained next to it, then
-  the sensor's position, viewing direction, correction and ignore boxes.
-  The same sensor cannot be on two floors.
-- Change a floor: its box, a door contact, the people who live here and a
-  switch for people without a phone, such as guests or children. Every part
-  is optional and can be emptied again. A floor cannot be added under the
-  name of another floor, also after that one was renamed.
-- Diagnostics are safe to attach to a public issue: they leave out names,
-  entity ids, hosts, device ids and every coordinate. Places and sensors are
-  called `place 1`, `sensor 1`, and so on; entities show only their domain,
-  boxes only their size. Per sensor they tell the firmware, how many
-  position events could and could not be read, and since when it is
-  connected.
-- Add, change and remove places on a floor's page: a box, how many people
-  fit, the sensors that cover it, witnesses such as steam or a PC in use, and
-  the emergency exit time. A place is a bed, desk, shower or other, and the
-  kind fills in sensible defaults, which you can change; how long someone
-  must stay and the release delay are under *Advanced*. Values you keep
-  follow the kind when a later version improves its defaults, values you
-  changed stay; changing the kind leaves the values in the form as they are.
-  A new place is unknown for up to 10 minutes, then empty if nobody was
-  seen. A place outside the floor's box asks before it is saved, and so does
-  a floor box that leaves places out.
-- A place whose sensors were all removed stays unknown instead of empty, and
-  a repair names it. A sensor or place whose settings cannot be used is left
-  out and named in a repair too.
-- A floor follows its sensors live and decides once per second which places
-  are occupied, using who is home, the witnesses and the door contact. A
-  sensor that is offline does not block the start; its places turn unknown
-  after a minute. After a start or reload, a place or floor is never
-  reported empty before all of its sensors have answered. A sensor whose
-  positions cannot be read for a minute, for example after a firmware
-  update, counts as offline and is logged once with its firmware version.
-  A door contact that is unavailable for up to 10 minutes, as after a
-  restart, keeps its last state.
-- Occupied places stay occupied across a restart or reload, for up to 12
-  hours. The saved state holds counts and times, never a position, and is
-  deleted with the floor.
-
-- Every place is a device with *Occupied*, *People* and *Reason* entities,
-  the floor has *Occupied* and *People*, and every sensor a *Connected*
-  entity. What the engine cannot know is *unknown*, not *off*. *Occupied*
-  carries the reason and when someone was last seen, never a position. Places
-  and sensors you add show up without a restart, a renamed one keeps its
-  entity and history, and a removed one takes its entities with it.
-- The number of people on a floor is steady while they walk around; it no
-  longer jumps with every path that starts or ends.
-- The form of a place says correctly what a witness does: it keeps the place
-  occupied, and turning off does not empty it.
-- Record a scene to find out later why a place was wrong: the actions
-  *Start recording* (1 minute to 24 hours, 1 hour by default) and *Stop
-  recording*, for administrators only. A floor's *Recording* sensor shows
-  whether one runs and when it ends; a restart ends it, and at 200 MB it
-  stops with a repair. `scripts/replay.py` replays a recording and, with
-  `--compare`, shows where the engine now decides differently. A recording
-  shows how people live: never attach it to a public issue.
-
-### Fixed
-
-- Someone who stays right next to a place, for example on a toilet beside a
-  mirror, no longer counts as being in it after crossing its box twice.
+- **Places that stay occupied until someone leaves.** A bed, desk, shower or
+  other place is a box on your plan. It stays occupied while people lie or
+  sit still unseen, until someone is seen leaving it or its emergency exit
+  time has passed. With the people who live on the floor set, it also
+  empties when nobody is home or when everybody at home is seen elsewhere.
+- **Places count people**, up to how many fit: one person getting out of a
+  bed for two leaves it occupied for the other.
+- **Several Shelly Presence Gen4 per floor**, read live over the local
+  network. A person seen by two sensors counts once, and the floor's number
+  of people stays steady while they walk around.
+- **Entities:** every place is a device with *Occupied*, *People* and
+  *Reason*, the floor has *Occupied* and *People*, every sensor *Connected*.
+  *Occupied* carries the reason and when someone was last seen, never a
+  position.
+- **Unknown, never wrongly empty:** a place is *unknown* while one of its
+  sensors is offline, after a start or reload until its sensors have
+  answered, and while a sensor sends positions that cannot be read. A new
+  place is unknown for up to 10 minutes, until its sensors have seen it
+  empty.
+- **Witnesses** such as a PC in use or steam in the shower keep a place
+  occupied; they never make it occupied.
+- **The floor** is occupied while a place is or someone is seen, then for
+  5 minutes, or with a closed door contact for up to 12 hours.
+- **Set up in the UI:** add a floor by its name; its box, door contact,
+  people and a switch for guests without a phone are under *Reconfigure*.
+  Add, change and remove sensors (position, viewing direction, correction,
+  ignore boxes) and places on the floor's page. The sensor's host is checked
+  and every problem explained.
+- **Kinds with sensible defaults:** the kind of a place fills in how many fit,
+  how long someone must stay, the release delay and the emergency exit time.
+  Values you keep follow the kind when a later version improves it.
+- **Survives a restart:** occupied places stay occupied across a restart or
+  reload, for up to 12 hours. The saved state holds counts and times, never
+  a position.
+- **Repairs** name a place whose sensors were all removed, a sensor or place
+  whose settings cannot be used, and a recording that hit its size limit.
+- **Record a scene** for up to 24 hours and replay it with
+  `scripts/replay.py` to find out why a place was wrong. A recording shows
+  how people live: never attach it to a public issue.
+- **Diagnostics** you can attach to a public issue: no names, entity ids,
+  hosts or coordinates.
+- A [setup guide](docs/setup.md) for drawing the plan, measuring a sensor and
+  checking it with a test place. English and German.
 
 ### Under the hood
 
-- A client that keeps live tracking running on a Shelly Presence Gen4 and
-  hands over every position.
-- Stopping a sensor's connection always ends, also when the stop arrives
-  while a lost connection is being cleaned up; before, it could reconnect
-  forever and hold up Home Assistant's shutdown.
-- The engine decides for the whole floor in one step: sensor positions to
-  paths, places and the floor with its door contact; recorded steps replay
-  exactly.
-- The coordinator only wakes listeners when a published value changes;
-  `last_seen` alone never does.
-- `model.py` turns a floor's entry and its subentries into the engine's
-  configuration; ids are subentry ids, so renaming keeps them.
+- A pure Python engine decides for the whole floor once per second;
+  recorded steps replay exactly (ADR-0003).
+- The coordinator only wakes listeners when a published value changes.
 
 ## [v0.0.1] — 2026-12-30
 

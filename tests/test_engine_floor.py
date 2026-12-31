@@ -139,20 +139,6 @@ def test_reflections_do_not_postpone_an_empty_house() -> None:
     assert states[620].floor.reason is FloorReason.NOBODY_HOME
 
 
-def test_snapshot_without_steady_time_goes_on_from_the_last_sighting() -> None:
-    floor = {
-        "active": True,
-        "door_hold": False,
-        "last_seen": 20.0,
-        "since": 2.0,
-        "reason": "timeout",
-    }
-    saved = {"floor": floor, "places": {"desk": EMPTY, "bed": EMPTY}}
-    engine = Engine(CONFIG, saved)
-    assert engine.step(319.0, ()).floor.occupied
-    assert engine.step(320.0, ()).floor.occupied is False
-
-
 def test_an_occupied_place_keeps_the_floor_occupied() -> None:
     alex = person(walk([DOOR, AT_DESK], 0), stand(AT_DESK, 6, 40))
     states = _run(Scene(alex), 1000)

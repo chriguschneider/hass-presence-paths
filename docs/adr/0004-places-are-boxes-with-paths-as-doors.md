@@ -70,3 +70,7 @@ its sensors were online, nobody was seen inside and no witness was on (or
 after its emergency exit time, if shorter), with the reason emergency exit.
 Its sensors must be online, so an offline sensor still never makes it empty.
 Decided by: maintainer, in issue #37.
+
+## Not built (2026-12-31)
+
+The door contact of a single place is not built; only the floor has one.

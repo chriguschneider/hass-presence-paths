@@ -23,3 +23,7 @@ sensor above a kitchen table. The room must be configuration, not code.
 
 - One sensor is enough for places and exits, fusion simply has nothing to do.
 - Somebody walking from one floor to another is two separate events.
+
+## Not built (2026-12-31)
+
+Exits are not built; sensors and places are the only subentries.

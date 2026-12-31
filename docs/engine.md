@@ -4,9 +4,8 @@ The specification of `engine/`. ADR-0003 and ADR-0004 say why it is built this
 way; this page says exactly what it does. Code and this page change together.
 
 Every default below was chosen by replaying ten days of private recordings
-from one home (four Shelly Presence Gen4, 2026-12-20 to 2026-12-30). The rules
-were tuned on the same days they were tested on, so expect somewhat worse
-results elsewhere.
+from one home with several Shelly Presence Gen4. The rules were tuned on the
+same days they were tested on, so expect somewhat worse results elsewhere.
 
 ## The step
 

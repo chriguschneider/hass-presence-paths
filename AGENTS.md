@@ -138,37 +138,43 @@ that only report motion.
 issues and screenshots use invented people and rooms ("Alex", "Study"), never
 a real floor plan, address, IP, recording or daily routine.
 
-### Repo structure (target)
+### Repo structure
 
 ```
 custom_components/silly_walks/
 ├── __init__.py          # entry setup/unload, platforms, update listener
 ├── engine/              # pure Python, no HA imports, no clock (ADR-0003)
+│   ├── __init__.py      # Engine: one step for the whole floor
 │   ├── geometry.py      # sensor coordinates -> floor plan
 │   ├── fusion.py        # same person seen by several sensors -> one point
 │   ├── tracks.py        # points -> paths
 │   ├── places.py        # boxes, witnesses, emergency exit (ADR-0004)
-│   └── floor.py         # the whole floor, door contact
+│   ├── floor.py         # the whole floor, door contact
+│   └── recording.py     # steps and config as JSON lines (ADR-0006)
 ├── sources/             # one module per sensor type (ADR-0002)
 │   └── shelly.py        # local RPC, live tracking
+├── model.py             # entry and subentries -> engine config
 ├── coordinator.py       # feeds the engine, publishes its state
-├── config_flow.py       # floor; subentries for sensors, places, exits
-├── binary_sensor.py / sensor.py / event.py
+├── config_flow.py       # floor; subentries for sensors and places
+├── entity.py / binary_sensor.py / sensor.py
+├── recorder.py / services.py / services.yaml  # recordings (ADR-0006)
 ├── diagnostics.py       # redacted, never positions
 ├── const.py             # DOMAIN, VERSION, constants
 ├── brand/               # icon.png, icon@2x.png
-├── strings.json / translations/
+├── icons.json / strings.json / translations/
 └── manifest.json
+scripts/replay.py        # replays a recording, no HA needed
 tests/                   # pytest + pytest-homeassistant-custom-component
-├── fixtures/            # synthetic scenes (tests/README.md)
-└── README.md            # fixture inventory
+├── scenes.py            # synthetic scenes built in code
+└── README.md            # what each scene shows
 docs/adr/                # decisions
 docs/engine.md           # the rules of the engine, with defaults
+docs/setup.md            # setup guide for users
 docs/upstream.md         # measured facts about the sensors
 ```
 
-The tree above is the plan; the scaffold ships only the skeleton. Issues
-fill it in.
+Not built: exits (ADR-0005), the door contact of a single place (ADR-0004),
+an `event` platform and fixture files under `tests/fixtures/`.
 
 ### Non-negotiables from the ADRs
 
