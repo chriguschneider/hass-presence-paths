@@ -241,6 +241,43 @@ is occupied, whether the door holds, the last sighting, the last steady one and
 the reason. No
 position and no track.
 
+## 6. Heat map (`heatmap.py`)
+
+A collector that reads the tracks of every step (once per second) and keeps,
+per cell, how long somebody stayed, how often somebody walked through and which
+sensors saw somebody there (ADR-0007). **No other rule reads it**; it decides
+nothing. The constants stand at the top of the module.
+
+| Rule | Default |
+|---|---|
+| Cell | 0.1 m: `floor(x / 0.1)`, `floor(y / 0.1)` in plan coordinates, negative ones included |
+| Most cells | 50 000; new ones beyond that are ignored |
+| Walking | a track walks in a step when it is at least 1.0 m away from its oldest position of the last 3 s; otherwise it stays |
+| Stay | 1 s for the cell of the track, in a step in which it stays |
+| Walk | every cell on the straight line from the track's position in the step before counts one walk through, each cell once per walk |
+| End of a walk | the track did not walk for 3 s, or is gone |
+| Seen by | for each sensor in `track.sensors` the cell counts up to 5 s, then stops; a sensor covers a cell once it reached 5 |
+
+A track that was not in the step before starts at its own cell; there is no
+line over the gap. The line runs from cell to cell without gaps, each cell
+touching the last by an edge.
+
+The counts of a sensor are stored with its pose. When the pose differs from the
+stored one, or the sensor is gone, its counts are dropped; the others stay.
+
+`HeatMap.snapshot()` is plain JSON:
+`{"cells": {"12,-3": [stay_s, walks]}, "seen": {"<sensor>": {"pose": [x, y,
+heading, dx, dy], "cells": {"12,-3": 5}}}}`. It holds no time, no track id and
+no order (keys are sorted), and not the positions of the last 3 s. A broken
+snapshot, or a broken part of it, is ignored. `HeatMap.view()` gives the card
+`{"cell_m": 0.1, "cells": [[ix, iy, stay_s, walks], ...], "coverage":
+{"<sensor>": [[ix, iy], ...]}}`, coverage with the cells that reached 5 only.
+
+How the walking rule was chosen: on private recordings of twelve days it finds
+70 % of the walks that a slower, more careful analysis finds. A window of 2 s
+finds 58 %; a longer window or a shorter distance counts more shuffling on the
+spot as walking.
+
 ## Not decided yet
 
 - Which of two people left a bed. The engine counts, it does not identify

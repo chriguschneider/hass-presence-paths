@@ -19,7 +19,7 @@ from custom_components.silly_walks.engine import (
 from custom_components.silly_walks.engine.fusion import FusedPoint
 from custom_components.silly_walks.engine.geometry import Pose, Sighting
 from custom_components.silly_walks.engine.places import Place, PlaceState
-from custom_components.silly_walks.engine.tracks import Tracker
+from custom_components.silly_walks.engine.tracks import Track, Tracker
 
 Point = tuple[float, float]
 
@@ -117,6 +117,12 @@ def run(
             waiting=waiting(t),
         )
     return states
+
+
+def tracks_of(scene: Scene, end: int) -> list[list[Track]]:
+    """The tracks of every step from 0 to `end`, one step per second."""
+    tracker = Tracker()
+    return [tracker.step(float(t), scene.points(t)) for t in range(end + 1)]
 
 
 @dataclass(frozen=True)
