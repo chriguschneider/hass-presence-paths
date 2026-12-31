@@ -32,7 +32,16 @@ from custom_components.silly_walks.coordinator import storage_key
 from custom_components.silly_walks.sources import shelly
 
 from .conftest import FakeUpstream
-from .test_coordinator import AT_DESK, AWAY, DOOR, _desk, _run, _setup, _study
+from .test_coordinator import (
+    AT_DESK,
+    AWAY,
+    DOOR,
+    _desk,
+    _run,
+    _setup,
+    _study,
+    whole_second,
+)
 from .test_model import floor, sensor
 from .test_source_shelly import DEVICE, FakeShelly, fake  # noqa: F401
 
@@ -367,6 +376,8 @@ async def test_stop_saves_at_once(
     hass_storage: dict[str, Any],
     mock_upstream: FakeUpstream,
 ) -> None:
+    # Whole seconds: a random fraction could spell a coordinate.
+    freezer.move_to(whole_second())
     entry = _study(hass, _desk())
     await _setup(hass, entry)
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)
