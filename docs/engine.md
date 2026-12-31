@@ -274,6 +274,13 @@ snapshot, or a broken part of it, is ignored. `HeatMap.view()` gives the card
 `{"cell_m": 0.1, "cells": [[ix, iy, stay_s, walks], ...], "coverage":
 {"<sensor>": [[ix, iy], ...]}}`, coverage with the cells that reached 5 only.
 
+The integration runs the collector only while the floor's option *Heat map* is
+on (issue #56). It keeps `{"since": "<local date>", "map": <snapshot>}` in
+`.storage/silly_walks.<entry_id>.heat_map`, written at most every 30 minutes
+and when the floor or Home Assistant stops, and only when it changed. `since`
+is the day of the first start or of the last deletion. The button *Delete heat
+map*, switching the option off and removing the floor delete it.
+
 How the walking rule was chosen: on private recordings of twelve days it marks
 70 % of the walking seconds that a slower, more careful analysis finds, and at
 least a part of 98 % of the walks. A window of 2 s marks 58 %; without bridging

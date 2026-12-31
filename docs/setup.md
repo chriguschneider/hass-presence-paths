@@ -35,7 +35,12 @@ floor's ⋮ → *Reconfigure*:
   empty when nobody is home or when everybody at home is seen elsewhere;
 - the guest switch, an `input_boolean` or `binary_sensor`: switch it on while
   guests or children without a phone are here, so the phones do not empty
-  their places.
+  their places;
+- *Heat map*, off until you switch it on: it keeps, per spot of 10 cm, how
+  long somebody stayed, how often somebody walked through and which sensors
+  saw somebody. Sums only, no times, no paths, no names, kept on this device.
+  The floor's button *Delete heat map* empties it; switching it off deletes
+  it.
 
 ## 3. Measure each sensor
 

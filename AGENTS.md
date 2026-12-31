@@ -160,7 +160,8 @@ custom_components/silly_walks/
 ├── model.py             # entry and subentries -> engine config
 ├── coordinator.py       # feeds the engine, publishes its state
 ├── config_flow.py       # floor; subentries for sensors and places
-├── entity.py / binary_sensor.py / sensor.py
+├── entity.py / binary_sensor.py / sensor.py / button.py
+├── websocket.py         # live positions and the heat map for the card (ADR-0007)
 ├── recorder.py / services.py / services.yaml  # recordings (ADR-0006)
 ├── diagnostics.py       # redacted, never positions
 ├── const.py             # DOMAIN, VERSION, constants

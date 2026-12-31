@@ -7,7 +7,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.silly_walks.const import DOMAIN
+from custom_components.silly_walks.const import CONF_HEAT_MAP, DOMAIN
 
 
 async def _add_floor(hass: HomeAssistant, name: str):
@@ -47,3 +47,41 @@ async def test_a_renamed_floor_is_compared_by_its_title(hass: HomeAssistant) -> 
     again = await _add_floor(hass, "Attic")
     assert again["type"] is FlowResultType.ABORT
     assert again["reason"] == "already_configured"
+
+
+async def _reconfigure(hass: HomeAssistant, entry_id: str):
+    return await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry_id},
+    )
+
+
+def _heat_map_key(result):
+    return next(key for key in result["data_schema"].schema if key == CONF_HEAT_MAP)
+
+
+async def test_heat_map_is_off_until_switched_on(hass: HomeAssistant) -> None:
+    created = await _add_floor(hass, "Top floor")
+    entry = hass.config_entries.async_get_entry(created["result"].entry_id)
+
+    result = await _reconfigure(hass, entry.entry_id)
+    assert result["step_id"] == "reconfigure"
+    assert _heat_map_key(result).default() is False
+
+    # On: stored as True.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HEAT_MAP: True}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {CONF_NAME: "Top floor", CONF_HEAT_MAP: True}
+    await hass.async_block_till_done()
+
+    # The form shows it on; switched off, the key is gone.
+    result = await _reconfigure(hass, entry.entry_id)
+    assert _heat_map_key(result).description == {"suggested_value": True}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HEAT_MAP: False}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {CONF_NAME: "Top floor"}
+    await hass.async_block_till_done()
