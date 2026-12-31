@@ -154,12 +154,13 @@ custom_components/silly_walks/
 │   ├── tracks.py        # points -> paths
 │   ├── places.py        # boxes, witnesses, emergency exit (ADR-0004)
 │   ├── floor.py         # the whole floor, door contact
+│   ├── heatmap.py       # sums per cell, read by no other rule (ADR-0007)
 │   └── recording.py     # steps and config as JSON lines (ADR-0006)
 ├── sources/             # one module per sensor type (ADR-0002)
 │   └── shelly.py        # local RPC, live tracking
 ├── model.py             # entry and subentries -> engine config
 ├── coordinator.py       # feeds the engine, publishes its state
-├── config_flow.py       # floor; subentries for sensors and places
+├── config_flow.py       # floor; subentries for rooms, sensors and places (ADR-0008)
 ├── entity.py / binary_sensor.py / sensor.py / button.py
 ├── websocket.py         # live positions and the heat map for the card (ADR-0007)
 ├── recorder.py / services.py / services.yaml  # recordings (ADR-0006)
@@ -194,7 +195,11 @@ an `event` platform and fixture files under `tests/fixtures/`.
   never in an entity, diagnostics or logs (ADR-0002). An open card gets them
   live; the opt-in heat map stores sums per cell, never a time or a path
   (ADR-0007).
-- **Rooms and the heat map decide nothing.** They are for the eye (ADR-0007).
+- **Rooms filter, the heat map decides nothing.** A sighting counts only in or
+  next to a room its sensor sees; a floor or a sensor without rooms works
+  without that filter (ADR-0008). No rule reads the heat map (ADR-0007).
+- **The floor's door never holds a room**, and the people of rooms are not
+  added up (ADR-0008).
 - **`engine/` has no HA imports and no clock** (ADR-0003).
 - **Offline is unknown, never empty** (ADR-0004).
 - **`docs/engine.md` is the specification.** Rules and defaults change there

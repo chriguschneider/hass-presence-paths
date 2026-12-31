@@ -59,3 +59,12 @@ tracks; no decision about a place uses the heat map.
 - After a sensor was moved, its old cells are wrong. Its coverage starts
   again by itself; the user deletes the rest.
 - Pictures of the card in this repo show an invented flat.
+
+## Amendment 2026-12-31 (ADR-0008)
+
+Rooms are no longer only drawn. They decide which sightings of a sensor count,
+which sensors cover a place, and they are occupied or empty themselves, with
+entities and a device. The sentence "No rule of the engine reads them, and they
+create no entity" no longer holds. The heat map is unchanged: nothing reads it
+to decide. The card gets coverage per room and can show one room. Decided by:
+owner.

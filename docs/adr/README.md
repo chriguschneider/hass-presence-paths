@@ -48,3 +48,4 @@ becomes `Superseded by ADR-NNNN`.
 - [0005 — One config entry per floor, sensors and places as subentries](0005-one-entry-per-floor.md)
 - [0006 — Recordings are made on request, by an admin, as JSON lines](0006-recordings-on-request.md)
 - [0007 — A map card ships with the integration, a heat map is opt-in](0007-map-card-and-heat-map.md)
+- [0008 — A floor is ordered from the top: rooms, then sensors, then places](0008-floor-rooms-sensors-places.md)
