@@ -1,0 +1,406 @@
+"""docs/engine.md, section 6: rooms that are occupied or empty (ADR-0008).
+
+Every scene is synthetic: an invented flat with a study, a hall and a bedroom
+side by side, each 4 x 4 m. The study is seen by sensors `s1` and `s2`, the
+hall by `h`, the bedroom by `b`. Alex and Sam are invented people; their
+tracks are given directly, one position per second.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Collection, Mapping
+
+import pytest
+
+from custom_components.silly_walks.engine.geometry import Box
+from custom_components.silly_walks.engine.places import PlaceState, Reason
+from custom_components.silly_walks.engine.rooms import (
+    RoomConfig,
+    RoomReason,
+    Rooms,
+    RoomState,
+)
+from custom_components.silly_walks.engine.tracks import Track
+
+STUDY = RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),), frozenset({"s1", "s2"}))
+HALL = RoomConfig("hall", (Box(4.0, 0.0, 8.0, 4.0),), frozenset({"h"}))
+BEDROOM = RoomConfig("bedroom", (Box(8.0, 0.0, 12.0, 4.0),), frozenset({"b"}))
+ROOMS = (STUDY, HALL, BEDROOM)
+
+IN_STUDY = (2.0, 2.0)
+IN_HALL = (6.0, 2.0)
+IN_BEDROOM = (10.0, 2.0)
+
+Pos = tuple[float, float]
+Person = Callable[[int], Pos | None]
+States = dict[int, dict[str, RoomState]]
+
+ALEX, SAM = 1, 2
+
+
+def path(*legs: tuple[Pos, int, int]) -> Person:
+    """Positions per second: `(pos, start, end)` means at `pos` for start <= t < end."""
+
+    def at(t: int) -> Pos | None:
+        for pos, start, end in legs:
+            if start <= t < end:
+                return pos
+        return None
+
+    return at
+
+
+def bed(occupied_from: int, occupied_until: int = 10**9) -> Callable[[int], dict]:
+    def at(t: int) -> dict[str, list[PlaceState]]:
+        if occupied_from <= t < occupied_until:
+            state = PlaceState(1, True, Reason.HELD, occupied_from, None)
+        else:
+            state = PlaceState(0, False, Reason.PATH_OUT, 0.0, None)
+        return {"bedroom": [state]}
+
+    return at
+
+
+def run(
+    end: int,
+    people: Mapping[int, Person],
+    *,
+    start: int = 0,
+    rooms: Rooms | None = None,
+    places: Callable[[int], Mapping[str, list[PlaceState]]] = lambda t: {},
+    offline: Callable[[int], Collection[str]] = lambda t: (),
+    waiting: Callable[[int], Collection[str]] = lambda t: (),
+    home: int | None = None,
+) -> States:
+    rooms = rooms if rooms is not None else Rooms(ROOMS)
+    out: States = {}
+    for t in range(start, end):
+        tracks = []
+        for tid, person in people.items():
+            pos = person(t)
+            if pos is not None:
+                tracks.append(Track(tid, pos[0], pos[1], frozenset({"s1"})))
+        out[t] = rooms.step(float(t), tracks, places(t), home, offline(t), waiting(t))
+    return out
+
+
+def room(states: States, room_id: str) -> dict[int, RoomState]:
+    return {t: s[room_id] for t, s in states.items()}
+
+
+def test_walking_through_in_two_seconds_is_not_occupied() -> None:
+    study = room(run(100, {ALEX: path((IN_STUDY, 10, 12))}), "study")
+    assert all(s.occupied is False for s in study.values())
+    assert study[99].reason is RoomReason.TIMEOUT
+    assert study[99].last_seen == 11.0
+
+
+def test_someone_lost_is_held_five_minutes_after_the_last_steady_sighting() -> None:
+    study = room(run(400, {ALEX: path((IN_STUDY, 0, 30))}), "study")
+    assert study[2].occupied is True
+    assert study[29].reason is RoomReason.SEEN
+    assert study[60].reason is RoomReason.RECENT
+    assert all(study[t].occupied for t in range(2, 29 + 300))
+    assert study[329].occupied is False
+    assert study[329].reason is RoomReason.TIMEOUT
+    assert study[329].count == 0
+
+
+def test_a_path_into_another_room_empties_it_three_seconds_later() -> None:
+    states = run(100, {ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 100))})
+    study, hall = room(states, "study"), room(states, "hall")
+    assert study[32].occupied is True
+    assert study[33].occupied is False
+    assert study[33].reason is RoomReason.PATH_OUT
+    assert study[33].since == 33.0
+    assert hall[33].occupied is True
+    # Back in the study later, the study is occupied again at once.
+    states = run(
+        100,
+        {ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 50), (IN_STUDY, 50, 100))},
+    )
+    assert room(states, "study")[52].reason is RoomReason.SEEN
+
+
+def test_somebody_else_still_seen_keeps_the_room_and_its_hold() -> None:
+    states = run(
+        500,
+        {
+            ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 100)),
+            # Sam stays and then sits still, unseen.
+            SAM: path(((1.0, 1.0), 0, 40)),
+        },
+    )
+    study = room(states, "study")
+    assert all(study[t].occupied for t in range(2, 39 + 300))
+    assert study[60].reason is RoomReason.RECENT
+    assert study[339].reason is RoomReason.TIMEOUT
+
+
+def test_a_place_holds_the_room_against_a_path_out() -> None:
+    hour = 3600
+    states = run(
+        hour + 100,
+        {
+            ALEX: path((IN_BEDROOM, 0, 30)),
+            SAM: path(((9.0, 1.0), 0, 1000), (IN_HALL, 1000, 1100)),
+        },
+        places=bed(20),
+    )
+    bedroom = room(states, "bedroom")
+    assert all(bedroom[t].occupied for t in range(2, hour + 100))
+    assert bedroom[1005].reason is RoomReason.PLACE
+    assert bedroom[hour].reason is RoomReason.PLACE
+    assert bedroom[hour].count == 1
+
+
+def test_when_the_place_empties_after_a_path_out_the_room_is_empty() -> None:
+    states = run(
+        200,
+        {ALEX: path((IN_BEDROOM, 0, 50), (IN_HALL, 50, 200))},
+        places=bed(10, 100),
+    )
+    bedroom = room(states, "bedroom")
+    assert bedroom[99].reason is RoomReason.PLACE
+    assert bedroom[100].occupied is False
+
+
+def test_a_reflection_of_a_few_seconds_holds_nothing() -> None:
+    study = room(run(100, {ALEX: path((IN_STUDY, 10, 15))}), "study")
+    # Seen while it is there, as the floor; but no hold afterwards.
+    assert study[14].reason is RoomReason.SEEN
+    assert study[32].occupied is False
+    assert all(study[t].occupied is False for t in range(32, 100))
+
+
+def test_crossing_the_edge_by_a_little_does_not_change_the_room() -> None:
+    # Alex stands at the edge between study and hall, 0.2 m in the hall for
+    # half a minute, and back.
+    alex = path(((3.9, 2.0), 0, 30), ((4.2, 2.0), 30, 60), ((3.9, 2.0), 60, 90))
+    states = run(90, {ALEX: alex})
+    study, hall = room(states, "study"), room(states, "hall")
+    assert all(s.occupied is False for s in hall.values())
+    assert all(study[t].reason is RoomReason.SEEN for t in range(2, 90))
+    # Further than 0.3 m it is in the hall.
+    states = run(90, {ALEX: path(((3.9, 2.0), 0, 30), ((4.4, 2.0), 30, 90))})
+    assert room(states, "hall")[40].occupied is True
+    assert room(states, "study")[40].reason is RoomReason.PATH_OUT
+
+
+def test_a_track_outside_every_room_is_in_none() -> None:
+    states = run(30, {ALEX: path(((2.0, 4.6), 0, 30))})
+    assert all(s.occupied is False for t in states for s in states[t].values())
+    # Within the margin it is in the nearest room.
+    states = run(30, {ALEX: path(((2.0, 4.4), 0, 30))})
+    assert room(states, "study")[10].occupied is True
+
+
+def test_one_of_two_sensors_offline_the_other_goes_on() -> None:
+    states = run(
+        500,
+        {ALEX: path((IN_STUDY, 100, 130), (IN_HALL, 130, 500))},
+        offline=lambda t: {"s2"},
+    )
+    study = room(states, "study")
+    assert study[50].occupied is False
+    assert study[110].occupied is True
+    # The missing sensor may be the only one that sees who stayed: the path
+    # into the hall does not end the hold, time does.
+    assert study[200].reason is RoomReason.RECENT
+    assert all(study[t].occupied for t in range(102, 129 + 300))
+    assert study[429].occupied is False
+    assert study[429].reason is RoomReason.TIMEOUT
+
+
+@pytest.mark.parametrize(
+    ("offline", "waiting", "places", "rooms"),
+    [
+        ({"s1", "s2"}, (), {}, ROOMS),
+        ({"s1"}, {"s2"}, {}, ROOMS),
+        ((), {"s1"}, {}, ROOMS),
+        (
+            (),
+            (),
+            {"study": [PlaceState(None, None, Reason.UNKNOWN, 0.0, None, True)]},
+            ROOMS,
+        ),
+        ((), (), {}, (RoomConfig("study", STUDY.boxes),)),
+    ],
+    ids=["both_offline", "one_offline_one_waiting", "waiting", "maybe", "no_sensor"],
+)
+def test_an_empty_room_is_unknown(offline, waiting, places, rooms) -> None:
+    states = run(
+        60,
+        {},
+        rooms=Rooms(rooms),
+        offline=lambda t: offline,
+        waiting=lambda t: waiting,
+        places=lambda t: places,
+    )
+    study = room(states, "study")
+    assert study[59].occupied is None
+    assert study[59].count is None
+    assert study[59].reason is RoomReason.UNKNOWN
+
+
+@pytest.mark.parametrize("rooms", [ROOMS, (RoomConfig("study", STUDY.boxes),)])
+def test_somebody_seen_or_a_place_occupied_is_not_unknown(rooms) -> None:
+    occupied = {"study": [PlaceState(1, True, Reason.HELD, 0.0, None)]}
+    states = run(
+        60,
+        {},
+        rooms=Rooms(rooms),
+        offline=lambda t: {"s1", "s2"},
+        places=lambda t: occupied,
+    )
+    assert room(states, "study")[59].reason is RoomReason.PLACE
+    states = run(
+        60,
+        {ALEX: path((IN_STUDY, 0, 60))},
+        rooms=Rooms(rooms),
+        waiting=lambda t: {"s1"},
+    )
+    assert room(states, "study")[59].reason is RoomReason.SEEN
+
+
+def test_a_room_seen_only_by_other_sensors_stays_known() -> None:
+    states = run(60, {}, offline=lambda t: {"h"}, waiting=lambda t: {"b"})
+    study = room(states, "study")
+    assert study[59].occupied is False
+    assert study[59].reason is RoomReason.TIMEOUT
+    assert room(states, "hall")[59].occupied is None
+    assert room(states, "bedroom")[59].occupied is None
+
+
+def test_somebody_seen_only_by_the_failed_sensor_holds_the_room() -> None:
+    # Sam is seen only by s2, which fails at t=60; Alex walks into the hall.
+    states = run(
+        500,
+        {
+            ALEX: path((IN_STUDY, 0, 70), (IN_HALL, 70, 500)),
+            SAM: path(((1.0, 1.0), 0, 60)),
+        },
+        offline=lambda t: {"s2"} if t >= 60 else (),
+    )
+    study = room(states, "study")
+    assert all(study[t].occupied for t in range(2, 69 + 300))
+    assert study[369].occupied is False
+    assert study[369].reason is RoomReason.TIMEOUT
+
+
+def test_the_only_sensor_offline_for_ten_minutes() -> None:
+    rooms = Rooms((RoomConfig("study", STUDY.boxes, frozenset({"s1"})),))
+    states = run(
+        1000,
+        {ALEX: path((IN_STUDY, 0, 30))},
+        rooms=rooms,
+        offline=lambda t: {"s1"} if 30 <= t < 630 else (),
+    )
+    study = room(states, "study")
+    assert study[100].reason is RoomReason.RECENT
+    # The hold runs out while nobody can see: unknown, not empty.
+    assert study[328].occupied is True
+    assert study[329].occupied is None
+    assert study[629].occupied is None
+    # The first sensor back starts the 5 min again.
+    assert study[630].reason is RoomReason.RECENT
+    assert study[929].occupied is True
+    assert study[930].occupied is False
+    assert study[930].reason is RoomReason.TIMEOUT
+    assert all(study[t].occupied is not False for t in range(2, 930))
+
+
+def test_two_rooms_can_count_the_same_person_for_a_moment() -> None:
+    states = run(60, {ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 60))})
+    # Numbers of rooms are not added up: on the way, Alex is still held in the
+    # study and already seen in the hall.
+    assert states[32]["study"].count == 1
+    assert states[32]["hall"].count == 1
+    assert states[33]["study"].count == 0
+
+
+def test_count_is_the_places_at_most_home_or_the_people_seen() -> None:
+    two_in_bed = {"bedroom": [PlaceState(2, True, Reason.HELD, 0.0, None)]}
+    states = run(30, {}, places=lambda t: two_in_bed)
+    assert room(states, "bedroom")[29].count == 2
+    states = run(30, {}, places=lambda t: two_in_bed, home=1)
+    assert room(states, "bedroom")[29].count == 1
+    states = run(
+        30,
+        {ALEX: path(((9.0, 1.0), 0, 30)), SAM: path(((11.0, 3.0), 0, 30))},
+        places=lambda t: two_in_bed,
+        home=1,
+    )
+    assert room(states, "bedroom")[29].count == 2
+
+
+def test_the_snapshot_goes_on_after_a_restart() -> None:
+    rooms = Rooms(ROOMS)
+    run(100, {ALEX: path((IN_STUDY, 0, 30))}, rooms=rooms)
+    snapshot = json.loads(json.dumps(rooms.snapshot()))
+    after = Rooms(ROOMS, snapshot)
+    study = room(run(400, {}, start=100, rooms=after), "study")
+    assert study[100].reason is RoomReason.RECENT
+    assert study[100].since == 2.0
+    assert study[328].occupied is True
+    assert study[329].reason is RoomReason.TIMEOUT
+
+
+def test_the_snapshot_holds_no_position_and_no_track() -> None:
+    rooms = Rooms(ROOMS)
+    run(
+        100,
+        {
+            ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 100)),
+            SAM: path((IN_BEDROOM, 0, 100)),
+        },
+        rooms=rooms,
+    )
+    snapshot = rooms.snapshot()
+    assert set(snapshot) == {"study", "hall", "bedroom"}
+    # Only flags, times of the step clock and a reason: nothing else to hide
+    # a position or a track id in.
+    for value in snapshot.values():
+        assert set(value) == {"active", "last_seen", "last_steady", "since", "reason"}
+        assert isinstance(value["active"], bool)
+        assert isinstance(value["reason"], str)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("active", "yes"),
+        ("last_seen", "noon"),
+        ("last_steady", True),
+        ("since", [1]),
+        ("reason", "seen"),
+        ("reason", "nonsense"),
+    ],
+)
+def test_a_broken_part_of_the_snapshot_is_ignored(field: str, bad: object) -> None:
+    rooms = Rooms(ROOMS)
+    run(100, {ALEX: path((IN_STUDY, 0, 30)), SAM: path((IN_HALL, 0, 30))}, rooms=rooms)
+    snapshot = rooms.snapshot()
+    snapshot["study"][field] = bad
+    after = run(101, {}, start=100, rooms=Rooms(ROOMS, snapshot))[100]
+    assert after["study"].occupied is False
+    assert after["hall"].reason is RoomReason.RECENT
+
+
+@pytest.mark.parametrize("snapshot", [None, {}, {"study": "broken"}, ["study"]])
+def test_a_room_without_a_snapshot_starts_empty(snapshot) -> None:
+    states = run(1, {}, rooms=Rooms(ROOMS, snapshot))
+    assert states[0]["study"].occupied is False
+    assert states[0]["study"].reason is RoomReason.TIMEOUT
+
+
+def test_a_room_has_its_own_hold() -> None:
+    short = RoomConfig("study", STUDY.boxes, STUDY.sensors, hold_s=60.0)
+    study = room(
+        run(200, {ALEX: path((IN_STUDY, 0, 30))}, rooms=Rooms((short,))), "study"
+    )
+    assert study[88].occupied is True
+    assert study[89].reason is RoomReason.TIMEOUT
+    with pytest.raises(ValueError):
+        RoomConfig("study", STUDY.boxes, hold_s=0)

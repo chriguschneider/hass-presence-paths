@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from .geometry import Box, Sensor
-from .places import INSIDE_APART_M, PlaceConfig, PlaceState, apart_count, held
+from .places import PlaceConfig, PlaceState
 from .rooms import RoomConfig
+from .seen import HOLD_S, Seen, is_time
 from .tracks import Track
 
-SEEN_N = 3
-SEEN_WINDOW_S = 20.0
-# Tracks come and go every few seconds while people move, so a number of people
-# counts only when it was seen in this many steps of SEEN_WINDOW_S.
-COUNT_S = 8
-# Reflections show up as a person for a few seconds. Only someone who was seen in
-# this many steps of SEEN_WINDOW_S keeps the floor occupied after the last sighting.
-STEADY_S = 15
-HOLD_S = 5 * 60.0
 NOBODY_HOME_S = 10 * 60.0
 EXIT_AFTER_S = 12 * 3600.0
 
@@ -94,11 +85,7 @@ class Floor:
         self, config: FloorConfig, snapshot: Mapping[str, Any] | None = None
     ) -> None:
         self.config = config
-        self._seen_hist: deque[float] = deque()
-        self._count_hist: deque[tuple[float, int]] = deque()
-        self._last_seen: float | None = None
-        # The last sighting of someone seen steadily: the holds run from here.
-        self._last_steady: float | None = None
+        self._seen = Seen()
         # The floor's own decision, before "unknown" is laid over it.
         self._active = False
         # Someone was seen steadily while the door was closed, and it has not opened.
@@ -106,11 +93,6 @@ class Floor:
         self._empty_reason = FloorReason.TIMEOUT
         self._occupied: bool | None = None
         self._since: float | None = None
-        # All sensors were offline in the last step.
-        self._offline = False
-        # When the first sensor was back after all were offline: the holds
-        # start again from here.
-        self._back_at: float | None = None
         if snapshot is not None:
             self._restore(snapshot)
 
@@ -119,8 +101,7 @@ class Floor:
         return {
             "active": self._active,
             "door_hold": self._door_hold,
-            "last_seen": self._last_seen,
-            "last_steady": self._last_steady,
+            **self._seen.snapshot(),
             "since": self._since,
             "reason": self._empty_reason.value,
         }
@@ -128,8 +109,6 @@ class Floor:
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
         active = snapshot.get("active")
         door_hold = snapshot.get("door_hold")
-        last_seen = snapshot.get("last_seen")
-        last_steady = snapshot.get("last_steady")
         since = snapshot.get("since")
         try:
             reason = FloorReason(snapshot.get("reason"))
@@ -139,15 +118,11 @@ class Floor:
             return
         if not isinstance(active, bool) or not isinstance(door_hold, bool):
             return
-        for value in (last_seen, last_steady, since):
-            if value is not None and (
-                not isinstance(value, (int, float)) or isinstance(value, bool)
-            ):
-                return
+        if not Seen.valid(snapshot) or not is_time(since):
+            return
         self._active = active
         self._door_hold = door_hold
-        self._last_seen = last_seen
-        self._last_steady = last_steady
+        self._seen.restore(snapshot)
         self._since = since
         self._empty_reason = reason
         self._occupied = active if since is not None else None
@@ -177,26 +152,9 @@ class Floor:
         offline = frozenset(offline)
         waiting = frozenset(waiting) - offline
         all_offline = bool(cfg.sensors) and set(cfg.sensors) <= offline
-        if self._offline and not all_offline and self._active:
-            self._back_at = now
-        self._offline = all_offline
-
-        if tracks:
-            self._seen_hist.append(now)
-            self._last_seen = now
-        while self._seen_hist and self._seen_hist[0] <= now - SEEN_WINDOW_S:
-            self._seen_hist.popleft()
-        self._count_hist.append((now, apart_count(tracks, INSIDE_APART_M)))
-        while self._count_hist[0][0] <= now - SEEN_WINDOW_S:
-            self._count_hist.popleft()
-        seen = len(self._seen_hist) >= SEEN_N
-        steady = bool(tracks) and len(self._seen_hist) >= STEADY_S
-        if steady:
-            self._last_steady = now
-
-        quiet = None if self._last_steady is None else now - self._last_steady
-        if quiet is not None and self._back_at is not None:
-            quiet = min(quiet, now - self._back_at)
+        steady = self._seen.step(now, tracks, all_offline, self._active)
+        seen = self._seen.seen
+        quiet = self._seen.quiet(now)
         ended: FloorReason | None = None
         if door_closed is not True:
             # An opened door ends the hold; the timer keeps running.
@@ -243,8 +201,7 @@ class Floor:
         if home is not None:
             count = min(count, home)
         # Whoever makes the floor occupied is at least one person.
-        n_seen = held(self._count_hist, now, SEEN_WINDOW_S, COUNT_S)
-        count = max(count, n_seen, 1)
+        count = max(count, self._seen.count(now), 1)
         return self._state(now, count, True, reason)
 
     def _state(
@@ -253,4 +210,4 @@ class Floor:
         if self._since is None or occupied != self._occupied:
             self._occupied = occupied
             self._since = now
-        return FloorState(count, occupied, reason, self._since, self._last_seen)
+        return FloorState(count, occupied, reason, self._since, self._seen.last_seen)
