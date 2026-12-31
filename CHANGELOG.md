@@ -19,6 +19,11 @@ release notes.
   occupied place turns green; one held with nobody seen in it gets a dashed
   circle. Add it on a dashboard and choose the floor; requires restart.
 
+### Changed
+
+- **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
+  requires restart.
+
 ## [v0.1.0-beta.1] — 2026-12-31
 
 ![A desk in Home Assistant's history: the sensor loses the person twice, but Occupied stays on until someone is seen leaving.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/desk-history.png)

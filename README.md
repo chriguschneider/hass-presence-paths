@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/icon.svg" alt="Silly Walks icon: a figure in a bowler hat, one leg thrown high, on a dotted path" width="120" />
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/icon.svg" alt="Silly Walks icon: a man in a bowler hat with a briefcase lifts one knee high, seen by a sensor" width="120" />
 </p>
 
 <h1 align="center">Silly Walks</h1>
