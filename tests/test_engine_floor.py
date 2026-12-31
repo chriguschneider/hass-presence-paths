@@ -181,9 +181,9 @@ def test_emergency_exit_of_the_floor() -> None:
     assert states[3620].floor.reason is FloorReason.EMERGENCY_EXIT
 
 
-def test_offline_sensor_makes_an_empty_floor_unknown() -> None:
+def test_all_sensors_offline_make_an_empty_floor_unknown() -> None:
     states = _run(
-        Scene(_seen_once()), 500, offline=lambda t: {"b"} if t >= 200 else ()
+        Scene(_seen_once()), 500, offline=lambda t: {"a", "b"} if t >= 200 else ()
     )
     floor = {t: s.floor for t, s in states.items()}
     # Occupied stays occupied, empty becomes unknown.

@@ -106,6 +106,11 @@ class Floor:
         self._empty_reason = FloorReason.TIMEOUT
         self._occupied: bool | None = None
         self._since: float | None = None
+        # All sensors were offline in the last step.
+        self._offline = False
+        # When the first sensor was back after all were offline: the holds
+        # start again from here.
+        self._back_at: float | None = None
         if snapshot is not None:
             self._restore(snapshot)
 
@@ -161,12 +166,20 @@ class Floor:
 
         `door_closed` is None when there is no door contact or its state is
         unknown; both act like an open door. `waiting` are the sensors that
-        have not connected since the start; like offline ones, they keep the
-        floor from being published as empty.
+        have not connected since the start (a sensor in both is offline);
+        they keep the floor from being published as empty. With all sensors
+        offline it is unknown, and a hold that runs out meanwhile starts
+        again when the first sensor is back.
         """
         cfg = self.config
         tracks = list(tracks)
         places = list(places)
+        offline = frozenset(offline)
+        waiting = frozenset(waiting) - offline
+        all_offline = bool(cfg.sensors) and set(cfg.sensors) <= offline
+        if self._offline and not all_offline and self._active:
+            self._back_at = now
+        self._offline = all_offline
 
         if tracks:
             self._seen_hist.append(now)
@@ -182,6 +195,8 @@ class Floor:
             self._last_steady = now
 
         quiet = None if self._last_steady is None else now - self._last_steady
+        if quiet is not None and self._back_at is not None:
+            quiet = min(quiet, now - self._back_at)
         ended: FloorReason | None = None
         if door_closed is not True:
             # An opened door ends the hold; the timer keeps running.
@@ -207,6 +222,9 @@ class Floor:
             reason = FloorReason.DOOR
         elif recent:
             reason = FloorReason.RECENT
+        elif self._active and all_offline and ended is not FloorReason.NOBODY_HOME:
+            # The hold ran out while nobody could see: not forgotten.
+            return self._state(now, None, None, FloorReason.UNKNOWN)
         else:
             if self._active:
                 self._empty_reason = ended or FloorReason.TIMEOUT
@@ -214,8 +232,9 @@ class Floor:
         self._active = reason not in _EMPTY_REASONS
 
         if not self._active and (
-            set(cfg.sensors) & (set(offline) | set(waiting))
-            or any(p.count is None for p in places)
+            all_offline
+            or set(cfg.sensors) & waiting
+            or any(p.maybe for p in places)
         ):
             return self._state(now, None, None, FloorReason.UNKNOWN)
         if not self._active:

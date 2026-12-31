@@ -194,19 +194,20 @@ def test_nobody_home_never_empties_while_someone_is_seen() -> None:
     assert states[95].reason is Reason.NOBODY_HOME
 
 
-def test_offline_sensor_makes_the_place_unknown() -> None:
+def test_all_sensors_offline_make_the_place_unknown() -> None:
     alex = person(*_sit_at_desk())
     states = run(
         Place(_desk(exit_after_s=300, sensors=frozenset({"a", "b"})), EMPTY),
         Scene(alex),
         500,
-        offline=lambda t: {"a"} if 100 <= t <= 150 else (),
+        offline=lambda t: {"a", "b"} if 100 <= t <= 150 else (),
     )
     assert states[99].count == 1
     for t in range(100, 151):
         assert states[t].occupied is None
         assert states[t].count is None
         assert states[t].reason is Reason.UNKNOWN
+        assert states[t].maybe
     assert states[151].occupied
     assert states[151].count == 1
     # The emergency exit time starts again at 151, not at the last sighting.

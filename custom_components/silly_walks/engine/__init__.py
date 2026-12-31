@@ -44,8 +44,9 @@ class Step:
 class Engine:
     """Geometry, fusion, tracks, places and floor in one step (docs/engine.md).
 
-    A place without `sensors` is covered by every sensor of the floor, so an
-    offline sensor never lets it be reported empty (ADR-0004).
+    A place without `sensors` is covered by every sensor of the floor. When
+    one fails the others go on; only with none available is it unknown
+    (ADR-0004, amendment of 2026-12-31).
     """
 
     def __init__(
@@ -106,7 +107,8 @@ class Engine:
         points = fuse(to_plan(sightings, cfg.sensors, cfg.box, rooms))
         tracks = tuple(self._tracker.step(now, points))
         offline = frozenset(offline)
-        waiting = frozenset(waiting)
+        # A sensor that is offline is not waiting any more.
+        waiting = frozenset(waiting) - offline
         places = {
             pid: place.step(
                 now,

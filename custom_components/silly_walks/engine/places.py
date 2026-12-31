@@ -80,13 +80,18 @@ class PlaceConfig:
 
 @dataclass(frozen=True)
 class PlaceState:
-    """What a place publishes after one step. None means unknown."""
+    """What a place publishes after one step. None means unknown.
+
+    `maybe` is true when the place is unknown and its own count is not 0:
+    it was occupied when its last sensor failed, or its state was lost.
+    """
 
     count: int | None
     occupied: bool | None
     reason: Reason
     since: float
     last_seen: float | None
+    maybe: bool = False
 
 
 @dataclass
@@ -98,6 +103,9 @@ class _Side:
     run_since: float | None = None
     # Last sighting inside the box: too long ago, and a path in starts again.
     in_box_at: float | None = None
+    # Started at the edge and was never seen inside nor counted: while a sensor
+    # is missing it may be somebody passing by, so it is no path out.
+    edge: bool = False
 
 
 class Place:
@@ -193,18 +201,24 @@ class Place:
 
         `home` is the number of people at home, None when unknown. `offline`
         are the ids of the sensors that count as offline now, `waiting` those
-        that have not connected since the start: counting goes on, but the
-        place is not published as empty.
+        that have not connected since the start (a sensor in both is offline).
+        Counting stops only while all sensors of the place are offline; while
+        one is waiting the place is not published as empty.
         """
-        tracks = list(tracks)
+        sensors = self.config.sensors
         offline = frozenset(offline)
-        waiting = frozenset(waiting)
+        waiting = frozenset(waiting) - offline
+        if offline:
+            # Only a sensor that is still there can see somebody.
+            tracks = [t for t in tracks if t.sensors - offline]
+        else:
+            tracks = list(tracks)
         if self._quiet_from is None:
             self._quiet_from = now
         if witness:
             self._witness_at = now
 
-        if self.config.sensors & offline:
+        if sensors and sensors <= offline:
             self._offline = True
             self._new_from = None
             return self._publish_offline(now, tracks, offline, witness)
@@ -220,7 +234,7 @@ class Place:
             self._quiet_from = now
         self._record(now, apart_count(inside, INSIDE_APART_M), _elsewhere(away))
 
-        self._update_sides(now, tracks)
+        self._update_sides(now, tracks, missing=bool(sensors & (offline | waiting)))
         self._seen(now, inside)
         self._finish_exit(now, witness)
         self._elsewhere_rule(now, home, witness)
@@ -253,8 +267,11 @@ class Place:
         while self._away_hist and self._away_hist[0][0] <= now - ELSEWHERE_WINDOW_S:
             self._away_hist.popleft()
 
-    def _update_sides(self, now: float, tracks: list[Track]) -> None:
-        """Rules 2 (path in) and 3 (path out) per track."""
+    def _update_sides(self, now: float, tracks: list[Track], missing: bool) -> None:
+        """Rules 2 (path in) and 3 (path out) per track.
+
+        `missing`: a sensor of the place is offline or waiting.
+        """
         cfg = self.config
         self._sides = {
             tid: s for tid, s in self._sides.items() if now - s.last_seen <= CONTINUE_S
@@ -264,9 +281,11 @@ class Place:
             side = self._sides.get(track.id)
             if side is None:
                 # A continued track keeps its id, so it finds its old side.
-                side = _Side(inside=d <= NEAR_M, last_seen=now)
+                side = _Side(inside=d <= NEAR_M, last_seen=now, edge=0 < d <= NEAR_M)
                 self._sides[track.id] = side
             side.last_seen = now
+            if d == 0:
+                side.edge = False
             if side.inside:
                 if d == 0:
                     side.run_since = None
@@ -275,7 +294,8 @@ class Place:
                         side.run_since = now
                     if now - side.run_since >= PATH_OUT_S:
                         side.inside, side.run_since = False, None
-                        self._path_out(now)
+                        if not (side.edge and missing):
+                            self._path_out(now)
             elif d > FAR_M or (
                 d > 0
                 and side.in_box_at is not None
@@ -287,7 +307,7 @@ class Place:
                 if side.run_since is None:
                     side.run_since = now
                 if now - side.run_since >= cfg.enter_s:
-                    side.inside, side.run_since = True, None
+                    side.inside, side.run_since, side.edge = True, None, False
                     self._set_count(
                         now, min(cfg.capacity, (self._count or 0) + 1), None
                     )
@@ -310,7 +330,7 @@ class Place:
             # They are counted now; a path in must not count them again.
             for track in inside:
                 side = self._sides[track.id]
-                side.inside, side.run_since = True, None
+                side.inside, side.run_since, side.edge = True, None, False
 
     def _finish_exit(self, now: float, witness: bool) -> None:
         """Rule 3 for the last person."""
@@ -346,7 +366,10 @@ class Place:
         witness: bool,
         waiting: frozenset[str],
     ) -> None:
-        """A new place is empty after a quiet time with its sensors online."""
+        """A new place is empty after a quiet time with no sensor waiting.
+
+        While all its sensors are offline, `step` starts the quiet time again.
+        """
         if not self._is_new():
             return
         if (
@@ -430,7 +453,10 @@ class Place:
             self._occupied = occupied
             self._since = now
         assert self._since is not None
-        return PlaceState(count, occupied, reason, self._since, self._last_seen)
+        maybe = occupied is None and self._count != 0
+        return PlaceState(
+            count, occupied, reason, self._since, self._last_seen, maybe
+        )
 
 
 def held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:

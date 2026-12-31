@@ -156,12 +156,12 @@ def _offline_desk() -> PlaceConfig:
     return _desk(sensors=frozenset({"a", "b"}))
 
 
-def test_a_witness_holds_an_occupied_place_while_a_sensor_is_offline() -> None:
+def test_a_witness_holds_an_occupied_place_while_all_sensors_are_offline() -> None:
     states = run(
         Place(_offline_desk(), _saved(1)),
         Scene(),
         30,
-        offline=lambda _t: {"a"},
+        offline=lambda _t: {"a", "b"},
         witness=lambda t: 10 <= t < 20,
     )
     assert states[9].occupied is None
@@ -173,23 +173,26 @@ def test_a_witness_holds_an_occupied_place_while_a_sensor_is_offline() -> None:
     assert states[20].occupied is None
 
 
-def test_a_witness_does_not_occupy_an_empty_place_while_a_sensor_is_offline() -> None:
+def test_a_witness_does_not_occupy_an_empty_place_while_all_sensors_are_offline(
+) -> None:
     states = run(
         Place(_offline_desk(), EMPTY),
         Scene(),
         30,
-        offline=lambda _t: {"a"},
+        offline=lambda _t: {"a", "b"},
         witness=lambda _t: True,
     )
     assert all(s.occupied is None for s in states.values())
     assert all(s.reason is Reason.UNKNOWN for s in states.values())
+    # It was empty when its sensors failed: nobody may be in it.
+    assert not any(s.maybe for s in states.values())
 
 
-def test_two_seen_by_the_other_sensor_count_two() -> None:
+def test_two_seen_by_the_other_sensor_count_two_while_one_is_waiting() -> None:
     alex = person(stand((0.4, 1.0), 0, 20), sensors=("b",))
     sam = person(stand((1.6, 1.0), 0, 20), sensors=("b",))
     place = Place(_bed(sensors=frozenset({"a", "b"})), EMPTY)
-    states = run(place, Scene(alex, sam), 20, offline=lambda _t: {"a"})
+    states = run(place, Scene(alex, sam), 20, waiting=lambda _t: {"a"})
     assert states[0].count == 2
     assert states[0].reason is Reason.SEEN
 
@@ -207,7 +210,7 @@ def test_a_place_without_sensors_is_covered_by_all() -> None:
         sensors={sid: Sensor(pose) for sid, pose in poses.items()},
         places=(_desk(),),
     )
-    for offline, occupied in [((), False), (("b",), None)]:
+    for offline, occupied in [((), False), (("b",), False), (("a", "b"), None)]:
         engine = Engine(config, {"places": {"desk": EMPTY}})
         states = run_engine(
             engine, steps(Scene(), 3, poses, offline=lambda _t, o=offline: o)
