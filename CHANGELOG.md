@@ -38,8 +38,12 @@ release notes.
 - A floor follows its sensors live and decides once per second which places
   are occupied, using who is home, the witnesses and the door contact. A
   sensor that is offline does not block the start; its places turn unknown
-  after a minute. A door contact that is unavailable for up to 10 minutes,
-  as after a restart, keeps its last state.
+  after a minute. After a start or reload, a place or floor is never
+  reported empty before all of its sensors have answered. A sensor whose
+  positions cannot be read for a minute, for example after a firmware
+  update, counts as offline and is logged once with its firmware version.
+  A door contact that is unavailable for up to 10 minutes, as after a
+  restart, keeps its last state.
 - Occupied places stay occupied across a restart or reload, for up to 12
   hours. The saved state holds counts and times, never a position, and is
   deleted with the floor.

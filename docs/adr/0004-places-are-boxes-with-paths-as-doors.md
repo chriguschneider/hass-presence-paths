@@ -53,3 +53,11 @@ can be inside as are at home and not seen elsewhere.
 
 The exact rules and defaults are in [`docs/engine.md`](../engine.md). Decided
 by: maintainer, from the replay.
+
+## Amendment 2026-12-31 (issue #36)
+
+"Unknown after a restart until the sensor answers" holds for places that would
+be published as empty. A place restored as occupied stays occupied for the 60 s
+until its sensor counts as offline, as during any other interruption, then turns
+unknown. Neither is ever reported empty. A sensor whose data cannot be read for
+60 s counts as offline. Decided by: maintainer, in issue #36.

@@ -126,7 +126,20 @@ a phone are in the house. Then 4 and 5 do not apply.
   another sensor sees someone inside right now or a witness is on for a place
   that was occupied.
 - Counting stops during that time and goes on with the old `count` afterwards;
-  the emergency exit time starts again.
+  the emergency exit time starts again. The last sighting (`last_seen`) still
+  follows the sensors that are online.
+- A sensor whose position events keep arriving but none of which can be read
+  for 60 s counts as offline at once, and its *Connected* entity is off. The
+  first readable event ends it. A single unreadable event is ignored; the
+  height `z` is not used and may be missing.
+- **After a start or reload**, a sensor that has not connected yet (step input
+  `waiting`) keeps its places from being published as empty: such a place is
+  unknown, with the same exceptions as above (another sensor sees someone
+  inside right now). Counting goes on meanwhile. A place restored as occupied
+  stays occupied until the sensor counts as offline, 60 s after the start,
+  and is unknown from then on. As soon as the sensor connects, the place's
+  own state is published. Recordings keep `waiting`, so a replay that starts
+  right after a reload gives the same result.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying
   still must not be reported as an empty bed after a restart.
@@ -177,8 +190,8 @@ Over ten recorded days, with the hold after any sighting and after a steady one:
 The price: someone who is seen for less than 15 s and then stays unseen outside
 every place is not held. That happened once in the ten days, for 4 min.
 
-The floor is unknown when it is not occupied and one of its sensors is offline,
-or one of its places is unknown (for example after a start without a saved
+The floor is unknown when it is not occupied and one of its sensors is offline
+or has not connected since the start, or one of its places is unknown (for example after a start without a saved
 state): an unknown bed may hold a sleeping person.
 
 Its count is the sum of its places, at most `home` when that is known, or the

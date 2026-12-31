@@ -50,6 +50,15 @@ instead of rewriting history.
   - `Shelly.GetDeviceInfo` returns among others `id`, `mac`, `model`
     (`S4SN-0U61X`), `gen` (4), `ver` (`2.2.2`), `app` (`PresenceG4`), `auth_en`
     (bool) and `name` (may be null).
+- **How the integration reads it** (issue #36, 2026-12-31; a decision, not a
+  measurement): `Shelly.GetDeviceInfo` once per connection, before
+  `Presence.LiveTrack`, only for `ver`, the firmware version named in the log
+  when positions cannot be read. An error answer to it does not end the
+  connection. `id`, `x`, `y` and `ts` must be readable numbers (`id` an
+  integer, not a boolean); `z` is not used and may be missing or odd. A number
+  too large for a float makes the event unreadable. Position events keep
+  arriving and none can be read for 60 s: the sensor counts as offline until
+  one can.
 - **Interruptions:** 12 in ten days over four devices (timeout, reset, server
   close). Waiting 10 s and connecting again worked at the first try eight times
   and at the second try four times (all four devices in the same minute, so
