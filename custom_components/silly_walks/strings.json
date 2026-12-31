@@ -74,7 +74,7 @@
         },
         "details": {
           "title": "Where the sensor is",
-          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up. The [setup guide](https://github.com/chriguschneider/hass-silly-walks/blob/master/docs/setup.md) shows how to measure and check this.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up. The [setup guide]({setup_url}) shows how to measure and check this.",
           "data": {
             "name": "Name",
             "x": "Position x",

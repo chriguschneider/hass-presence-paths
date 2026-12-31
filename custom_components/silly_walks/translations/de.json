@@ -74,7 +74,7 @@
         },
         "details": {
           "title": "Wo der Sensor ist",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben. Die [Anleitung](https://github.com/chriguschneider/hass-silly-walks/blob/master/docs/setup.md) zeigt, wie man das misst und prüft.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben. Die [Anleitung]({setup_url}) zeigt, wie man das misst und prüft.",
           "data": {
             "name": "Name",
             "x": "Position x",
