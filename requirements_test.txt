@@ -8,3 +8,5 @@ ruff
 pytest
 pytest-cov
 aioresponses
+# The card is registered through the real frontend component in tests.
+home-assistant-frontend

@@ -130,9 +130,13 @@ places: "someone is at the desk", "two people are in bed", "the floor is
 empty". A place stays occupied until somebody is seen leaving it, so people
 who lie or sit still are not lost.
 
+Its own dashboard card shows a floor with its rooms, places and sensors: who
+is where now, and, when the user wants it, where people stay and walk
+(ADR-0007).
+
 It is **not** a light controller (it reports, automations act), not a tracker
-that knows who somebody is, not a camera or a map card, and not for sensors
-that only report motion.
+that knows who somebody is, not a camera, not a floor plan editor, and not
+for sensors that only report motion.
 
 **No personal data in this repo.** It is public. Examples, tests, fixtures,
 issues and screenshots use invented people and rooms ("Alex", "Study"), never
@@ -142,7 +146,7 @@ a real floor plan, address, IP, recording or daily routine.
 
 ```
 custom_components/silly_walks/
-├── __init__.py          # entry setup/unload, platforms, update listener
+├── __init__.py          # entry setup/unload, platforms, card registration
 ├── engine/              # pure Python, no HA imports, no clock (ADR-0003)
 │   ├── __init__.py      # Engine: one step for the whole floor
 │   ├── geometry.py      # sensor coordinates -> floor plan
@@ -160,11 +164,14 @@ custom_components/silly_walks/
 ├── recorder.py / services.py / services.yaml  # recordings (ADR-0006)
 ├── diagnostics.py       # redacted, never positions
 ├── const.py             # DOMAIN, VERSION, constants
+├── frontend/
+│   └── silly-walks-card.js  # the card: plain ES module, no build (ADR-0007)
 ├── brand/               # icon.png, icon@2x.png
 ├── icons.json / strings.json / translations/
 └── manifest.json
 scripts/replay.py        # replays a recording, no HA needed
-tests/                   # pytest + pytest-homeassistant-custom-component
+package.json             # card tests only (vitest), nothing is shipped
+tests/                   # pytest (+ HA harness) and vitest (*.test.js)
 ├── scenes.py            # synthetic scenes built in code
 └── README.md            # what each scene shows
 docs/adr/                # decisions
@@ -183,7 +190,10 @@ an `event` platform and fixture files under `tests/fixtures/`.
 - **Sensors are read, never configured.** Only the RPC methods listed in
   ADR-0002.
 - **Positions are private.** Not stored unless the user starts a recording,
-  never in diagnostics or logs (ADR-0002).
+  never in an entity, diagnostics or logs (ADR-0002). An open card gets them
+  live; the opt-in heat map stores sums per cell, never a time or a path
+  (ADR-0007).
+- **Rooms and the heat map decide nothing.** They are for the eye (ADR-0007).
 - **`engine/` has no HA imports and no clock** (ADR-0003).
 - **Offline is unknown, never empty** (ADR-0004).
 - **`docs/engine.md` is the specification.** Rules and defaults change there
@@ -193,25 +203,56 @@ an `event` platform and fixture files under `tests/fixtures/`.
 - **Rooms are configuration.** No name, coordinate or rule of one particular
   room in the code (ADR-0005).
 
+### The bundled card
+
+The card lives in `custom_components/silly_walks/frontend/silly-walks-card.js`
+and ships in the release zip with the integration. It is a plain ES module
+with **no build step**: the committed file is what browsers run. The root
+`package.json` exists only for the card's tests (vitest); nothing from npm
+is shipped.
+
+- **Registration.** `__init__.py` serves `frontend/` as a static path (once
+  per HA run: it cannot be unregistered, and registering it twice raises)
+  and adds the module URL with `add_extra_js_url` on every setup, removing
+  it on every unload. A reload must neither lose nor double the card;
+  `tests/test_card.py` checks it. Every floor is an entry, so the URL goes
+  with the last one.
+- **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
+  `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
+  `tests/card.test.js`). The URL carries `?v=VERSION`, so browsers fetch the
+  new card after an update.
+- **Data.** Positions reach the card only through the WebSocket subscription
+  of ADR-0007, never through an entity.
+- **Texts** come in English and German with the same keys (`TEXTS`).
+- **Untrusted text.** The card writes states with `textContent`, never
+  `innerHTML`.
+- **Changelog: say what the user must do.** Every changelog entry ends with
+  *frontend only (browser reload)* when only the card changed, or *requires
+  restart* when Python changed (the integration, or how the card is
+  registered). An entry that touches both says *requires restart*.
+
 ### Release procedure
 
 Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 
 1. **Update version and changelog**: write the new version into every
-   version-synced file; `tests/test_metadata.py` fails if one differs:
+   version-synced file; `tests/test_metadata.py` and
+   `tests/card.test.js` fail if one differs:
 
    | File | Field |
    |---|---|
    | `custom_components/silly_walks/manifest.json` | `version` |
    | `custom_components/silly_walks/const.py` | `VERSION` |
+   | `custom_components/silly_walks/frontend/silly-walks-card.js` | `CARD_VERSION` |
+   | `package.json` (and `package-lock.json`) | `version` |
 
-   A card bundled later under `frontend/` adds its `CARD_VERSION` and
-   the root `package.json` `version` to this list (the test already
-   looks for them).
+   For the last row use `npm version X.Y.Z --no-git-tag-version`, which
+   writes both files.
    Then rename `## [Unreleased]` to `## [vX.Y.Z] — YYYY-MM-DD`, add a
    fresh empty `## [Unreleased]` and the link definition. Commit as
    `chore(release): vX.Y.Z`.
-2. **Verify**: `pytest -q tests/test_metadata.py tests/test_changelog.py`.
+2. **Verify**: `pytest -q tests/test_metadata.py tests/test_changelog.py`
+   and `npm test`.
 3. **Wait for CI on the merge commit**: the release workflow refuses a
    tag whose commit has no *finished* green CI run, and a run that is
    still in progress does not count. `gh run list --workflow ci.yml
@@ -234,6 +275,9 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
   (ADR-0003); see `tests/README.md`.
 - **New behavior gets a test**: a config-flow field gets a flow test, a
   stored field that identifies the user gets a diagnostics assertion.
+- **Card**: `npm ci` once, then `npm test` (vitest) and `npm run check`
+  (syntax). The card's pure helpers are exported so they can be tested
+  without a DOM; a DOM test starts with `// @vitest-environment jsdom`.
 
 ### Home Assistant pitfalls
 

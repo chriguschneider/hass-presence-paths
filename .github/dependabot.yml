@@ -33,3 +33,20 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      # vitest and its plugins pin each other as peers: one PR, also for majors.
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"

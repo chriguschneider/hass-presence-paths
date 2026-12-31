@@ -43,9 +43,10 @@ triggers when a commit is *imminent*.
 
 From AGENTS.md:
 
-- **Kept in sync** — `manifest.json` `version` and `const.py` `VERSION` must match. Flag a diff that changes one without the other.
+- **Kept in sync** — `manifest.json` `version`, `const.py` `VERSION`, `CARD_VERSION` in `custom_components/silly_walks/frontend/silly-walks-card.js` and `package.json` `version` must match. Flag a diff that changes one without the others.
 - **Changelog** — a user-visible change adds an entry under
-  `## [Unreleased]`.
+  `## [Unreleased]` that ends with *frontend only (browser reload)* or
+  *requires restart*.
 - **English only** in code, comments, commit messages.
 - **Commit trailer** — an AI-authored commit carries an honest
   `Co-Authored-By:` trailer.
@@ -68,6 +69,9 @@ From the ADRs:
 - **ADR-0004** — flag a code path that turns an offline sensor into "empty", a
   place without an emergency exit, or a witness that starts occupancy.
 - **ADR-0005** — flag names or coordinates of a specific room in the code.
+- **ADR-0007** — flag positions in an entity state or attribute, a heat map
+  that stores a time, a path or a track id or that is on by default, an
+  engine rule that reads rooms or the heat map, and `innerHTML` in the card.
 
 Do not rely on this list being complete: new ADRs land over time, always
 re-read `docs/adr/`.

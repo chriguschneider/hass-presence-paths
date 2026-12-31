@@ -326,7 +326,7 @@ jobs:
                a. HOLD (`needs-verification`) ONLY when the change genuinely
                   cannot be judged without a live system or a human decision
                   AND a regression would be clearly user-visible
-                  (e.g. config-flow UX, entity naming that users build automations on). Also hold if the PR or its issue
+                  (e.g. config-flow UX, entity naming that users build automations on, visible card layout, card config keys users put in their dashboards). Also hold if the PR or its issue
                   already carries `needs-verification`, if the description
                   says `Agent status: blocked`, or you found a real
                   problem you could not fix within 3 rounds. Then add the

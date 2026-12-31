@@ -1,10 +1,13 @@
-"""The Silly Walks integration."""
+"""The Silly Walks integration, with its own dashboard card."""
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
@@ -13,7 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN
+from .const import DOMAIN, VERSION
 from .coordinator import (
     STORAGE_VERSION,
     IntegrationConfigEntry,
@@ -30,6 +33,15 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+CARD_FILENAME = "silly-walks-card.js"
+CARD_URL_BASE = f"/{DOMAIN}/frontend"
+# The file is read from disk on every request; ?v= makes browsers fetch it
+# again after an update instead of running a cached old card.
+CARD_URL = f"{CARD_URL_BASE}/{CARD_FILENAME}?v={VERSION}"
+_STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
+# The ids of the floors that are set up: the card goes with the last one.
+_CARD_USERS = f"{DOMAIN}_card_users"
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the recording actions, whether a floor is loaded or not."""
@@ -39,6 +51,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
     """Set up Silly Walks from a config entry."""
+    # First, so the card can say what is wrong when the setup fails.
+    # async_on_unload also runs when setup is retried.
+    await _async_register_card(hass, entry)
+    entry.async_on_unload(lambda: _async_release_card(hass, entry))
+
     model = build(entry)
     _async_update_issues(hass, entry, model)
     store = _store(hass, entry)
@@ -71,6 +88,39 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the repair issues and the saved state of a floor that is gone."""
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
+
+
+async def _async_register_card(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Serve frontend/ and load the card on every dashboard.
+
+    Home Assistant cannot unregister a static path and registering one twice
+    raises, so the path is added once per run. The module URL is there while
+    at least one floor is set up, so a reload neither loses nor doubles it.
+    """
+    if not hass.data.get(_STATIC_PATH_REGISTERED):
+        # Set before the await: two floors are set up at the same time.
+        hass.data[_STATIC_PATH_REGISTERED] = True
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    CARD_URL_BASE,
+                    str(Path(__file__).parent / "frontend"),
+                    cache_headers=False,
+                )
+            ]
+        )
+    users: set[str] = hass.data.setdefault(_CARD_USERS, set())
+    if not users:
+        add_extra_js_url(hass, CARD_URL)
+    users.add(entry.entry_id)
+
+
+@callback
+def _async_release_card(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    users: set[str] = hass.data[_CARD_USERS]
+    users.discard(entry.entry_id)
+    if not users:
+        remove_extra_js_url(hass, CARD_URL)
 
 
 def _store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:

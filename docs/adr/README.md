@@ -47,3 +47,4 @@ becomes `Superseded by ADR-NNNN`.
 - [0004 — A place is a box, and a path out of it is the door](0004-places-are-boxes-with-paths-as-doors.md)
 - [0005 — One config entry per floor, sensors and places as subentries](0005-one-entry-per-floor.md)
 - [0006 — Recordings are made on request, by an admin, as JSON lines](0006-recordings-on-request.md)
+- [0007 — A map card ships with the integration, a heat map is opt-in](0007-map-card-and-heat-map.md)

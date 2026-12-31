@@ -31,3 +31,11 @@ Positions of people at home are among the most private data a house has.
 - It works without internet and stops only with the sensor or the host.
 - Sensors in Zigbee mode are not supported: they send no positions.
 - Live tracking runs permanently on every configured sensor.
+
+## Amendment 2026-12-31 (ADR-0007)
+
+Positions also go to an open map card, once per second, and are not kept.
+With the heat map switched on for a floor, sums per cell of 0.1 m are stored:
+seconds stayed, walks through, sensors that saw it. They hold no time, no
+path and no person, so they are not positions in the sense of this ADR.
+Decided by: owner.

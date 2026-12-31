@@ -58,3 +58,25 @@ jobs:
         run: ruff check custom_components scripts tests
       - name: Pytest
         run: pytest -q
+
+  card:
+    name: Card tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Security audit
+        # High/critical advisories fail the build; the rest arrive as
+        # Dependabot PRs. Only dev dependencies: nothing from npm ships.
+        run: npm audit --audit-level=high
+      - name: Syntax check
+        # No build step: the committed file is what browsers run.
+        run: npm run check
+      - name: Vitest
+        run: npm test
