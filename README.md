@@ -42,9 +42,19 @@ at the desk is still there until somebody is seen walking away from it.
 - **Honest.** If a sensor is offline, its places are *unknown*, not empty.
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
-> **Status: early development.** It runs in one home, on one floor with four
-> sensors, and there is no release yet. Settings and names can still change.
-> How it works and why is written down in [`docs/adr/`](docs/adr/).
+"Until someone is seen leaving" has two more ways out, if you name the people
+who live on the floor: a place also empties when nobody is home, or when
+everybody who is home is seen somewhere else. Their phones say who is home, so
+guests or children without a phone are invisible to that count. While they are
+here, switch on the floor's guest switch, or a sleeping guest's bed empties
+when you leave the house.
+
+> **Status: beta, for people who like to test.** It runs in one home so far.
+> Settings and names can still change. Tell us what works and what does not
+> in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
+> To get a beta in HACS, switch on the *Pre-release* entity of the Silly Walks
+> repository, then update. How it works and why is written down in
+> [`docs/adr/`](docs/adr/) and [`docs/engine.md`](docs/engine.md).
 
 ### Supported sensors
 
@@ -53,6 +63,9 @@ at the desk is still there until somebody is seen walking away from it.
 | Shelly Presence Gen4 on Wi-Fi | yes |
 | Other radars that report x/y per person (for example LD2450 with ESPHome) | maybe later |
 | Motion sensors, distance-only radars, sensors that only report zones | no, they do not say where someone is |
+
+The Shelly must have authentication switched off; it is only read, never
+configured. Tested with firmware 2.2.2. Needs Home Assistant 2026.10.0 or newer.
 
 ## Installation
 
@@ -70,19 +83,24 @@ Copy `custom_components/silly_walks/` into your Home Assistant
 
 ## Configuration
 
-Each floor is one entry. Everything is set up in the UI, in metres on a plan
-of your own: pick a corner as zero, x to the right and y upwards.
+Read the [setup guide](docs/setup.md) first: it shows how to draw the plan,
+measure where a sensor looks and check it with a test place. Each floor is one
+entry. Everything is set up in the UI, in metres on a plan of your own: pick a
+corner as zero, x to the right and y upwards.
 
-1. **Floor.** Its name. Optional: a box around it, a door contact, the people
-   who live here and a switch for guests or children without a phone.
-2. **Sensors.** On the floor's page, *Add sensor*: the host, where it hangs and
-   where it looks. Ignore boxes leave out what it sees through a wall or in a
-   mirror.
-3. **Places.** *Add place*: a box, the sensors that cover it and how many people
-   fit. Choosing bed, desk or shower fills in sensible times.
+1. **Floor.** Adding it asks only for its name. Under *Reconfigure* you can
+   add a box around it, a *Door contact*, the *People who live here* (`person`
+   entities) and the guest switch, an `input_boolean` or `binary_sensor`.
+2. **Sensors.** On the floor's page, *Add sensor*: the host, then where it
+   hangs and where it looks. *Ignore boxes* leave out what it sees in a mirror
+   or through glass.
+3. **Places.** *Add place*: the kind (bed, desk, shower or other), then a box,
+   how many people fit, the sensors that cover it and the *Emergency exit
+   time*. The kind fills in sensible times.
 
 *Witnesses* keep a place occupied while they are on, for example a PC in use or
-steam in the shower. They never empty it.
+steam in the shower. They never make it occupied, and they do not hold it when
+nobody is home.
 
 ## Entities
 
@@ -98,7 +116,15 @@ Every place and sensor is a device of its own. Positions are never an
 attribute. `last_seen` is only written together with another change, so it
 is not a live clock.
 
-Example: switch the study light off once the desk is empty.
+The floor is occupied while a place is, or while someone is seen. After the
+last steady sighting it stays occupied for 5 minutes; with a closed door it
+stays occupied until the door opens, for up to 12 hours, or until the phones
+say nobody is home and nobody was seen for 10 minutes. Its *Occupied* entity carries the `reason`:
+`seen`, `place`, `door`, `recent`, `timeout`, `nobody_home`,
+`emergency_exit` or `unknown`.
+
+Entity ids follow the language of Home Assistant. Example, with the English
+ids: switch the study light off once the desk is empty.
 
 ```yaml
 automation:
@@ -145,7 +171,8 @@ python3 scripts/replay.py <file> --compare  # only where it differs
 ```
 
 The replay starts from the counts saved at the start of the recording, so its
-first minute can differ from what was recorded.
+first minute can differ from what was recorded. The [setup guide](docs/setup.md#when-a-place-was-wrong)
+explains how to tell the places apart in its output.
 
 ## AI-assisted development
 
