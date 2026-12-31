@@ -56,10 +56,12 @@ rooms. The number of people in a room is who is seen there, at least the people
 in its places. Numbers of rooms are not added up: someone on the way is held in
 one room and seen in the next.
 
-**Offline** follows the floor and the places (ADR-0004): a room that is not
-occupied is unknown while a sensor that sees it is offline or has not connected
-yet, while a place in it is unknown, or when no sensor sees it. Rooms seen only
-by other sensors stay known.
+**Offline** follows the floor and the places (ADR-0004 with its amendment of
+2026-12-31): when a sensor fails, the others go on. A room that is not occupied
+is unknown when no sensor that sees it is available, while one has not
+connected yet after a start, or while a place in it may still hold someone.
+While a sensor that sees the room is missing, a path into another room does not
+end the 5 minutes: the missing one may be the only one that saw who stayed.
 
 **Which room a place belongs to is worked out, not stored:** the room that
 covers most of its box. Existing places keep their name, id, history and
@@ -87,13 +89,14 @@ area and called "so far seen": furniture is never walked on.
 
 - Once a sensor has rooms, it sees nobody in an area that is not drawn.
   Corridors and stairs need a room too.
-- A place can no longer leave out a sensor of its room. It is unknown while any
-  of them is offline, also one at the far end.
+- A place can no longer leave out a sensor of its room. A sensor at the far end
+  that fails does no harm: the others go on. But if the one next to the bed
+  fails, the bed is judged by a sensor that hardly sees it, and can be reported
+  empty with someone in it.
 - Rooms get entities and devices; the first version of rooms had none.
 - Recordings carry the rooms. Older ones still replay.
 - The order leaves space for suggesting rooms from everyday use later. The user
   would confirm them (ADR-0005).
 
-Decided by: owner. The offline rule of rooms, the room worked out from the box
-and the device of a sensor with several rooms were filled in while writing;
-merging this ADR confirms them.
+Decided by: owner. The room worked out from the box and the device of a sensor
+with several rooms were filled in while writing; merging this ADR confirms them.

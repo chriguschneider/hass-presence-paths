@@ -71,6 +71,42 @@ after its emergency exit time, if shorter), with the reason emergency exit.
 Its sensors must be online, so an offline sensor still never makes it empty.
 Decided by: maintainer, in issue #37.
 
+## Amendment 2026-12-31 (ADR-0008)
+
+When a sensor fails, the others go on. A place is unknown because of offline
+sensors only when **none** of the sensors that cover it is available and nothing
+else holds it (a witness). The same holds for the floor and its sensors. This
+replaces "if a sensor that covers a place is offline, the place is unknown", and
+in the amendment for issue #37 the condition that all sensors of a new place are
+online: those that are left are enough.
+
+The reason: with places covered by every sensor of their room (ADR-0008), one
+sensor that fails would make a whole room and its places unknown.
+
+The price is accepted: a place can be reported empty although someone is there
+whom only the failed sensor would have seen.
+
+An outage itself still empties nothing:
+
+- With no sensor available, counting stops. The quiet times start again when the
+  first sensor is back.
+- While a sensor that covers the place is missing, a path that only started at
+  the edge of the box is no path out. Somebody passing by would otherwise free a
+  bed whose sleeper only the missing sensor sees. A path of someone who was seen
+  inside still counts.
+- The floor stays unknown while a place is unknown that was not empty when its
+  last sensor failed, or whose state was lost.
+
+A sensor that has not connected yet after a start is not offline but *waiting*.
+While one of its sensors is waiting, nothing is published as empty. This wait is
+limited: after 90 s, which is time for three attempts to connect, the sensor
+counts as offline and the others go on without it. A place restored as occupied
+stays occupied for those 90 s, not 60 s. A connection that was there and is lost
+still counts as offline after 60 s.
+
+Decided by: owner. The three rules under "an outage itself" and the 90 s were
+worked out while writing; merging this amendment confirms them.
+
 ## Not built (2026-12-31)
 
 The door contact of a single place is not built; only the floor has one.

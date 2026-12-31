@@ -66,7 +66,9 @@ From the ADRs:
 - **ADR-0003** — flag `homeassistant` imports, relative imports above
   `engine/`, and `time.time()` / `datetime.now()` inside `engine/`. Flag any
   recording, IP address, real name or real floor plan in the diff.
-- **ADR-0004** — flag a code path that turns an offline sensor into "empty", a
+- **ADR-0004** — flag a code path that reports "empty" while no sensor of the
+  place, room or floor is available or while one is still waiting after a start,
+  one in which an outage itself empties something, a wait without a limit, a
   place without an emergency exit, or a witness that starts occupancy.
 - **ADR-0005** — flag names or coordinates of a specific room in the code.
 - **ADR-0007** — flag positions in an entity state or attribute, a heat map
@@ -74,9 +76,8 @@ From the ADRs:
   engine rule that reads the heat map, and `innerHTML` in the card.
 - **ADR-0008** — flag a room rule that changes a floor or a sensor without
   rooms, a room held by the floor's door, people of rooms added up to the
-  floor's number, a room or place reported empty while a sensor that sees it is
-  offline, a place form that asks for sensors, a rewritten subentry when a room
-  changes, and `via_device` in a device info.
+  floor's number, a place form that asks for sensors, a rewritten subentry when a
+  room changes, and `via_device` in a device info.
 
 Do not rely on this list being complete: new ADRs land over time, always
 re-read `docs/adr/`.

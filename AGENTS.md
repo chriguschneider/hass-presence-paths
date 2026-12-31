@@ -201,7 +201,10 @@ an `event` platform and fixture files under `tests/fixtures/`.
 - **The floor's door never holds a room**, and the people of rooms are not
   added up (ADR-0008).
 - **`engine/` has no HA imports and no clock** (ADR-0003).
-- **Offline is unknown, never empty** (ADR-0004).
+- **Without an available sensor unknown, never empty** (ADR-0004). When one of
+  several sensors fails, the others go on. The outage itself empties nothing,
+  and after a start nothing is empty before every sensor has connected or 90 s
+  have passed.
 - **`docs/engine.md` is the specification.** Rules and defaults change there
   and in the code together.
 - **No place without an emergency exit time** (ADR-0004).
