@@ -15,15 +15,23 @@ import {
   boundsRect,
   boxToSvg,
   cellBounds,
+  FAN_DEG,
+  FAN_M,
   coverageAriaText,
+  coverageBlocks,
   coveragePixels,
   durationText,
+  fanPath,
+  floorUnknown,
   fontSizeFor,
   heatAriaText,
   heatIsEmpty,
   heatMapPixels,
   heldPlaces,
+  isUnknown,
+  outlinePath,
   percentile,
+  roomOutline,
   sensorTransform,
   sinceText,
   textsFor,
@@ -32,7 +40,15 @@ import {
   validateConfig,
   viewBoxFor,
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
-import { HEAT, HEAT_EMPTY, HEAT_OFF, LAYOUT, STATE, stateWith } from './card.data.js';
+import {
+  HEAT,
+  HEAT_EMPTY,
+  HEAT_OFF,
+  LAYOUT,
+  STATE,
+  STATE_UNKNOWN,
+  stateWith,
+} from './card.data.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -92,6 +108,124 @@ describe('config', () => {
     const view = SillyWalksCard.getConfigForm().schema.find((field) => field.name === 'view');
     expect(view.required).toBeUndefined();
     expect(view.selector.select.options.map((option) => option.value)).toEqual(VIEWS);
+  });
+
+  it("labels the form in the user's language, English otherwise", () => {
+    const labels = (form) => form.schema.map((field) => form.computeLabel(field));
+    const options = (form) =>
+      form.schema.find((f) => f.name === 'view').selector.select.options.map((o) => o.label);
+    const german = SillyWalksCard.getConfigForm('de-CH');
+    expect(labels(german)).toEqual(['Stockwerk', 'Titel', 'Erste Ansicht']);
+    expect(options(german)).toEqual(['Live', 'Heatmap', 'Abdeckung']);
+    const french = SillyWalksCard.getConfigForm('fr');
+    expect(labels(french)).toEqual(['Floor', 'Title', 'First view']);
+    expect(options(french)).toEqual(['Live', 'Heat map', 'Coverage']);
+    // In Node there is neither a card nor a page: English.
+    expect(labels(SillyWalksCard.getConfigForm())).toEqual(['Floor', 'Title', 'First view']);
+  });
+});
+
+describe('room outline', () => {
+  const length = (segments) =>
+    segments.reduce((sum, [x1, y1, x2, y2]) => sum + Math.hypot(x2 - x1, y2 - y1), 0);
+
+  it('is the four edges of a single box', () => {
+    const segments = roomOutline(LAYOUT.rooms[0].boxes);
+    expect(segments).toHaveLength(4);
+    expect(length(segments)).toBeCloseTo(18);
+  });
+
+  it('leaves out where the two boxes of an L-shaped room touch', () => {
+    // Bedroom: 4..8 x 0..3 and 4..6 x 3..5.
+    const segments = roomOutline(LAYOUT.rooms[1].boxes);
+    expect(length(segments)).toBeCloseTo(18);
+    const onSeam = segments.filter(
+      ([x1, y1, x2, y2]) => y1 === 3 && y2 === 3 && Math.min(x1, x2) < 6 - 1e-9,
+    );
+    expect(onSeam).toEqual([]);
+    expect(segments).toContainEqual([6, 3, 8, 3]);
+  });
+
+  it('keeps a shared outer edge and drops edges inside an overlap', () => {
+    // Two overlapping boxes with the same left edge: the union is 0..4 x 0..6.
+    const boxes = [
+      { x_from: 0, y_from: 0, x_to: 4, y_to: 4 },
+      { x_from: 0, y_from: 2, x_to: 4, y_to: 6 },
+    ];
+    const segments = roomOutline(boxes);
+    // Neither box's inner edge (y = 2, y = 4) is drawn.
+    expect(segments.filter(([, y1, , y2]) => y1 === y2 && (y1 === 2 || y1 === 4))).toEqual([]);
+    // Both draw their part of the left edge: together all of 0..6.
+    const left = segments.filter(([x1, , x2]) => x1 === 0 && x2 === 0);
+    expect(left).toEqual([
+      [0, 0, 0, 4],
+      [0, 2, 0, 6],
+    ]);
+  });
+
+  it('copes with reversed boxes and none', () => {
+    expect(length(roomOutline([{ x_from: 2, y_from: 2, x_to: 0, y_to: 0 }]))).toBeCloseTo(8);
+    expect(roomOutline(undefined)).toEqual([]);
+  });
+
+  it('becomes an SVG path with y down', () => {
+    expect(outlinePath([[0, 1, 2, 1]])).toBe('M0 -1L2 -1');
+  });
+});
+
+describe('sensor fan', () => {
+  it('is 1.2 m long and 100 degrees wide, around +x', () => {
+    expect(FAN_M).toBe(1.2);
+    expect(FAN_DEG).toBe(100);
+    const half = (50 * Math.PI) / 180;
+    const x = Math.round(1.2 * Math.cos(half) * 1e4) / 1e4;
+    const y = Math.round(1.2 * Math.sin(half) * 1e4) / 1e4;
+    expect(fanPath()).toBe(`M0 0L${x} ${-y}A1.2 1.2 0 0 1 ${x} ${y}Z`);
+  });
+});
+
+describe('coverage blocks', () => {
+  it('joins cells to blocks of 0.3 m, negative ones too', () => {
+    const coverage = {
+      a: [
+        [0, 0],
+        [2, 2],
+        [3, 0],
+        [-1, -1],
+        [-3, -3],
+        [-4, 0],
+      ],
+    };
+    const { cellM, coverage: blocks } = coverageBlocks(coverage, 0.1);
+    expect(cellM).toBeCloseTo(0.3);
+    expect(blocks.a).toEqual([
+      [0, 0],
+      [1, 0],
+      [-1, -1],
+      [-2, 0],
+    ]);
+  });
+
+  it('counts a sensor once per block, however many of its cells it saw', () => {
+    const coverage = {
+      a: [
+        [0, 0],
+        [1, 1],
+      ],
+      b: [[2, 2]],
+    };
+    const { cellM, coverage: blocks } = coverageBlocks(coverage, 0.1);
+    const bounds = cellBounds({ x: 0, y: -0.3, width: 0.3, height: 0.3 }, cellM);
+    expect(bounds.width).toBe(1);
+    expect(bounds.height).toBe(1);
+    // Two sensors see the one block: the medium blue.
+    expect([...coveragePixels(blocks, bounds).data]).toEqual([...BLUE_RAMP[1], 255]);
+  });
+
+  it('keeps cells as they are when they are as large as a block', () => {
+    const { cellM, coverage: blocks } = coverageBlocks({ a: [[-1, 5]] }, 0.3);
+    expect(cellM).toBeCloseTo(0.3);
+    expect(blocks.a).toEqual([[-1, 5]]);
   });
 });
 
@@ -392,8 +526,28 @@ describe('aria text', () => {
       { id: '2', x: 2, y: 2 },
     ];
     expect(ariaText(TEXTS.de, LAYOUT, stateWith(people), people)).toBe(
-      'Plan von Flat. 2 Personen gesehen. Kein Platz besetzt.',
+      'Plan von Flat. 2 Personen gesehen. Kein Ort belegt.',
     );
+  });
+
+  it('names unknown places and an unknown floor', () => {
+    expect(ariaText(TEXTS.en, LAYOUT, STATE_UNKNOWN, [])).toBe(
+      'Plan of Flat. Nobody seen. No place occupied. Unknown: Bed. ' +
+        'Whether somebody is on the floor is unknown.',
+    );
+    expect(ariaText(TEXTS.de, LAYOUT, STATE_UNKNOWN, [])).toContain('Unbekannt: Bed.');
+  });
+});
+
+describe('unknown', () => {
+  it('is a place or floor whose occupied is null, not one without a state', () => {
+    expect(isUnknown(STATE_UNKNOWN, 'place_bed')).toBe(true);
+    expect(isUnknown(STATE_UNKNOWN, 'place_desk')).toBe(false);
+    expect(isUnknown(null, 'place_bed')).toBe(false);
+    expect(isUnknown(STATE, 'place_missing')).toBe(false);
+    expect(floorUnknown(STATE_UNKNOWN)).toBe(true);
+    expect(floorUnknown(STATE)).toBe(false);
+    expect(floorUnknown(null)).toBe(false);
   });
 });
 

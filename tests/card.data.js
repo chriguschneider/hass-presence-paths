@@ -49,6 +49,21 @@ export const STATE = {
 };
 
 /**
+ * The bedroom sensor is offline: the bed it covers and the floor are unknown,
+ * `occupied` and `count` null as websocket.py sends them (ADR-0004).
+ */
+export const STATE_UNKNOWN = {
+  type: 'state',
+  people: [],
+  floor: { count: null, occupied: null },
+  places: {
+    place_desk: { count: 0, occupied: false },
+    place_bed: { count: null, occupied: null },
+  },
+  offline: ['sensor_bedroom'],
+};
+
+/**
  * An answer of `silly_walks/heat_map` (websocket.py, heat_map_message):
  * three hours in bed, ten minutes at the desk, a way through the study.
  */

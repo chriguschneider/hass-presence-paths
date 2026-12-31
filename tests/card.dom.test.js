@@ -10,7 +10,15 @@ import {
   LIVE_COMMAND,
   RETRY_MS,
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
-import { HEAT, HEAT_EMPTY, HEAT_OFF, LAYOUT, STATE, stateWith } from './card.data.js';
+import {
+  HEAT,
+  HEAT_EMPTY,
+  HEAT_OFF,
+  LAYOUT,
+  STATE,
+  STATE_UNKNOWN,
+  stateWith,
+} from './card.data.js';
 
 /** Stands in for hass.connection; every call is one subscription. */
 class FakeConnection {
@@ -91,11 +99,11 @@ describe('drawing', () => {
     const svg = $(card, 'svg.plan');
     expect(svg.getAttribute('viewBox')).toBe('0 -5 8 5');
     expect(svg.getAttribute('role')).toBe('img');
-    expect($$(card, '.room rect')).toHaveLength(3);
+    expect($$(card, '.room path')).toHaveLength(2);
     expect($$(card, '.room text').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
     expect($$(card, '.plan .place')).toHaveLength(2);
-    expect($$(card, '.sensor')).toHaveLength(2);
-    expect($$(card, '.legend > span')).toHaveLength(3);
+    expect($$(card, '.plan .sensor')).toHaveLength(2);
+    expect($$(card, '.legend > span')).toHaveLength(5);
     expect(live(card)).toHaveLength(0);
   });
 
@@ -182,9 +190,163 @@ describe('drawing', () => {
     connection.last.callback(LAYOUT);
     connection.last.callback(stateWith([]));
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan von Flat. Niemand gesehen. Kein Platz besetzt.',
+      'Plan von Flat. Niemand gesehen. Kein Ort belegt.',
     );
     expect($(card, '.legend').textContent).toContain('Nicht gesehen, noch da');
+  });
+
+  it('draws an unknown place hatched with a "?", and an unknown floor', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+
+    const [desk, bed] = $$(card, '.plan .place');
+    expect(bed.classList.contains('unknown')).toBe(true);
+    expect(bed.classList.contains('occupied')).toBe(false);
+    expect(desk.classList.contains('unknown')).toBe(false);
+    expect($$(card, '.place .count').map((t) => t.textContent)).toEqual(['', '?']);
+    expect($(card, '.plan pattern#sw-hatch')).not.toBeNull();
+    expect($(card, '.floor-unknown').getAttribute('visibility')).toBe('visible');
+    expect($(card, '.floor-mark').getAttribute('visibility')).toBe('visible');
+    expect($(card, '.floor-mark').textContent).toBe('?');
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. Nobody seen. No place occupied. Unknown: Bed. ' +
+        'Whether somebody is on the floor is unknown.',
+    );
+    expect($(card, '.legend').textContent).toContain('Unknown');
+
+    // Known again: no hatching left.
+    connection.last.callback(STATE);
+    expect(bed.classList.contains('unknown')).toBe(false);
+    expect($(card, '.floor-unknown').getAttribute('visibility')).toBe('hidden');
+  });
+
+  it('puts a place name at the top left of its box, the count next to it', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    const text = $$(card, '.plan .place text')[1];
+    // Bed: 5..7 x 0.5..2.5, so its top left in SVG is (5, -2.5).
+    expect(Number(text.getAttribute('x'))).toBeGreaterThan(5);
+    expect(Number(text.getAttribute('x'))).toBeLessThan(5.5);
+    expect(Number(text.getAttribute('y'))).toBeGreaterThan(-2.5);
+    expect(Number(text.getAttribute('y'))).toBeLessThan(-2);
+    expect(text.querySelector('.name').textContent).toBe('Bed');
+    expect(text.querySelector('.count').textContent).toBe('2');
+  });
+
+  it('gives every name on the plan an outline', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const texts = $$(card, '.plan text');
+    expect(texts.length).toBeGreaterThanOrEqual(4);
+    for (const text of texts) expect(Number(text.getAttribute('stroke-width'))).toBeGreaterThan(0);
+    const style = $(card, 'style').textContent;
+    expect(style).toContain('paint-order: stroke');
+    expect(style).toContain('var(--ha-card-background, var(--card-background-color, #fff))');
+  });
+
+  it('draws a sensor as a dot and a fan in its heading, not in the primary colour', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const sensor = $(card, '.plan .sensor');
+    expect(sensor.getAttribute('transform')).toBe('translate(0 0) rotate(-45)');
+    expect(sensor.querySelector('circle.dot')).not.toBeNull();
+    expect(sensor.querySelector('path.fan').getAttribute('d')).toMatch(/^M0 0L.*A1\.2 1\.2 /);
+    expect($(card, '.plan radialGradient#sw-fan')).not.toBeNull();
+    // No tap area outside the coverage view.
+    expect(sensor.querySelector('.tap')).toBeNull();
+    const style = $(card, 'style').textContent;
+    expect(style).not.toMatch(/\.sensor[^{]*\{[^}]*--primary-color/);
+    expect($(card, '.legend').textContent).toContain('Sensor and its direction');
+  });
+
+  it('draws a room of two boxes as one outline', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const bedroom = $$(card, '.room path')[1].getAttribute('d');
+    // The seam y = 3 (SVG -3) from x 4 to 6 is not drawn; 6 to 8 is.
+    expect(bedroom).toContain('M6 -3L8 -3');
+    expect(bedroom).not.toMatch(/M4 -3L[0-9.]+ -3/);
+  });
+});
+
+describe('reload', () => {
+  it('forgets the old state with the people, so no held circle flashes', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    connection.last.callback({ type: 'gone' });
+
+    const held = $$(card, '.plan circle.held');
+    expect(held.map((c) => c.getAttribute('visibility'))).toEqual(['hidden', 'hidden']);
+    expect($$(card, '.plan .place.occupied')).toHaveLength(0);
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. Nobody seen. No place occupied.',
+    );
+  });
+});
+
+describe('language', () => {
+  it('renders again when the language of hass changes, not on every hass', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const plan = $(card, 'svg.plan');
+    card.hass = { connection, callWS, locale: { language: 'en' } };
+    expect($(card, 'svg.plan')).toBe(plan);
+
+    card.hass = { connection, callWS, locale: { language: 'de' } };
+    expect($$(card, '.views button').map((b) => b.textContent)).toEqual([
+      'Live',
+      'Heatmap',
+      'Abdeckung',
+    ]);
+    expect($(card, '.legend').textContent).toContain('Belegter Ort');
+    expect($(card, '.views').getAttribute('aria-label')).toBe('Ansichten');
+    expect(connection.subs).toHaveLength(1);
+  });
+
+  it('labels the form in the language of the last card', async () => {
+    await mount({ floor: 'entry_flat' }, 'de');
+    const form = customElements.get(CARD_TAG).getConfigForm();
+    expect(form.computeLabel({ name: 'floor' })).toBe('Stockwerk');
+  });
+});
+
+describe('focus', () => {
+  it('keeps the focus on a view button pressed with the keyboard', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const button = $(card, '.views button[data-view="coverage"]');
+    button.focus();
+    expect(card.shadowRoot.activeElement).toBe(button);
+
+    button.click();
+    await flush();
+    // The same button, still on the page and still in focus.
+    expect($(card, '.views button[data-view="coverage"]')).toBe(button);
+    expect(button.isConnected).toBe(true);
+    expect(card.shadowRoot.activeElement).toBe(button);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('gives a rebuilt control the focus back once ha-card has updated', async () => {
+    const card = await mount({ floor: 'entry_flat', view: 'coverage' });
+    await flush();
+    connection.last.callback(LAYOUT);
+    let updated;
+    $(card, 'ha-card').updateComplete = new Promise((resolve) => {
+      updated = resolve;
+    });
+    const sensor = $$(card, '.plan .sensor')[0];
+    sensor.focus();
+    sensor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    // A browser may refuse the focus before ha-card has rendered; take it away.
+    card.shadowRoot.activeElement?.blur();
+    updated();
+    await flush();
+    await flush();
+    expect(card.shadowRoot.activeElement).toBe($$(card, '.plan .sensor')[0]);
   });
 });
 
@@ -375,7 +537,7 @@ describe('views', () => {
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
       'Plan of Flat. 1 person seen. Occupied: Desk, Bed.',
     );
-    expect($$(card, '.legend > span')).toHaveLength(3);
+    expect($$(card, '.legend > span')).toHaveLength(5);
   });
 
   it('draws the cells as one pixelated image below the outlines', async () => {
@@ -395,12 +557,32 @@ describe('views', () => {
     expect(drawn.at(-1).height).toBe(50);
   });
 
+  it('draws coverage in blocks of 0.3 m, with a wide place to tap a sensor', async () => {
+    const drawn = fakeCanvas();
+    const card = await mount({ floor: 'entry_flat', view: 'coverage' });
+    await flush();
+    connection.last.callback(LAYOUT);
+
+    const image = drawn.at(-1);
+    // 8 x 5 m in blocks of 0.3 m: 27 x 17 (cells cut by the edge count).
+    expect(image.width).toBe(27);
+    expect(image.height).toBe(17);
+    const opaque = [...image.data].filter((v, i) => i % 4 === 3 && v > 0).length;
+    // Cells (10,40), (30,20), (60,15) lie in three different blocks.
+    expect(opaque).toBe(3);
+
+    const tap = $(card, '.plan .sensor .tap');
+    const width = Number($(card, 'svg.plan').getAttribute('viewBox').split(' ')[2]);
+    // At 360 px for the plan's width, the diameter in pixels.
+    expect((2 * Number(tap.getAttribute('r')) * 360) / width).toBeGreaterThanOrEqual(40);
+  });
+
   it('keeps the outlines without a canvas', async () => {
     const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
     await flush();
     connection.last.callback(LAYOUT);
     expect($(card, 'svg.plan image')).toBeNull();
-    expect($$(card, '.room rect')).toHaveLength(3);
+    expect($$(card, '.room path')).toHaveLength(2);
     expect($(card, '.legend')).not.toBeNull();
   });
 

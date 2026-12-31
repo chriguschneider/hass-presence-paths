@@ -46,6 +46,19 @@ export const ORANGE = [231, 102, 36];
 export const MIN_WIDTH_PX = 360;
 /** Text height on the plan at MIN_WIDTH_PX; it grows with the card. */
 export const FONT_PX = 11;
+// How a sensor is drawn (issue #70): a dot and a fan in its heading. Only a
+// hint of the direction; what a sensor really sees is the coverage view.
+/** Length of the fan in metres. */
+export const FAN_M = 1.2;
+/** Opening of the fan in degrees. */
+export const FAN_DEG = 100;
+/** The smallest place to tap a sensor in the coverage view, at MIN_WIDTH_PX. */
+export const TAP_PX = 44;
+/**
+ * Block size of the coverage view. A cell of 0.1 m needs 5 s of somebody in
+ * it, so a way the sensors see whole still looks spotted (issue #70).
+ */
+export const COVERAGE_BLOCK_M = 0.3;
 
 const FADE_MS = 600;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -60,12 +73,19 @@ export const TEXTS = {
     legend_person: 'Person',
     legend_held: 'Not seen, still there',
     legend_occupied: 'Occupied place',
+    legend_unknown: 'Unknown, a sensor is offline or just started',
+    legend_sensor: 'Sensor and its direction',
     aria_floor: 'Plan of {floor}.',
     aria_nobody: 'Nobody seen.',
     aria_one: '1 person seen.',
     aria_many: '{count} people seen.',
     aria_occupied: 'Occupied: {places}.',
     aria_none_occupied: 'No place occupied.',
+    aria_unknown: 'Unknown: {places}.',
+    aria_floor_unknown: 'Whether somebody is on the floor is unknown.',
+    field_floor: 'Floor',
+    field_title: 'Title',
+    field_view: 'First view',
     views: 'Views',
     view_live: 'Live',
     view_heat_map: 'Heat map',
@@ -97,13 +117,20 @@ export const TEXTS = {
     unauthorized: 'Du darfst dieses Stockwerk nicht sehen.',
     legend_person: 'Person',
     legend_held: 'Nicht gesehen, noch da',
-    legend_occupied: 'Besetzter Platz',
+    legend_occupied: 'Belegter Ort',
+    legend_unknown: 'Unbekannt, ein Sensor ist offline oder startet gerade',
+    legend_sensor: 'Sensor und seine Richtung',
     aria_floor: 'Plan von {floor}.',
     aria_nobody: 'Niemand gesehen.',
     aria_one: '1 Person gesehen.',
     aria_many: '{count} Personen gesehen.',
-    aria_occupied: 'Besetzt: {places}.',
-    aria_none_occupied: 'Kein Platz besetzt.',
+    aria_occupied: 'Belegt: {places}.',
+    aria_none_occupied: 'Kein Ort belegt.',
+    aria_unknown: 'Unbekannt: {places}.',
+    aria_floor_unknown: 'Ob jemand auf dem Stockwerk ist, ist unbekannt.',
+    field_floor: 'Stockwerk',
+    field_title: 'Titel',
+    field_view: 'Erste Ansicht',
     views: 'Ansichten',
     view_live: 'Live',
     view_heat_map: 'Heatmap',
@@ -125,7 +152,7 @@ export const TEXTS = {
     duration_h: '{n} h',
     duration_d: '{n} T',
     aria_longest: 'Längster Aufenthalt: {place}, {duration}.',
-    aria_longest_outside: 'Längster Aufenthalt ausserhalb aller Plätze: {duration}.',
+    aria_longest_outside: 'Längster Aufenthalt ausserhalb aller Orte: {duration}.',
     aria_coverage: 'Gesehen von: {sensors}.',
   },
 };
@@ -138,6 +165,15 @@ export function textsFor(hass) {
 /** The user's language as Home Assistant has it. */
 export function languageOf(hass) {
   return String(hass?.locale?.language ?? hass?.language ?? 'en');
+}
+
+/**
+ * The user's language where no `hass` is at hand (the card's form): the last
+ * one a card was given, else the page's, which Home Assistant sets.
+ */
+let lastLanguage = null;
+export function pageLanguage() {
+  return lastLanguage ?? (globalThis.document?.documentElement?.lang || 'en');
 }
 
 /** Fill `{name}` placeholders. */
@@ -227,7 +263,81 @@ export function fontSizeFor(viewBox) {
 }
 
 /**
- * The SVG transform of a sensor's wedge, drawn pointing along +x. `heading`
+ * The outline of a room made of boxes, as segments `[x1, y1, x2, y2]` on the
+ * plan: every box edge without the parts where another box of the room lies
+ * on its outer side, so two boxes that touch show no line between them.
+ */
+export function roomOutline(boxes) {
+  const norm = (boxes ?? []).map((b) => ({
+    x0: Math.min(b.x_from, b.x_to),
+    x1: Math.max(b.x_from, b.x_to),
+    y0: Math.min(b.y_from, b.y_to),
+    y1: Math.max(b.y_from, b.y_to),
+  }));
+  const segments = [];
+  norm.forEach((box, index) => {
+    const others = norm.filter((_, i) => i !== index);
+    // [fixed coordinate, from, to, horizontal, outward direction]
+    const edges = [
+      [box.y1, box.x0, box.x1, true, 1],
+      [box.y0, box.x0, box.x1, true, -1],
+      [box.x0, box.y0, box.y1, false, -1],
+      [box.x1, box.y0, box.y1, false, 1],
+    ];
+    for (const [at, from, to, horizontal, out] of edges) {
+      // Other boxes that hold the strip just outside this edge.
+      const cuts = others
+        .filter((o) => {
+          const [lo, hi] = horizontal ? [o.y0, o.y1] : [o.x0, o.x1];
+          return out > 0 ? lo <= at + EPS && hi > at + EPS : lo < at - EPS && hi >= at - EPS;
+        })
+        .map((o) => (horizontal ? [o.x0, o.x1] : [o.y0, o.y1]))
+        .sort((a, b) => a[0] - b[0]);
+      let start = from;
+      const keep = [];
+      for (const [lo, hi] of cuts) {
+        if (lo > start + EPS) keep.push([start, Math.min(lo, to)]);
+        start = Math.max(start, hi);
+        if (start >= to - EPS) break;
+      }
+      if (start < to - EPS) keep.push([start, to]);
+      for (const [a, b] of keep) {
+        if (b - a <= EPS) continue;
+        segments.push(horizontal ? [a, at, b, at] : [at, a, at, b]);
+      }
+    }
+  });
+  return segments;
+}
+
+/** The segments of roomOutline as an SVG path in SVG coordinates. */
+export function outlinePath(segments) {
+  return segments
+    .map(([x1, y1, x2, y2]) => {
+      const a = toSvg(x1, y1);
+      const b = toSvg(x2, y2);
+      return `M${a.x} ${a.y}L${b.x} ${b.y}`;
+    })
+    .join('');
+}
+
+/**
+ * A sensor's fan, pointing along +x from the sensor: FAN_M long and FAN_DEG
+ * wide. sensorTransform turns it into the heading.
+ */
+export function fanPath(length = FAN_M, degrees = FAN_DEG) {
+  const half = ((degrees / 2) * Math.PI) / 180;
+  const x = round(length * Math.cos(half));
+  const y = round(length * Math.sin(half));
+  return `M0 0L${x} ${-y}A${length} ${length} 0 0 1 ${x} ${y}Z`;
+}
+
+function round(value) {
+  return Math.round(value * 1e4) / 1e4;
+}
+
+/**
+ * The SVG transform of a sensor's fan, drawn pointing along +x. `heading`
  * is counter-clockwise on the plan (docs/engine.md, section 1), so it turns
  * the other way in SVG, where y points down.
  */
@@ -264,6 +374,21 @@ export function isOccupied(state, placeId) {
 }
 
 /**
+ * Whether a place of the state message is unknown: `occupied` is null while a
+ * sensor that covers it is offline (ADR-0004). Without a state nothing is
+ * known yet, and nothing is drawn as unknown either.
+ */
+export function isUnknown(state, placeId) {
+  const place = state?.places?.[placeId];
+  return place !== undefined && place !== null && place.occupied === null;
+}
+
+/** Whether the floor of the state message is unknown. */
+export function floorUnknown(state) {
+  return state?.floor !== undefined && state?.floor !== null && state.floor.occupied === null;
+}
+
+/**
  * Ids of the places that are occupied with nobody drawn in their box: held
  * by the engine, "not seen, still there".
  */
@@ -290,6 +415,11 @@ export function ariaText(texts, layout, state, people) {
       ? format(texts.aria_occupied, { places: occupied.join(', ') })
       : texts.aria_none_occupied,
   );
+  const unknown = (layout?.places ?? [])
+    .filter((place) => isUnknown(state, place.id))
+    .map((place) => place.name);
+  if (unknown.length) parts.push(format(texts.aria_unknown, { places: unknown.join(', ') }));
+  if (floorUnknown(state)) parts.push(texts.aria_floor_unknown);
   return parts.join(' ');
 }
 
@@ -421,6 +551,26 @@ export function coveragePixels(coverage, bounds, sensor = null) {
   return { width: bounds.width, height: bounds.height, data };
 }
 
+/**
+ * The coverage in blocks of `blockM` (a whole number of cells): a sensor sees
+ * a block when it saw at least one of its cells. Returns the block size it
+ * used and the blocks per sensor, each once.
+ */
+export function coverageBlocks(coverage, cellM = CELL_M, blockM = COVERAGE_BLOCK_M) {
+  const factor = Math.max(1, Math.round(blockM / cellM));
+  const blocks = {};
+  for (const [id, cells] of Object.entries(coverage ?? {})) {
+    const seen = new Map();
+    for (const [ix, iy] of cells) {
+      const bx = Math.floor(ix / factor);
+      const by = Math.floor(iy / factor);
+      seen.set(`${bx},${by}`, [bx, by]);
+    }
+    blocks[id] = [...seen.values()];
+  }
+  return { cellM: factor * cellM, coverage: blocks };
+}
+
 /** A duration in the largest unit that fits: "45 s", "12 min", "3 h", "2 d". */
 export function durationText(texts, seconds) {
   // Rounded in the unit; a value that rounds up to the next unit takes it.
@@ -496,10 +646,15 @@ export function coverageAriaText(texts, layout, sensor = null) {
 const STYLE = `
   :host { display: block; }
   svg.plan { display: block; width: 100%; height: auto; overflow: visible; }
-  .plan text { font-family: var(--ha-font-family-body, sans-serif); }
-  .room rect {
+  .plan text {
+    font-family: var(--ha-font-family-body, sans-serif);
+    /* An outline in the card's colour keeps names readable on coloured cells. */
+    paint-order: stroke; stroke-linejoin: round;
+    stroke: var(--ha-card-background, var(--card-background-color, #fff));
+  }
+  .room path {
     fill: none; stroke: var(--divider-color, #e0e0e0);
-    stroke-width: 2px; vector-effect: non-scaling-stroke;
+    stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linecap: square;
   }
   .room text { fill: var(--secondary-text-color, #727272); }
   .place rect {
@@ -507,9 +662,26 @@ const STYLE = `
     stroke-width: 1px; vector-effect: non-scaling-stroke;
   }
   .place.occupied rect { fill: var(--success-color, #43a047); fill-opacity: 0.35; }
-  .place text { fill: var(--primary-text-color, #212121); text-anchor: middle; }
-  .sensor path { fill: var(--primary-color, #03a9f4); }
-  .sensor.offline path { fill: var(--secondary-text-color, #727272); opacity: 0.5; }
+  .place.unknown rect, .floor-unknown { fill: url(#sw-hatch); }
+  .legend .place.unknown rect { fill: url(#sw-hatch-legend); }
+  .hatch line {
+    stroke: var(--secondary-text-color, #727272); stroke-opacity: 0.6;
+    stroke-width: 1.5px; vector-effect: non-scaling-stroke;
+  }
+  .floor-unknown { pointer-events: none; }
+  .place text { fill: var(--primary-text-color, #212121); }
+  .floor-mark { fill: var(--secondary-text-color, #727272); text-anchor: end; font-weight: bold; }
+  .sensor .dot { fill: var(--secondary-text-color, #727272); }
+  .sensor .fan { fill: url(#sw-fan); }
+  .legend .sensor .fan { fill: var(--secondary-text-color, #727272); fill-opacity: 0.25; }
+  .fan-stop { stop-color: var(--secondary-text-color, #727272); }
+  .sensor.offline .dot {
+    fill: var(--ha-card-background, var(--card-background-color, #fff));
+    stroke: var(--secondary-text-color, #727272); stroke-dasharray: 2 2;
+    stroke-width: 1.5px; vector-effect: non-scaling-stroke;
+  }
+  .sensor.offline .fan { display: none; }
+  .sensor .tap { fill: transparent; pointer-events: all; }
   .held {
     fill: none; stroke: var(--success-color, #43a047);
     stroke-width: 2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke;
@@ -553,9 +725,10 @@ const STYLE = `
   .plan image.heat { image-rendering: pixelated; }
   /* People and occupancy are live; the heat map and coverage leave them out. */
   .plan.quiet .people, .plan.quiet .held-places, .plan.quiet .count { display: none; }
-  .plan.quiet .place.occupied rect { fill: transparent; }
+  .plan.quiet .place.occupied rect, .plan.quiet .place.unknown rect { fill: transparent; }
+  .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }
-  .plan.coverage .sensor.dimmed path { opacity: 0.35; }
+  .plan.coverage .sensor.dimmed { opacity: 0.35; }
   .note { margin-top: 8px; }
   .note:empty { display: none; }
 `;
@@ -571,10 +744,25 @@ function svg(tag, attrs = {}) {
 }
 
 function label(text, x, y, size) {
-  const node = svg('text', { x, y, 'font-size': size });
+  // The outline's width in metres, like the font: CSS gives it its colour.
+  const node = svg('text', { x, y, 'font-size': size, 'stroke-width': round(size * 0.3) });
   // textContent, never innerHTML: names are not trusted markup.
   node.textContent = text;
   return node;
+}
+
+/** Grey diagonal lines `gap` apart: the fill of what is unknown. */
+function hatchPattern(id, gap) {
+  const pattern = svg('pattern', {
+    id,
+    class: 'hatch',
+    patternUnits: 'userSpaceOnUse',
+    width: round(gap),
+    height: round(gap),
+    patternTransform: 'rotate(45)',
+  });
+  pattern.appendChild(svg('line', { x1: 0, y1: 0, x2: 0, y2: round(gap) }));
+  return pattern;
 }
 
 function setRect(node, rect) {
@@ -591,8 +779,14 @@ export class SillyWalksCard extends Base {
     return { floor: '' };
   }
 
-  static getConfigForm() {
+  /**
+   * Home Assistant calls this without `hass`; the language comes from the
+   * last card or the page, and labels are looked up when the form asks.
+   */
+  static getConfigForm(language = pageLanguage()) {
+    const texts = TEXTS[String(language).split('-')[0]] ?? TEXTS.en;
     return {
+      computeLabel: (schema) => texts[`field_${schema.name}`],
       schema: [
         {
           name: 'floor',
@@ -605,7 +799,7 @@ export class SillyWalksCard extends Base {
           selector: {
             select: {
               mode: 'dropdown',
-              options: VIEWS.map((view) => ({ value: view, label: TEXTS.en[`view_${view}`] })),
+              options: VIEWS.map((view) => ({ value: view, label: texts[`view_${view}`] })),
             },
           },
         },
@@ -660,14 +854,20 @@ export class SillyWalksCard extends Base {
   }
 
   // Home Assistant sets `hass` on every state change anywhere, and nothing
-  // here depends on a state: render once, the subscription does the rest.
+  // here depends on a state: render once, and again only when the user's
+  // language changes; the subscription does the rest.
   set hass(hass) {
     const first = !this._hass;
+    const language = languageOf(hass);
+    const relabel = !first && language !== languageOf(this._hass);
     this._hass = hass;
+    lastLanguage = language;
     if (first) {
       this._render();
       this._start();
       this._syncHeat();
+    } else if (relabel) {
+      this._render();
     }
   }
 
@@ -728,7 +928,7 @@ export class SillyWalksCard extends Base {
   _fail(status) {
     this._stop();
     this._setStatus(status);
-    this._clearPeople();
+    this._clearState();
     if (status === 'unauthorized') return;
     this._retry = setTimeout(() => {
       this._retry = null;
@@ -845,30 +1045,43 @@ export class SillyWalksCard extends Base {
     if (!this._config || !this._hass) return;
     const texts = textsFor(this._hass);
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
-    // Everything is built anew; the control in focus gets it back below.
     const focus = root.activeElement?.dataset?.focus;
-    const style = document.createElement('style');
-    style.textContent = STYLE;
-    const card = document.createElement('ha-card');
+    // ha-card and the view buttons are built once and stay: a button pressed
+    // with the keyboard keeps its focus. Only what is below them is rebuilt.
+    if (!this._card) {
+      const style = document.createElement('style');
+      style.textContent = STYLE;
+      this._card = document.createElement('ha-card');
+      this._content = document.createElement('div');
+      this._content.className = 'card-content';
+      this._body = document.createElement('div');
+      this._body.className = 'body';
+      this._bar = this._buildViews();
+      this._content.appendChild(this._body);
+      this._card.appendChild(this._content);
+      root.replaceChildren(style, this._card);
+    }
+    const card = this._card;
     if (this._config.title) card.setAttribute('header', this._config.title);
-    const content = document.createElement('div');
-    content.className = 'card-content';
-    card.appendChild(content);
-    root.replaceChildren(style, card);
+    else card.removeAttribute('header');
+    const body = this._body;
+    body.replaceChildren();
     this._svg = null;
     this._dots = new Map();
 
     if (!this._config.floor) {
-      content.textContent = texts.no_floor;
+      this._bar.remove();
+      body.textContent = texts.no_floor;
       this._statusNode = null;
       return;
     }
-    content.appendChild(this._buildViews(texts));
+    if (this._bar.parentNode !== this._content) this._content.prepend(this._bar);
+    this._updateViews(texts);
     const heat = this._view === 'live' ? null : this._heatToShow();
     if (this._layout) {
-      content.appendChild(this._buildPlan(this._layout, heat));
-      if (this._view === 'live') content.appendChild(this._buildLegend(texts));
-      else if (heat) content.appendChild(this._buildHeatLegend(texts, heat));
+      body.appendChild(this._buildPlan(this._layout, heat));
+      if (this._view === 'live') body.appendChild(this._buildLegend(texts));
+      else if (heat) body.appendChild(this._buildHeatLegend(texts, heat));
       this._heatAria =
         this._view === 'heat_map'
           ? heatAriaText(texts, this._layout, this._heat)
@@ -877,13 +1090,19 @@ export class SillyWalksCard extends Base {
     const note = document.createElement('div');
     note.className = 'note';
     note.textContent = this._view === 'live' ? '' : this._heatNote(texts);
-    content.appendChild(note);
+    body.appendChild(note);
     this._statusNode = document.createElement('div');
     this._statusNode.className = 'status';
-    content.appendChild(this._statusNode);
+    body.appendChild(this._statusNode);
     this._setStatus(this._status);
     if (this._layout) this._draw();
-    if (focus) root.querySelector(`[data-focus="${focus}"]`)?.focus();
+    // A rebuilt control (a check box, a sensor) gets the focus back, once
+    // ha-card has rendered what is new in it.
+    if (focus && root.activeElement?.dataset?.focus !== focus) {
+      const refocus = () => root.querySelector(`[data-focus="${focus}"]`)?.focus();
+      refocus();
+      Promise.resolve(card.updateComplete).then(refocus, () => {});
+    }
   }
 
   /** The heat map answer when there is something to draw in this view. */
@@ -901,31 +1120,44 @@ export class SillyWalksCard extends Base {
     return heatIsEmpty(this._heat, this._view) ? texts.heat_empty : '';
   }
 
-  _buildViews(texts) {
+  _buildViews() {
     const bar = document.createElement('div');
     bar.className = 'views';
     bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', texts.views);
     for (const view of VIEWS) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.view = view;
       button.dataset.focus = `view-${view}`;
-      button.textContent = texts[`view_${view}`];
-      button.setAttribute('aria-pressed', String(view === this._view));
       button.addEventListener('click', () => this._setView(view));
       bar.appendChild(button);
     }
     return bar;
   }
 
+  /** The view buttons' texts and which one is pressed. */
+  _updateViews(texts) {
+    this._bar.setAttribute('aria-label', texts.views);
+    for (const button of this._bar.children) {
+      const view = button.dataset.view;
+      button.textContent = texts[`view_${view}`];
+      button.setAttribute('aria-pressed', String(view === this._view));
+    }
+  }
+
   /** The cells as an SVG image, one pixel per cell; null without a canvas. */
   _buildHeatImage(view, heat) {
-    const bounds = cellBounds(view, heat.cell_m ?? CELL_M);
-    const pixels =
-      this._view === 'heat_map'
-        ? heatMapPixels(heat.cells, bounds, this._layers)
-        : coveragePixels(heat.coverage, bounds, this._sensor);
+    const cellM = heat.cell_m ?? CELL_M;
+    let bounds;
+    let pixels;
+    if (this._view === 'heat_map') {
+      bounds = cellBounds(view, cellM);
+      pixels = heatMapPixels(heat.cells, bounds, this._layers);
+    } else {
+      const blocks = coverageBlocks(heat.coverage, cellM);
+      bounds = cellBounds(view, blocks.cellM);
+      pixels = coveragePixels(blocks.coverage, bounds, this._sensor);
+    }
     const href = this._toDataUrl(pixels);
     if (!href) return null;
     const rect = boundsRect(bounds);
@@ -1040,22 +1272,40 @@ export class SillyWalksCard extends Base {
       preserveAspectRatio: 'xMidYMid meet',
     });
 
+    const defs = svg('defs');
+    defs.appendChild(hatchPattern('sw-hatch', size * 0.5));
+    const fan = svg('radialGradient', {
+      id: 'sw-fan',
+      gradientUnits: 'userSpaceOnUse',
+      cx: 0,
+      cy: 0,
+      r: FAN_M,
+    });
+    fan.append(
+      svg('stop', { class: 'fan-stop', offset: 0, 'stop-opacity': 0.3 }),
+      svg('stop', { class: 'fan-stop', offset: 1, 'stop-opacity': 0 }),
+    );
+    defs.appendChild(fan);
+
     const rooms = svg('g', { class: 'rooms' });
     for (const room of layout.rooms ?? []) {
       const group = svg('g', { class: 'room' });
-      (room.boxes ?? []).forEach((box, index) => {
-        const rect = boxToSvg(box);
-        const node = svg('rect');
-        setRect(node, rect);
-        group.appendChild(node);
-        if (index === 0) {
-          group.appendChild(
-            label(room.name, rect.x + size * 0.4, rect.y + size * 1.2, size),
-          );
-        }
-      });
+      group.appendChild(svg('path', { d: outlinePath(roomOutline(room.boxes)) }));
+      const first = room.boxes?.[0];
+      if (first) {
+        const rect = boxToSvg(first);
+        group.appendChild(label(room.name, rect.x + size * 0.4, rect.y + size * 1.2, size));
+      }
       rooms.appendChild(group);
     }
+
+    // Unknown floor: hatched under everything else, and a "?" in its corner.
+    const whole = layout.floor?.box ? boxToSvg(layout.floor.box) : view;
+    this._floorUnknown = svg('rect', { class: 'floor-unknown', visibility: 'hidden' });
+    setRect(this._floorUnknown, whole);
+    this._floorMark = label('?', whole.x + whole.width - size * 0.4, whole.y + size * 1.2, size);
+    this._floorMark.setAttribute('class', 'floor-mark');
+    this._floorMark.setAttribute('visibility', 'hidden');
 
     this._places = new Map();
     const places = svg('g', { class: 'places' });
@@ -1067,9 +1317,14 @@ export class SillyWalksCard extends Base {
       const group = svg('g', { class: 'place' });
       const node = svg('rect');
       setRect(node, rect);
-      const count = label('', cx, cy + size * 1.2, size);
-      count.setAttribute('class', 'count');
-      group.append(node, label(place.name, cx, cy, size), count);
+      // Name and count at the top left, like a room's: a dot or a held
+      // circle in the middle of the box does not cover them.
+      const text = label('', rect.x + size * 0.4, rect.y + size * 1.2, size);
+      const name = svg('tspan', { class: 'name' });
+      name.textContent = place.name;
+      const count = svg('tspan', { class: 'count', dx: size * 0.4 });
+      text.append(name, count);
+      group.append(node, text);
       places.appendChild(group);
       const radius = Math.max(Math.min(rect.width, rect.height) * 0.3, size);
       const circle = svg('circle', { class: 'held', cx, cy, r: radius, visibility: 'hidden' });
@@ -1079,12 +1334,16 @@ export class SillyWalksCard extends Base {
 
     this._sensors = new Map();
     const sensors = svg('g', { class: 'sensors' });
-    const reach = size * 1.6;
+    const tap = ((TAP_PX / 2) * view.width) / MIN_WIDTH_PX;
     for (const sensor of layout.sensors ?? []) {
       const group = svg('g', { class: 'sensor', transform: sensorTransform(sensor) });
-      group.appendChild(
-        svg('path', { d: `M0 0 L${reach} ${-reach * 0.55} L${reach} ${reach * 0.55} Z` }),
+      group.append(
+        svg('path', { class: 'fan', d: fanPath() }),
+        svg('circle', { class: 'dot', cx: 0, cy: 0, r: round(size * 0.35) }),
       );
+      if (this._view === 'coverage') {
+        group.appendChild(svg('circle', { class: 'tap', cx: 0, cy: 0, r: round(tap) }));
+      }
       const title = svg('title');
       title.textContent = sensor.name;
       group.appendChild(title);
@@ -1095,11 +1354,21 @@ export class SillyWalksCard extends Base {
 
     this._peopleLayer = svg('g', { class: 'people' });
     this._dotRadius = size * 0.8;
-    // Back to front: the cells, rooms, places, sensors, people, then the
-    // held circles.
+    // Back to front: the cells, an unknown floor, rooms, places, sensors,
+    // people, then the held circles.
+    // The defs draw nothing; they go last.
     const image = heat ? this._buildHeatImage(view, heat) : null;
     if (image) plan.appendChild(image);
-    plan.append(rooms, places, sensors, this._peopleLayer, held);
+    plan.append(
+      this._floorUnknown,
+      rooms,
+      places,
+      sensors,
+      this._peopleLayer,
+      held,
+      this._floorMark,
+      defs,
+    );
     this._svg = plan;
     return plan;
   }
@@ -1139,6 +1408,19 @@ export class SillyWalksCard extends Base {
     const fill = svg('g', { class: 'place occupied' });
     fill.appendChild(svg('rect', { x: 1, y: 1, width: 12, height: 12 }));
     item(fill, texts.legend_occupied);
+    const unknown = svg('g', { class: 'place unknown' });
+    const defs = svg('defs');
+    defs.appendChild(hatchPattern('sw-hatch-legend', 4));
+    const mark = svg('text', { x: 7, y: 10.5, 'font-size': 10, 'text-anchor': 'middle' });
+    mark.textContent = '?';
+    unknown.append(defs, svg('rect', { x: 1, y: 1, width: 12, height: 12 }), mark);
+    item(unknown, texts.legend_unknown);
+    const sensor = svg('g', { class: 'sensor', transform: 'translate(2 7)' });
+    sensor.append(
+      svg('path', { class: 'fan', d: fanPath(8) }),
+      svg('circle', { class: 'dot', cx: 0, cy: 0, r: 2 }),
+    );
+    item(sensor, texts.legend_sensor);
     return legend;
   }
 
@@ -1157,10 +1439,15 @@ export class SillyWalksCard extends Base {
     for (const place of layout.places ?? []) {
       const nodes = this._places.get(place.id);
       const occupied = isOccupied(state, place.id);
+      const unknown = isUnknown(state, place.id);
       nodes.group.classList.toggle('occupied', occupied);
+      nodes.group.classList.toggle('unknown', unknown);
       const count = state?.places?.[place.id]?.count;
-      nodes.count.textContent = occupied && count > 1 ? String(count) : '';
+      nodes.count.textContent = unknown ? '?' : occupied && count > 1 ? String(count) : '';
     }
+    const floorIsUnknown = floorUnknown(state);
+    this._floorUnknown.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
+    this._floorMark.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
     const held = new Set(heldPlaces(layout, state, people));
     for (const [id, nodes] of this._places) {
       nodes.circle.setAttribute('visibility', held.has(id) ? 'visible' : 'hidden');
@@ -1197,7 +1484,10 @@ export class SillyWalksCard extends Base {
     );
   }
 
-  _clearPeople() {
+  // The state goes with the people: an old state without them would draw
+  // every occupied place as held (a dashed circle) until the next message.
+  _clearState() {
+    this._state = null;
     this._people = new Map();
     if (this._svg) this._draw();
   }

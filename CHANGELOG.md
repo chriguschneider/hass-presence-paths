@@ -24,12 +24,17 @@ release notes.
 - **The Silly Walks card shows a floor live:** its rooms, places and sensors,
   and a dot for every person the sensors see, moving once per second. An
   occupied place turns green; one held with nobody seen in it gets a dashed
-  circle. Add it on a dashboard and choose the floor; requires restart.
+  circle; one that is unknown because a sensor is offline is hatched grey
+  with a "?", and so is an unknown floor. A sensor is a dot with a light fan
+  in the direction it looks. The card and its settings speak English and
+  German, following your language. Add it on a dashboard and choose the
+  floor; requires restart.
 - **Heat map and coverage on the card:** buttons above the plan switch
   between *Live*, *Heat map* and *Coverage*, and the card option *view*
   chooses the first. The heat map shows in blue where people stayed and in
   orange where they walked through, each with a check box; coverage shows
-  what one, two or three and more sensors see, and a tap on a sensor shows
+  in blocks of 30 cm what one, two or three and more sensors see, and a tap
+  on a sensor shows
   only its part. Both need the floor's heat map switched on; frontend only
   (browser reload).
 
