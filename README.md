@@ -147,6 +147,12 @@ automation:
 `unknown` does not match `to: "off"`, so a sensor that is offline never
 switches a light off.
 
+## The card
+
+The Silly Walks card shows a floor live: its rooms, places and sensors, and
+the people the sensors see. It comes with the integration; on a dashboard,
+add a card, pick **Silly Walks** and choose the floor.
+
 ## Recording a scene
 
 When a place was wrong, a recording shows what the engine got and lets you
