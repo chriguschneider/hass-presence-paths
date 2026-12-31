@@ -148,11 +148,14 @@ class Floor:
         home: int | None = None,
         offline: Collection[str] = (),
         door_closed: bool | None = None,
+        waiting: Collection[str] = (),
     ) -> FloorState:
         """Update with the tracks and place states of one step.
 
         `door_closed` is None when there is no door contact or its state is
-        unknown; both act like an open door.
+        unknown; both act like an open door. `waiting` are the sensors that
+        have not connected since the start; like offline ones, they keep the
+        floor from being published as empty.
         """
         cfg = self.config
         tracks = list(tracks)
@@ -187,10 +190,7 @@ class Floor:
                 self._door_hold = False
 
         recent = (
-            self._active
-            and ended is None
-            and quiet is not None
-            and quiet < cfg.hold_s
+            self._active and ended is None and quiet is not None and quiet < cfg.hold_s
         )
         if seen:
             reason = FloorReason.SEEN
@@ -207,7 +207,8 @@ class Floor:
         self._active = reason not in _EMPTY_REASONS
 
         if not self._active and (
-            set(cfg.sensors) & set(offline) or any(p.count is None for p in places)
+            set(cfg.sensors) & (set(offline) | set(waiting))
+            or any(p.count is None for p in places)
         ):
             return self._state(now, None, None, FloorReason.UNKNOWN)
         if not self._active:

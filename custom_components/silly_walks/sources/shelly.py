@@ -38,6 +38,7 @@ _ERROR_UNAUTHORIZED = 401
 LIVE_TRACK_RENEW = const.SHELLY_LIVE_TRACK_RENEW
 ANSWER_TIMEOUT = const.SHELLY_ANSWER_TIMEOUT
 RECONNECT_DELAYS = const.SHELLY_RECONNECT_DELAYS
+UNREADABLE_AFTER = const.SHELLY_UNREADABLE_AFTER
 
 
 class ShellyError(Exception):
@@ -183,8 +184,8 @@ class _Rpc:
             if frame["method"] == "NotifyEvent":
                 self._on_notify_event(frame.get("params"))
             return
-        # An unhashable id (a list, an object) would raise here and end the
-        # reader task, which would stop the reconnect loop for good.
+        # An unhashable id (a list, an object) would raise here: the reader
+        # task would end and the connection would be dropped and set up again.
         request_id = frame.get("id")
         if not isinstance(request_id, int):
             return
@@ -201,30 +202,42 @@ class _Rpc:
             future.set_result(frame.get("result"))
 
 
-def _number(value: Any) -> bool:
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+def _number(value: Any) -> float | None:
+    """``value`` as a finite float, or None.
+
+    JSON integers have no limit: ``float(10**400)`` raises OverflowError,
+    which would end the reader.
+    """
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _parse_track(event: dict[str, Any], frame_ts: Any) -> list[Sighting] | None:
-    """One sighting per person, or ``None`` if anything in the event is off."""
+    """One sighting per person, or ``None`` if the event cannot be read.
+
+    ``z`` is not used anywhere, so a missing or odd height does not make the
+    event unreadable.
+    """
     objects = event.get("object")
-    ts = event.get("ts", frame_ts)
-    if not isinstance(objects, list) or not _number(ts):
+    ts = _number(event.get("ts", frame_ts))
+    if not isinstance(objects, list) or ts is None:
         return None
     sightings = []
     for obj in objects:
         if not isinstance(obj, dict):
             return None
-        track_id, x, y, z = obj.get("id"), obj.get("x"), obj.get("y"), obj.get("z")
+        track_id = obj.get("id")
         if not isinstance(track_id, int) or isinstance(track_id, bool):
             return None
-        if not (_number(x) and _number(y) and _number(z)):
+        x, y = _number(obj.get("x")), _number(obj.get("y"))
+        if x is None or y is None:
             return None
-        sightings.append(Sighting(track_id, float(x), float(y), float(z), float(ts)))
+        sightings.append(Sighting(track_id, x, y, _number(obj.get("z")), ts))
     return sightings
 
 
@@ -294,6 +307,35 @@ class ShellySource(Source):
         self._name = name
         self._task: asyncio.Task[None] | None = None
         self._loss_logged = False
+        # The WebSocket is open and live tracking was answered.
+        self._link_up = False
+        # Since when position events arrive that cannot be read, with no
+        # readable one in between (loop time).
+        self._unreadable_since: float | None = None
+        self._last_unreadable: float | None = None
+        self._unreadable = False
+        self._firmware: str | None = None
+        self._events_read = 0
+        self._events_unreadable = 0
+
+    @property
+    def unreadable(self) -> bool:
+        return self._unreadable
+
+    @property
+    def firmware(self) -> str | None:
+        """The firmware version, read once per connection; None until known."""
+        return self._firmware
+
+    @property
+    def events_read(self) -> int:
+        """Position events that could be read since the source was created."""
+        return self._events_read
+
+    @property
+    def events_unreadable(self) -> int:
+        """Position events that could not be read since the source was created."""
+        return self._events_unreadable
 
     async def async_start(self) -> None:
         if self._task is None:
@@ -305,6 +347,7 @@ class ShellySource(Source):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        self._link_up = False
         self._set_connected(False, notify=False)
 
     async def _run(self) -> None:
@@ -320,9 +363,10 @@ class ShellySource(Source):
                 TimeoutError,
             ) as err:
                 _LOGGER.debug("%s: connection ended: %r", self._name, err)
-            if self.connected:
+            if self._link_up:
                 attempt = 0
-            self._set_connected(False)
+            self._link_up = False
+            self._refresh()
             if not self._loss_logged:
                 _LOGGER.warning(
                     "No connection to %s, retrying in the background", self._name
@@ -337,6 +381,7 @@ class ShellySource(Source):
         rpc = _Rpc(ws, self._on_notify_event)
         reader = asyncio.create_task(rpc.read())
         try:
+            await self._read_firmware(rpc)
             while True:
                 await rpc.call(METHOD_LIVE_TRACK)
                 self._up()
@@ -346,13 +391,27 @@ class ShellySource(Source):
         finally:
             await _shut(reader, ws)
 
+    async def _read_firmware(self, rpc: _Rpc) -> None:
+        try:
+            info = await rpc.call(METHOD_DEVICE_INFO)
+        except _RpcError as err:
+            # Not worth a lost connection: only the log line needs it.
+            _LOGGER.debug("%s: no device info: %r", self._name, err)
+            return
+        if isinstance(info, dict) and isinstance(info.get("ver"), str):
+            self._firmware = info["ver"]
+
     def _up(self) -> None:
-        if self.connected:
+        if self._link_up:
             return
         if self._loss_logged:
             _LOGGER.info("Connection to %s is back", self._name)
             self._loss_logged = False
-        self._set_connected(True)
+        self._link_up = True
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self._set_connected(self._link_up and not self._unreadable)
 
     def _on_notify_event(self, params: Any) -> None:
         if not isinstance(params, dict):
@@ -368,5 +427,42 @@ class ShellySource(Source):
             ):
                 continue
             sightings = _parse_track(event, params.get("ts"))
+            if sightings is None:
+                self._on_unreadable()
+                continue
+            self._on_readable()
             if sightings:
                 self._on_sightings(sightings)
+
+    def _on_unreadable(self) -> None:
+        self._events_unreadable += 1
+        now = asyncio.get_running_loop().time()
+        # A stray event long ago and one now are not 60 s of unreadable data.
+        if (
+            self._unreadable_since is None
+            or self._last_unreadable is None
+            or now - self._last_unreadable > UNREADABLE_AFTER
+        ):
+            self._unreadable_since = now
+        self._last_unreadable = now
+        if self._unreadable or now - self._unreadable_since < UNREADABLE_AFTER:
+            return
+        # Never the event itself: it may hold positions (ADR-0002).
+        _LOGGER.warning(
+            "No position from %s could be read for %g s (firmware %s); its places "
+            "are unknown until one can",
+            self._name,
+            UNREADABLE_AFTER,
+            self._firmware or "unknown",
+        )
+        self._unreadable = True
+        self._refresh()
+
+    def _on_readable(self) -> None:
+        self._events_read += 1
+        self._unreadable_since = None
+        if not self._unreadable:
+            return
+        _LOGGER.info("Positions from %s can be read again", self._name)
+        self._unreadable = False
+        self._refresh()

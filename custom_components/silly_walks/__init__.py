@@ -45,8 +45,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     coordinator = IntegrationCoordinator(
         hass, entry, model, store, await store.async_load()
     )
-    # A sensor that is offline must not block setup: its places are unknown
-    # until it answers (ADR-0004), so there is no first refresh to wait for.
+    # A sensor that is offline must not block setup, so there is no first
+    # refresh to wait for. Until it answers, its places are never published
+    # as empty: an empty one is unknown at once, an occupied one stays
+    # occupied for the minute before the sensor counts as offline (ADR-0004).
     await coordinator.async_start()
     entry.runtime_data = IntegrationData(coordinator=coordinator, model=model)
 

@@ -52,9 +52,7 @@ class Tracker:
         """Update with the points of one step, return the tracks seen in it."""
         points = list(points)
         self._tracks = {
-            tid: t
-            for tid, t in self._tracks.items()
-            if now - t.last_seen <= CONTINUE_S
+            tid: t for tid, t in self._tracks.items() if now - t.last_seen <= CONTINUE_S
         }
         live = [t for t in self._tracks.values() if now - t.last_seen <= END_S]
 
@@ -66,9 +64,7 @@ class Tracker:
             seen[pi] = state
 
         rest = [i for i in range(len(points)) if i not in seen]
-        candidates = [
-            t for t in self._tracks.values() if t.last_seen != now
-        ]
+        candidates = [t for t in self._tracks.values() if t.last_seen != now]
         continued = _closest_pairs(
             [points[i] for i in rest], candidates, lambda _t, d: d < CONTINUE_M
         )

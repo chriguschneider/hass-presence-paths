@@ -99,8 +99,12 @@ def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
 
 
 def step_to_json(step: Step) -> dict[str, Any]:
-    """One step's input. Sightings stay in sensor coordinates."""
-    return {
+    """One step's input. Sightings stay in sensor coordinates.
+
+    ``waiting`` is only written while a sensor has not connected yet, which
+    is the first seconds after a start; a line without it means none.
+    """
+    line: dict[str, Any] = {
         "t": step.now,
         "sightings": [[s.sensor, s.x, s.y] for s in step.sightings],
         "home": step.home,
@@ -108,6 +112,9 @@ def step_to_json(step: Step) -> dict[str, Any]:
         "offline": sorted(step.offline),
         "door": step.door_closed,
     }
+    if step.waiting:
+        line["waiting"] = sorted(step.waiting)
+    return line
 
 
 def step_from_json(raw: Mapping[str, Any]) -> Step:
@@ -122,6 +129,7 @@ def step_from_json(raw: Mapping[str, Any]) -> Step:
         witnesses=frozenset(raw.get("witnesses") or ()),
         offline=frozenset(raw.get("offline") or ()),
         door_closed=raw.get("door"),
+        waiting=frozenset(raw.get("waiting") or ()),
     )
 
 

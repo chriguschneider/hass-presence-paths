@@ -262,6 +262,214 @@ async def test_position_frame_is_one_sighting_per_person(
     assert fake.connections == 1
 
 
+def _track(*objects: Any, ts: Any = 1700000002.0) -> dict[str, Any]:
+    return {
+        "component": "presence",
+        "event": "track",
+        "object": list(objects),
+        "ts": ts,
+    }
+
+
+def _frame(*events: Any, params: Any = None) -> dict[str, Any]:
+    return {
+        "src": DEVICE,
+        "dst": "silly_walks",
+        "method": "NotifyEvent",
+        "params": {"ts": 1700000002.0, "events": list(events)}
+        if params is None
+        else params,
+    }
+
+
+GOOD = {"id": 7, "x": 0.5, "y": 1.5, "z": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("obj", "z"),
+    [
+        ({"id": 7, "x": 0.5, "y": 1.5}, None),
+        ({"id": 7, "x": 0.5, "y": 1.5, "z": "high"}, None),
+        ({"id": 7, "x": 0.5, "y": 1.5, "z": float("nan")}, None),
+        ({"id": 7, "x": 0.5, "y": 1.5, "z": 10**400}, None),
+        (GOOD, 1.0),
+    ],
+    ids=["missing", "text", "nan", "huge", "number"],
+)
+def test_height_is_optional(obj: dict[str, Any], z: float | None) -> None:
+    assert shelly._parse_track(_track(obj), None) == [
+        Sighting(7, 0.5, 1.5, z, 1700000002.0)
+    ]
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        _frame(_track({**GOOD, "x": float("nan")})),
+        _frame(_track({**GOOD, "y": float("inf")})),
+        _frame(_track({**GOOD, "x": 10**400})),
+        _frame(_track(GOOD, ts=10**400)),
+        _frame(_track({**GOOD, "id": True})),
+        _frame(_track({**GOOD, "id": "7"})),
+        _frame(_track([1, 2])),
+        _frame({**_track(GOOD), "object": {"id": 7}}),
+        # Each of these mentions "track", so it is parsed and dispatched.
+        _frame(params=[_track(GOOD)]),
+        _frame(params={"events": {"track": _track(GOOD)}}),
+        _frame(params="track"),
+    ],
+    ids=[
+        "nan",
+        "infinite",
+        "huge-x",
+        "huge-ts",
+        "bool-id",
+        "text-id",
+        "list-object",
+        "object-not-list",
+        "params-list",
+        "events-not-list",
+        "params-text",
+    ],
+)
+async def test_broken_frames_are_ignored_and_keep_the_connection(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    frame: dict[str, Any],
+) -> None:
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    await fake.send(frame)
+    await fake.send(POSITION)
+    assert len(await _get(rec.sightings)) == 2
+    assert rec.sightings.empty()
+    assert src.connected
+    assert fake.connections == 1
+
+
+async def test_two_events_in_one_frame(
+    fake: FakeShelly, source: tuple[shelly.ShellySource, Recorder]
+) -> None:
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    await fake.send(
+        _frame(
+            _track({**GOOD, "x": "broken"}),
+            _track(GOOD),
+            _track({**GOOD, "id": 8}, ts=1700000003.0),
+        )
+    )
+    assert await _get(rec.sightings) == [Sighting(7, 0.5, 1.5, 1.0, 1700000002.0)]
+    assert await _get(rec.sightings) == [Sighting(8, 0.5, 1.5, 1.0, 1700000003.0)]
+    assert src.events_read == 2
+    assert src.events_unreadable == 1
+
+
+async def test_unreadable_for_a_minute_counts_as_offline(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(shelly, "UNREADABLE_AFTER", 0.2)
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    assert src.firmware == "2.2.2"
+    caplog.clear()
+    broken = _frame(_track({**GOOD, "x": "moved"}))
+
+    # A single unreadable event is ignored.
+    await fake.send(broken)
+    await fake.send(POSITION)
+    await _get(rec.sightings)
+    assert src.connected and not src.unreadable
+
+    for _ in range(5):
+        await fake.send(broken)
+        await asyncio.sleep(0.07)
+    assert await _get(rec.connection) is False
+    assert src.unreadable
+    assert not src.connected
+    await fake.send(broken)
+    await asyncio.sleep(0.05)
+
+    await fake.send(POSITION)
+    await _get(rec.sightings)
+    assert await _get(rec.connection) is True
+    assert not src.unreadable
+    assert src.events_read == 2
+    assert src.events_unreadable == 7
+    assert fake.connections == 1
+
+    loud = [r for r in _ours(caplog) if r.levelno >= logging.INFO]
+    assert [r.levelno for r in loud] == [logging.WARNING, logging.INFO]
+    assert "2.2.2" in loud[0].getMessage()
+    for record in loud:
+        assert "4.79" not in record.getMessage()
+        assert "moved" not in record.getMessage()
+
+
+async def test_unreadable_stays_offline_over_a_reconnect(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    fast: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shelly, "UNREADABLE_AFTER", 0.0)
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    await fake.send(_frame(_track({**GOOD, "x": None})))
+    assert await _get(rec.connection) is False
+    await _close(fake)
+    async with asyncio.timeout(5):
+        while fake.connections < 2 or not src._link_up:
+            await asyncio.sleep(0.01)
+    # Live tracking is answered again, but nothing readable came yet.
+    assert not src.connected
+    assert rec.connection.empty()
+    await fake.send(POSITION)
+    assert await _get(rec.connection) is True
+
+
+async def test_device_info_error_keeps_the_connection(
+    fake: FakeShelly, source: tuple[shelly.ShellySource, Recorder]
+) -> None:
+    fake.errors[DEVICE_INFO] = {"code": 500, "message": "busy"}
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    assert src.firmware is None
+    assert fake.connections == 1
+
+
+async def test_reconnect_delays_grow_and_start_again_after_a_connection(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    fast: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[int] = []
+
+    def delay(attempt: int) -> float:
+        attempts.append(attempt)
+        return 0.01
+
+    monkeypatch.setattr(shelly, "reconnect_delay", delay)
+    fake.refuse = 3
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    assert attempts == [0, 1, 2]
+    await _close(fake)
+    assert await _get(rec.connection) is False
+    assert await _get(rec.connection) is True
+    assert attempts == [0, 1, 2, 0]
+
+
 def test_unrelated_events_are_dropped_before_parsing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -286,12 +494,15 @@ async def test_live_track_at_once_and_renewed(
     src, rec = source
     loop = asyncio.get_running_loop()
     await src.async_start()
+    # The firmware version is read once per connection, before tracking.
+    assert await _get(fake.requests) == DEVICE_INFO
     assert await _get(fake.requests) == LIVE_TRACK
     first = loop.time()
     assert await _get(fake.requests) == LIVE_TRACK
     assert loop.time() - first >= 0.05 * 0.9
     assert await _get(fake.requests) == LIVE_TRACK
-    assert fake.methods == [LIVE_TRACK] * 3
+    assert fake.methods == [DEVICE_INFO] + [LIVE_TRACK] * 3
+    assert src.firmware == "2.2.2"
 
 
 async def test_silence_with_answered_renewals_stays_connected(
@@ -499,7 +710,7 @@ async def test_stop_while_lost_connection_is_cleaned_up(
     assert task is not None and task.done() and task.cancelled()
     assert len(sockets) == 1
     assert sockets[0].closed
-    assert [frame["method"] for frame in sockets[0].sent] == [LIVE_TRACK]
+    assert [frame["method"] for frame in sockets[0].sent] == [DEVICE_INFO]
     _no_unretrieved(caplog)
 
 

@@ -38,6 +38,7 @@ class Step:
     witnesses: frozenset[str] = frozenset()
     offline: frozenset[str] = frozenset()
     door_closed: bool | None = None
+    waiting: frozenset[str] = frozenset()
 
 
 class Engine:
@@ -79,21 +80,29 @@ class Engine:
         witnesses: Collection[str] = (),
         offline: Collection[str] = (),
         door_closed: bool | None = None,
+        waiting: Collection[str] = (),
     ) -> EngineState:
         """Run one step.
 
         `sightings` are in sensor coordinates, `witnesses` the ids of the
         places whose witness is on, `offline` the ids of the sensors that
-        count as offline now. `door_closed` is None without a door contact or
-        while its state is unknown.
+        count as offline now, `waiting` those that have not connected since
+        the start. `door_closed` is None without a door contact or while its
+        state is unknown.
         """
         cfg = self.config
         points = fuse(to_plan(sightings, cfg.sensors, cfg.box))
         tracks = tuple(self._tracker.step(now, points))
         offline = frozenset(offline)
+        waiting = frozenset(waiting)
         places = {
             pid: place.step(
-                now, tracks, home=home, witness=pid in witnesses, offline=offline
+                now,
+                tracks,
+                home=home,
+                witness=pid in witnesses,
+                offline=offline,
+                waiting=waiting,
             )
             for pid, place in self._places.items()
         }
@@ -104,6 +113,7 @@ class Engine:
             home=home,
             offline=offline,
             door_closed=door_closed,
+            waiting=waiting,
         )
         return EngineState(floor, places, tracks)
 
@@ -125,4 +135,5 @@ def replay(engine: Engine, steps: Iterable[Step]) -> Iterator[EngineState]:
             witnesses=step.witnesses,
             offline=step.offline,
             door_closed=step.door_closed,
+            waiting=step.waiting,
         )

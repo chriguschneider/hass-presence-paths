@@ -20,13 +20,14 @@ class Sighting:
 
     ``track_id`` is the sensor's own number for the person; it changes when
     the person is lost and found again (docs/upstream.md). ``ts`` is the
-    sensor's timestamp in seconds.
+    sensor's timestamp in seconds. ``z`` is None when the sensor did not send
+    a usable height; nothing depends on it.
     """
 
     track_id: int
     x: float
     y: float
-    z: float
+    z: float | None
     ts: float
 
 
@@ -43,12 +44,30 @@ class Source(ABC):
         self._on_sightings = on_sightings
         self._on_connection = on_connection
         self._connected = False
+        self._ever_connected = False
         self._last_change = dt_util.utcnow()
 
     @property
     def connected(self) -> bool:
-        """Whether the sensor is reachable right now."""
+        """Whether the sensor is reachable and its data can be read right now."""
         return self._connected
+
+    @property
+    def ever_connected(self) -> bool:
+        """Whether the sensor was connected at least once since its creation.
+
+        Until then the saved state of its places is not confirmed, so an empty
+        place is not published as empty (docs/engine.md, "Unknown").
+        """
+        return self._ever_connected
+
+    @property
+    def unreadable(self) -> bool:
+        """The sensor answers, but none of its data could be read for a while.
+
+        It counts as offline at once (docs/engine.md, "Unknown").
+        """
+        return False
 
     @property
     def last_change(self) -> datetime:
@@ -67,6 +86,7 @@ class Source(ABC):
         if connected == self._connected:
             return
         self._connected = connected
+        self._ever_connected |= connected
         self._last_change = dt_util.utcnow()
         if notify:
             self._on_connection(connected)

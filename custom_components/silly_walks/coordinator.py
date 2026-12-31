@@ -209,7 +209,8 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Start one source per sensor, publish a first state, start stepping.
 
         A sensor that does not answer does not block: its source reconnects
-        in the background and its places turn unknown after a minute.
+        in the background. Until it connected once, none of its places is
+        published as empty; an occupied one turns unknown after a minute.
         """
         entry = self.config_entry
         for subentry in entry.subentries.values():
@@ -363,6 +364,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             witnesses=witnesses_on(self.hass, self.model.witnesses),
             offline=offline,
             door_closed=self._door(now),
+            waiting=frozenset(
+                sensor_id
+                for sensor_id, source in self._sources.items()
+                if not source.ever_connected
+            ),
         )
         state = self.engine.step(
             step.now,
@@ -371,6 +377,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             witnesses=step.witnesses,
             offline=step.offline,
             door_closed=step.door_closed,
+            waiting=step.waiting,
         )
         self._last_state = state
         if self.recording is not None:
@@ -385,7 +392,8 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _offline(self, now: float) -> frozenset[str]:
         offline = set(self.model.offline)
         for sensor_id, source in self._sources.items():
-            if (
+            # A sensor whose data cannot be read has had its minute already.
+            if source.unreadable or (
                 not source.connected
                 and now - source.last_change.timestamp() > OFFLINE_AFTER_S
             ):

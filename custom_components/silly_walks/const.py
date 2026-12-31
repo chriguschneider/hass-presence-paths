@@ -79,3 +79,7 @@ SHELLY_ANSWER_TIMEOUT = 10.0
 # Waiting 10 s worked at the first or second try in all 12 recorded
 # interruptions; 30 s and 60 s for longer outages come from issue #9.
 SHELLY_RECONNECT_DELAYS = (10.0, 30.0, 60.0)
+# Issue #36: position events arrive and none can be read for this long, and
+# the sensor counts as offline; the same 60 s as a lost connection
+# (docs/engine.md, "Unknown").
+SHELLY_UNREADABLE_AFTER = 60.0

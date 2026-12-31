@@ -165,14 +165,18 @@ class Place:
         home: int | None = None,
         witness: bool = False,
         offline: Collection[str] = (),
+        waiting: Collection[str] = (),
     ) -> PlaceState:
         """Update with the tracks of one step and return what is published.
 
         `home` is the number of people at home, None when unknown. `offline`
-        are the ids of the sensors that count as offline now.
+        are the ids of the sensors that count as offline now, `waiting` those
+        that have not connected since the start: counting goes on, but the
+        place is not published as empty.
         """
         tracks = list(tracks)
         offline = frozenset(offline)
+        waiting = frozenset(waiting)
         if self._quiet_from is None:
             self._quiet_from = now
         if witness:
@@ -201,7 +205,7 @@ class Place:
             self._set_count(now, 0, Reason.NOBODY_HOME)
         if not witness and now - self._quiet_since() >= self.config.exit_after_s:
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
-        return self._publish(now, witness)
+        return self._publish(now, tracks, witness, waiting)
 
     def _seen_inside(
         self, now: float, tracks: list[Track], offline: frozenset[str]
@@ -211,9 +215,7 @@ class Place:
         Sets the last sighting, also while counting stops for an offline sensor.
         """
         box = self.config.box
-        inside = [
-            t for t in tracks if t.sensors - offline and box.contains((t.x, t.y))
-        ]
+        inside = [t for t in tracks if t.sensors - offline and box.contains((t.x, t.y))]
         if inside:
             self._last_seen = now
         return inside
@@ -231,9 +233,7 @@ class Place:
         """Rules 2 (path in) and 3 (path out) per track."""
         cfg = self.config
         self._sides = {
-            tid: s
-            for tid, s in self._sides.items()
-            if now - s.last_seen <= CONTINUE_S
+            tid: s for tid, s in self._sides.items() if now - s.last_seen <= CONTINUE_S
         }
         for track in tracks:
             d = cfg.box.distance((track.x, track.y))
@@ -340,7 +340,13 @@ class Place:
             return Reason.SEEN
         return Reason.WITNESS if witness else Reason.HELD
 
-    def _publish(self, now: float, witness: bool) -> PlaceState:
+    def _publish(
+        self,
+        now: float,
+        tracks: list[Track],
+        witness: bool,
+        waiting: frozenset[str],
+    ) -> PlaceState:
         count = self._count
         if count is None:
             return self._state(now, None, None, Reason.UNKNOWN)
@@ -350,6 +356,9 @@ class Place:
                 return self._state(
                     now, self._held_count, True, self._occupied_reason(now, witness)
                 )
+            if self.config.sensors & waiting:
+                # A sensor that has not answered yet may see someone inside.
+                return self._publish_offline(now, tracks, waiting, witness)
             return self._state(now, 0, False, self._empty_reason)
         return self._state(now, count, True, self._occupied_reason(now, witness))
 
@@ -389,9 +398,7 @@ def apart_count(tracks: list[Track], apart_m: float) -> int:
     """People of one step, counting two only when more than `apart_m` apart."""
     picked: list[Track] = []
     for track in sorted(tracks, key=lambda t: (t.x, t.y, t.id)):
-        if all(
-            math.hypot(track.x - p.x, track.y - p.y) > apart_m for p in picked
-        ):
+        if all(math.hypot(track.x - p.x, track.y - p.y) > apart_m for p in picked):
             picked.append(track)
     return len(picked)
 

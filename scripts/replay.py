@@ -73,6 +73,7 @@ def replay(path: Path) -> Iterator[tuple[float, dict[str, Any], dict[str, Any]]]
                 witnesses=step.witnesses,
                 offline=step.offline,
                 door_closed=step.door_closed,
+                waiting=step.waiting,
             )
         )
         yield step.now, line.get("changes") or {}, recording.changes(last, now)
