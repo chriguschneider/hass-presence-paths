@@ -175,6 +175,39 @@
         "no_sensors": "Add a sensor to this floor first.",
         "reconfigure_successful": "The place was changed."
       }
+    },
+    "room": {
+      "entry_type": "Room",
+      "initiate_flow": {
+        "user": "Add room",
+        "reconfigure": "Change room"
+      },
+      "step": {
+        "user": {
+          "title": "Add a room",
+          "description": "Metres as on a plan seen from above. A room that is not a rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on the card; they change nothing about who is where.",
+          "data": {
+            "name": "Name",
+            "boxes": "Boxes"
+          }
+        },
+        "reconfigure": {
+          "title": "Change the room",
+          "description": "Metres as on a plan seen from above. A room that is not a rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on the card; they change nothing about who is where.",
+          "data": {
+            "name": "Name",
+            "boxes": "Boxes"
+          }
+        }
+      },
+      "error": {
+        "no_box": "Add at least one box.",
+        "box_incomplete": "Fill in all four values of every box.",
+        "box_no_area": "A box has no area: from and to must differ for x and for y."
+      },
+      "abort": {
+        "reconfigure_successful": "The room was changed."
+      }
     }
   },
   "selector": {

@@ -9,6 +9,12 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Rooms:** a floor can have rooms, each a name and one or more boxes, added
+  and changed like a place. They are for the map card only and create no
+  entity; requires restart.
+
 ## [v0.1.0-beta.1] — 2026-12-31
 
 ![A desk in Home Assistant's history: the sensor loses the person twice, but Occupied stays on until someone is seen leaving.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/desk-history.png)

@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 
 from .const import (
     CONF_BOX,
+    CONF_BOXES,
     CONF_CAPACITY,
     CONF_DX,
     CONF_DY,
@@ -37,6 +38,7 @@ from .const import (
     PLACE_KIND_DEFAULTS,
     PLACE_TIMES,
     SUBENTRY_PLACE,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
 )
 from .engine.floor import FloorConfig
@@ -51,6 +53,15 @@ class Invalid:
     subentry_id: str
     name: str
     error: str
+
+
+@dataclass(frozen=True)
+class Room:
+    """A named area of the floor, for the map card only (ADR-0007)."""
+
+    id: str
+    name: str
+    boxes: tuple[Box, ...]
 
 
 @dataclass(frozen=True)
@@ -70,6 +81,7 @@ class FloorModel:
     offline: frozenset[str] = frozenset()
     without_sensor: Mapping[str, str] = field(default_factory=dict)
     invalid: tuple[Invalid, ...] = ()
+    rooms: tuple[Room, ...] = ()
 
 
 def to_box(raw: Mapping[str, Any]) -> Box:
@@ -145,6 +157,13 @@ def _place(subentry: ConfigSubentry, sensors: frozenset[str]) -> PlaceConfig:
     )
 
 
+def _room(subentry: ConfigSubentry) -> Room:
+    boxes = tuple(to_box(box) for box in subentry.data[CONF_BOXES])
+    if not boxes:
+        raise ValueError("no box")
+    return Room(subentry.subentry_id, subentry.title, boxes)
+
+
 def _error(err: Exception) -> str:
     if isinstance(err, KeyError):
         return f"missing {err.args[0]}"
@@ -156,6 +175,7 @@ def build(entry: ConfigEntry) -> FloorModel:
     invalid: list[Invalid] = []
     sensors: dict[str, Sensor] = {}
     place_subentries: list[ConfigSubentry] = []
+    rooms: list[Room] = []
     for subentry in entry.subentries.values():
         if subentry.subentry_type == SUBENTRY_SENSOR:
             try:
@@ -166,6 +186,13 @@ def build(entry: ConfigEntry) -> FloorModel:
                 )
         elif subentry.subentry_type == SUBENTRY_PLACE:
             place_subentries.append(subentry)
+        elif subentry.subentry_type == SUBENTRY_ROOM:
+            try:
+                rooms.append(_room(subentry))
+            except (KeyError, TypeError, ValueError) as err:
+                invalid.append(
+                    Invalid(subentry.subentry_id, subentry.title, _error(err))
+                )
 
     places: list[PlaceConfig] = []
     names: dict[str, str] = {}
@@ -205,4 +232,5 @@ def build(entry: ConfigEntry) -> FloorModel:
         offline=frozenset(offline),
         without_sensor=without_sensor,
         invalid=tuple(invalid),
+        rooms=tuple(rooms),
     )

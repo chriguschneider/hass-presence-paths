@@ -34,6 +34,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import (
     CONF_BOX,
+    CONF_BOXES,
     CONF_CAPACITY,
     CONF_DOOR,
     CONF_DX,
@@ -57,6 +58,7 @@ from .const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     SUBENTRY_PLACE,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     VERSION,
 )
@@ -144,7 +146,12 @@ PLACE_RULES: Rules = {
     CONF_ENTER_WINDOW_S: _keep,
     CONF_RELEASE_DELAY_S: _keep,
 }
-SUBENTRY_RULES = {SUBENTRY_SENSOR: SENSOR_RULES, SUBENTRY_PLACE: PLACE_RULES}
+ROOM_RULES: Rules = {CONF_BOXES: _sizes}
+SUBENTRY_RULES = {
+    SUBENTRY_SENSOR: SENSOR_RULES,
+    SUBENTRY_PLACE: PLACE_RULES,
+    SUBENTRY_ROOM: ROOM_RULES,
+}
 
 
 def _apply(rules: Rules, data: Mapping[str, Any], unlisted: list[str]) -> dict:
@@ -181,7 +188,7 @@ async def async_get_config_entry_diagnostics(
     sources = coordinator.sources
     unlisted: list[str] = []
 
-    counters = {SUBENTRY_PLACE: 0, SUBENTRY_SENSOR: 0}
+    counters = {SUBENTRY_PLACE: 0, SUBENTRY_SENSOR: 0, SUBENTRY_ROOM: 0}
     subentries = []
     for subentry in entry.subentries.values():
         kind = subentry.subentry_type

@@ -175,6 +175,39 @@
         "no_sensors": "Zuerst einen Sensor zu diesem Stockwerk hinzufügen.",
         "reconfigure_successful": "Der Ort wurde geändert."
       }
+    },
+    "room": {
+      "entry_type": "Raum",
+      "initiate_flow": {
+        "user": "Raum hinzufügen",
+        "reconfigure": "Raum ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Raum hinzufügen",
+          "description": "Meter wie auf einem Plan von oben. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Räume werden nur auf der Karte gezeichnet; sie ändern nichts daran, wer wo ist.",
+          "data": {
+            "name": "Name",
+            "boxes": "Rechtecke"
+          }
+        },
+        "reconfigure": {
+          "title": "Raum ändern",
+          "description": "Meter wie auf einem Plan von oben. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Räume werden nur auf der Karte gezeichnet; sie ändern nichts daran, wer wo ist.",
+          "data": {
+            "name": "Name",
+            "boxes": "Rechtecke"
+          }
+        }
+      },
+      "error": {
+        "no_box": "Mindestens ein Rechteck hinzufügen.",
+        "box_incomplete": "Alle vier Werte jedes Rechtecks ausfüllen.",
+        "box_no_area": "Ein Rechteck hat keine Fläche: von und bis müssen sich bei x und bei y unterscheiden."
+      },
+      "abort": {
+        "reconfigure_successful": "Der Raum wurde geändert."
+      }
     }
   },
   "selector": {

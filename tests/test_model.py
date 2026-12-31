@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.silly_walks.const import (
     CONF_BOX,
+    CONF_BOXES,
     CONF_CAPACITY,
     CONF_DX,
     CONF_DY,
@@ -30,13 +31,14 @@ from custom_components.silly_walks.const import (
     CONF_Y_TO,
     DOMAIN,
     SUBENTRY_PLACE,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
 )
 from custom_components.silly_walks.engine import Engine
 from custom_components.silly_walks.engine.floor import FloorConfig
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
 from custom_components.silly_walks.engine.places import PlaceConfig, Reason
-from custom_components.silly_walks.model import Invalid, build
+from custom_components.silly_walks.model import Invalid, Room, build
 
 
 def _box(x_from: float, y_from: float, x_to: float, y_to: float) -> dict[str, float]:
@@ -77,6 +79,16 @@ def place(subentry_id: str, title: str, **data: Any) -> dict[str, Any]:
         },
         "subentry_id": subentry_id,
         "subentry_type": SUBENTRY_PLACE,
+        "title": title,
+        "unique_id": None,
+    }
+
+
+def room(subentry_id: str, title: str, boxes: Any) -> dict[str, Any]:
+    return {
+        "data": {CONF_BOXES: boxes},
+        "subentry_id": subentry_id,
+        "subentry_type": SUBENTRY_ROOM,
         "title": title,
         "unique_id": None,
     }
@@ -255,3 +267,58 @@ async def test_invalid_subentries_are_reported_by_name(hass: HomeAssistant) -> N
         ("bed", "Bed"),
     ]
     assert model.invalid[0] == Invalid("hall", "Hall", f"missing {CONF_X}")
+
+
+async def test_rooms_are_in_the_model_and_change_nothing_for_the_engine(
+    hass: HomeAssistant,
+) -> None:
+    plain = build(floor(hass, sensor("study", "Study"), place("desk", "Desk")))
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Other floor",
+        data={CONF_NAME: "Other floor"},
+        subentries_data=[
+            sensor("study", "Study"),
+            place("desk", "Desk"),
+            room(
+                "living",
+                "Living room",
+                [_box(0.0, 0.0, 4.0, 3.0), _box(4.0, 0.0, 5.0, 1.5)],
+            ),
+        ],
+    )
+    entry.add_to_hass(hass)
+    model = build(entry)
+
+    assert model.rooms == (
+        Room(
+            "living",
+            "Living room",
+            (Box(0.0, 0.0, 4.0, 3.0), Box(4.0, 0.0, 5.0, 1.5)),
+        ),
+    )
+    assert model.config == plain.config
+    assert model.names == plain.names
+    assert model.invalid == ()
+    assert plain.rooms == ()
+
+
+async def test_a_broken_room_is_invalid_not_dropped_silently(
+    hass: HomeAssistant,
+) -> None:
+    entry = floor(
+        hass,
+        room("none", "No boxes", []),
+        room("missing", "Missing key", None),
+        {**room("bad", "Bad box", [{CONF_X_FROM: 1.0}])},
+        room("ok", "Study", [_box(0.0, 0.0, 1.0, 1.0)]),
+    )
+    model = build(entry)
+
+    assert [r.id for r in model.rooms] == ["ok"]
+    assert [(i.subentry_id, i.name) for i in model.invalid] == [
+        ("none", "No boxes"),
+        ("missing", "Missing key"),
+        ("bad", "Bad box"),
+    ]
+    assert model.invalid[0].error == "no box"

@@ -25,6 +25,7 @@ from custom_components.silly_walks import diagnostics
 from custom_components.silly_walks.const import (
     CONF_ADVANCED,
     CONF_BOX,
+    CONF_BOXES,
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
@@ -41,11 +42,12 @@ from custom_components.silly_walks.const import (
     CONF_Y,
     DOMAIN,
     SUBENTRY_PLACE,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
 )
 
 from .test_coordinator import whole_second
-from .test_model import _box, place, sensor
+from .test_model import _box, place, room, sensor
 
 SECRET = "s3cr3t-api-key"
 ROOT = Path(__file__).parents[1] / "custom_components" / "silly_walks"
@@ -95,6 +97,15 @@ def _populated(hass: HomeAssistant) -> MockConfigEntry:
                 },
             ),
             place("place-b", "Bilby bed", **{CONF_SENSORS: ["sensor-b"]}),
+            room(
+                "room-a",
+                "Quoll lounge",
+                [
+                    _box(5.5555, 1.6666, 7.5555, 4.1666),
+                    _box(7.5555, 1.6666, 8.5555, 4.1666),
+                ],
+            ),
+            room("room-b", "Potoroo loft", [_box(0.0, 0.0, 2.0, 2.0)]),
         ],
     )
     entry.add_to_hass(hass)
@@ -139,6 +150,10 @@ async def test_diagnostics_leave_out_names_entity_ids_and_coordinates(
         "0.2222",
         "3.3333",
         "2.4444",
+        "quoll",
+        "potoroo",
+        "5.5555",
+        "1.6666",
     ):
         assert leaked not in dumped, leaked
     assert result["unlisted_keys"] == [CONF_API_KEY, CONF_LATITUDE, CONF_LONGITUDE]
@@ -176,6 +191,14 @@ async def test_diagnostics_keep_counts_domains_sizes_and_numbering(
     assert desk[CONF_EXIT_AFTER_S] == 900.0
     assert by_id["sensor-a"]["data"] == {
         CONF_IGNORE: [{"width_m": 1.0, "depth_m": 1.0}]
+    }
+    assert by_id["room-a"]["title"] == "room 1"
+    assert by_id["room-b"]["title"] == "room 2"
+    assert by_id["room-a"]["data"] == {
+        CONF_BOXES: [
+            {"width_m": 2.0, "depth_m": 2.5},
+            {"width_m": 1.0, "depth_m": 2.5},
+        ]
     }
     # Places and sensors of the coordinator data are the same ids.
     assert set(result["coordinator"]["data"]["places"]) == {"place-a", "place-b"}
@@ -262,11 +285,16 @@ def test_every_stored_key_has_a_rule() -> None:
         *diagnostics.FLOOR_RULES,
         *diagnostics.SENSOR_RULES,
         *diagnostics.PLACE_RULES,
+        *diagnostics.ROOM_RULES,
     }
     missing = set(constants) - ruled - not_stored
     assert not missing, f"no diagnostics rule for {sorted(missing)}"
 
 
-def test_sensor_and_place_subentry_types_have_rules() -> None:
-    assert set(diagnostics.SUBENTRY_RULES) == {SUBENTRY_SENSOR, SUBENTRY_PLACE}
+def test_every_subentry_type_has_rules() -> None:
+    assert set(diagnostics.SUBENTRY_RULES) == {
+        SUBENTRY_SENSOR,
+        SUBENTRY_PLACE,
+        SUBENTRY_ROOM,
+    }
     assert CONF_HOST in diagnostics.SENSOR_RULES

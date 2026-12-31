@@ -46,6 +46,7 @@ from .const import (
     CAPACITY_MAX,
     CONF_ADVANCED,
     CONF_BOX,
+    CONF_BOXES,
     CONF_CAPACITY,
     CONF_DOOR,
     CONF_DX,
@@ -72,6 +73,7 @@ from .const import (
     DOMAIN,
     PLACE_KIND_DEFAULTS,
     SUBENTRY_PLACE,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     WITNESS_DOMAINS,
 )
@@ -190,7 +192,11 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_SENSOR: SensorSubentryFlow, SUBENTRY_PLACE: PlaceSubentryFlow}
+        return {
+            SUBENTRY_SENSOR: SensorSubentryFlow,
+            SUBENTRY_PLACE: PlaceSubentryFlow,
+            SUBENTRY_ROOM: RoomSubentryFlow,
+        }
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -605,3 +611,64 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                 data=data,
             )
         return self.async_create_entry(title=title, data=data)
+
+
+class RoomSubentryFlow(ConfigSubentryFlow):
+    """Add or change one room of a floor: a name and its boxes.
+
+    Rooms are for the map card only (ADR-0007); nothing in the engine reads
+    them, so one form serves adding and changing.
+    """
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step_room("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step_room("reconfigure", user_input)
+
+    async def _async_step_room(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            boxes: list[dict[str, float]] = []
+            try:
+                boxes = [parse_box(box) for box in user_input.get(CONF_BOXES) or []]
+            except BoxError as err:
+                errors[CONF_BOXES] = str(err)
+            else:
+                if not boxes:
+                    errors[CONF_BOXES] = "no_box"
+            if not errors:
+                title = user_input[CONF_NAME]
+                data = {CONF_BOXES: boxes}
+                if self.source == SOURCE_RECONFIGURE:
+                    return self.async_update_and_abort(
+                        self._get_entry(),
+                        self._get_reconfigure_subentry(),
+                        title=title,
+                        data=data,
+                    )
+                return self.async_create_entry(title=title, data=data)
+        if user_input is not None:
+            suggested: dict[str, Any] = user_input
+        elif self.source == SOURCE_RECONFIGURE:
+            subentry = self._get_reconfigure_subentry()
+            suggested = {**subentry.data, CONF_NAME: subentry.title}
+        else:
+            suggested = {}
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME): TextSelector(),
+                vol.Required(CONF_BOXES): _BOXES,
+            }
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
+        )

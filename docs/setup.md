@@ -146,6 +146,14 @@ value can be changed there:
 A new place is unknown for up to 10 minutes, until its sensors have seen that
 nobody is inside. Places may overlap.
 
+### Rooms
+
+A floor can also have rooms: *Add room* on the floor, a name and one or more
+boxes in metres, entered like the ignore boxes. A room that is not a
+rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on
+the map card: they create no entity and no device, and nothing about who is
+where depends on them.
+
 ## 7. When a place was wrong
 
 1. Look at the place's *Reason* in its history: it says why the place was
