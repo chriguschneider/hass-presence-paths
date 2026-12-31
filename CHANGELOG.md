@@ -21,6 +21,15 @@ release notes.
   heat map* empties it; switching the option off or removing the floor
   deletes it. Diagnostics tell only whether it is on and how many cells it
   has; requires restart.
+- **The Silly Walks card shows a floor live:** its rooms, places and sensors,
+  and a dot for every person the sensors see, moving once per second. An
+  occupied place turns green; one held with nobody seen in it gets a dashed
+  circle. Add it on a dashboard and choose the floor; requires restart.
+
+### Changed
+
+- **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
+  requires restart.
 
 ## [v0.1.0-beta.1] — 2026-12-31
 
