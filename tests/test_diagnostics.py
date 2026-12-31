@@ -1,8 +1,10 @@
-"""Diagnostics are downloadable and leak no secret or location."""
+"""Diagnostics are downloadable and leak no name, entity id or coordinate."""
 
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import (
@@ -18,58 +20,203 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.silly_walks.const import DOMAIN, SUBENTRY_SENSOR
+from custom_components.silly_walks import diagnostics
+from custom_components.silly_walks.const import (
+    CONF_ADVANCED,
+    CONF_BOX,
+    CONF_DOOR,
+    CONF_DX,
+    CONF_DY,
+    CONF_EXIT_AFTER,
+    CONF_EXIT_AFTER_S,
+    CONF_FLOOR_BOX,
+    CONF_GUESTS,
+    CONF_HEADING,
+    CONF_IGNORE,
+    CONF_PEOPLE,
+    CONF_SENSORS,
+    CONF_WITNESSES,
+    CONF_X,
+    CONF_Y,
+    DOMAIN,
+    SUBENTRY_PLACE,
+    SUBENTRY_SENSOR,
+)
+
+from .test_model import _box, place, sensor
 
 SECRET = "s3cr3t-api-key"
+ROOT = Path(__file__).parents[1] / "custom_components" / "silly_walks"
 
 
-async def test_diagnostics_redact_secrets_and_location(
-    hass: HomeAssistant,
-    hass_client,
-    config_entry: MockConfigEntry,
-    mock_upstream,
-) -> None:
-    hass.config_entries.async_update_entry(
-        config_entry,
-        data={
-            **config_entry.data,
-            CONF_API_KEY: SECRET,
-            CONF_LATITUDE: 46.948,
-            CONF_LONGITUDE: 7.447,
-        },
-    )
-    assert await hass.config_entries.async_setup(config_entry.entry_id)
-    await hass.async_block_till_done()
-
-    result = await get_diagnostics_for_config_entry(hass, hass_client, config_entry)
-
-    data = result["entry"]["data"]
-    assert data[CONF_API_KEY] == REDACTED
-    assert data[CONF_LATITUDE] == REDACTED
-    assert data[CONF_LONGITUDE] == REDACTED
-    dumped = json.dumps(result)
-    assert SECRET not in dumped
-    assert "46.948" not in dumped
-    assert "coordinator" in result
+def _text(value: object) -> str:
+    return json.dumps(value).lower()
 
 
-async def test_diagnostics_redact_sensor_host_and_device_id(
-    hass: HomeAssistant,
-    hass_client,
-    mock_upstream,
-) -> None:
-    device_id = "shellypresence-aabbccddeeff"
+def _populated(hass: HomeAssistant) -> MockConfigEntry:
+    """A floor that uses every stored key, with names and numbers to find."""
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="Top floor",
-        data={CONF_NAME: "Top floor"},
+        title="Quokka floor",
+        data={
+            CONF_NAME: "Quokka floor",
+            CONF_API_KEY: SECRET,
+            CONF_LATITUDE: 12.3456,
+            CONF_LONGITUDE: 65.4321,
+            CONF_FLOOR_BOX: _box(0.0, 0.0, 8.25, 6.5),
+            CONF_DOOR: "binary_sensor.wombat_door",
+            CONF_PEOPLE: ["person.alex", "person.sam"],
+            CONF_GUESTS: "input_boolean.platypus_guests",
+        },
         subentries_data=[
-            {
-                "data": {CONF_HOST: "192.0.2.10", "x": 1.0, "y": 2.0, "heading": 90.0},
-                "subentry_type": SUBENTRY_SENSOR,
-                "title": "Study",
-                "unique_id": device_id,
-            }
+            sensor(
+                "sensor-a",
+                "Wallaby ceiling",
+                **{
+                    CONF_HOST: "192.0.2.10",
+                    CONF_X: 1.7771,
+                    CONF_Y: 2.8882,
+                    CONF_HEADING: 91.5,
+                    CONF_DX: 0.1234,
+                    CONF_DY: 0.4321,
+                    CONF_IGNORE: [_box(3.1111, 0.2222, 4.1111, 1.2222)],
+                },
+            ),
+            sensor("sensor-b", "Emu wall"),
+            place(
+                "place-a",
+                "Numbat desk",
+                **{
+                    CONF_BOX: _box(3.3333, 2.4444, 4.3333, 3.4444),
+                    CONF_SENSORS: ["sensor-a", "sensor-b"],
+                    CONF_WITNESSES: ["binary_sensor.dingo_pc", "switch.dingo_fan"],
+                },
+            ),
+            place("place-b", "Bilby bed", **{CONF_SENSORS: ["sensor-b"]}),
+        ],
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_diagnostics_leave_out_names_entity_ids_and_coordinates(
+    hass: HomeAssistant, hass_client, mock_upstream
+) -> None:
+    entry = _populated(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+
+    dumped = json.dumps(result).lower()
+    for leaked in (
+        SECRET,
+        "quokka",
+        "wallaby",
+        "emu",
+        "numbat",
+        "bilby",
+        "wombat",
+        "platypus",
+        "dingo",
+        "alex",
+        "sam",
+        "192.0.2.10",
+        "aabbccddeeff",
+        "shellypresence",
+        "12.3456",
+        "65.4321",
+        "1.7771",
+        "2.8882",
+        "91.5",
+        "0.1234",
+        "0.4321",
+        "3.1111",
+        "0.2222",
+        "3.3333",
+        "2.4444",
+    ):
+        assert leaked not in dumped, leaked
+    assert result["unlisted_keys"] == [CONF_API_KEY, CONF_LATITUDE, CONF_LONGITUDE]
+    assert result["entry"]["data"][CONF_API_KEY] == REDACTED
+    assert result["entry"]["data"][CONF_LATITUDE] == REDACTED
+    assert result["entry"]["data"][CONF_LONGITUDE] == REDACTED
+
+
+async def test_diagnostics_keep_counts_domains_sizes_and_numbering(
+    hass: HomeAssistant, hass_client, mock_upstream
+) -> None:
+    entry = _populated(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+
+    assert result["entry"]["title"] == "floor"
+    data = result["entry"]["data"]
+    assert CONF_NAME not in data
+    assert data[CONF_FLOOR_BOX] == {"width_m": 8.25, "depth_m": 6.5}
+    assert data[CONF_DOOR] == "binary_sensor"
+    assert data[CONF_PEOPLE] == ["person", "person"]
+    assert data[CONF_GUESTS] == "input_boolean"
+
+    by_id = {item["id"]: item for item in result["subentries"]}
+    assert by_id["sensor-a"]["title"] == "sensor 1"
+    assert by_id["sensor-b"]["title"] == "sensor 2"
+    assert by_id["place-a"]["title"] == "place 1"
+    assert by_id["place-b"]["title"] == "place 2"
+    desk = by_id["place-a"]["data"]
+    assert desk[CONF_BOX] == {"width_m": 1.0, "depth_m": 1.0}
+    assert desk[CONF_WITNESSES] == ["binary_sensor", "switch"]
+    assert desk[CONF_SENSORS] == ["sensor-a", "sensor-b"]
+    assert desk[CONF_EXIT_AFTER_S] == 900.0
+    assert by_id["sensor-a"]["data"] == {
+        CONF_IGNORE: [{"width_m": 1.0, "depth_m": 1.0}]
+    }
+    # Places and sensors of the coordinator data are the same ids.
+    assert set(result["coordinator"]["data"]["places"]) == {"place-a", "place-b"}
+
+
+async def test_diagnostics_tell_the_state_of_each_sensor(
+    hass: HomeAssistant, hass_client, mock_upstream
+) -> None:
+    entry = _populated(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    mock_upstream["Wallaby ceiling"].set_connected(False)
+
+    result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+
+    by_id = {item["id"]: item for item in result["subentries"]}
+    down = by_id["sensor-a"]["connection"]
+    up = by_id["sensor-b"]["connection"]
+    assert down["connected"] is False
+    assert down["connected_since"] is None
+    assert up["connected"] is True
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT.*", up["connected_since"])
+    # The fake source has no firmware and counts no events.
+    assert set(up) == {
+        "connected",
+        "unreadable",
+        "connected_since",
+        "firmware",
+        "events_read",
+        "events_unreadable",
+    }
+    assert "connection" not in by_id["place-a"]
+
+
+async def test_unknown_keys_are_redacted_and_named(
+    hass: HomeAssistant, hass_client, mock_upstream
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Floor",
+        data={CONF_NAME: "Floor", "new_key": "kangaroo"},
+        options={"new_option": "koala"},
+        subentries_data=[
+            sensor("sensor-a", "Study", **{"new_sensor_key": "echidna"}),
+            place("place-a", "Desk", **{"new_place_key": "wallaroo"}),
         ],
     )
     entry.add_to_hass(hass)
@@ -78,10 +225,44 @@ async def test_diagnostics_redact_sensor_host_and_device_id(
 
     result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
 
-    (sensor,) = result["subentries"]
-    assert sensor["type"] == SUBENTRY_SENSOR
-    assert sensor["unique_id"] == REDACTED
-    assert sensor["data"][CONF_HOST] == REDACTED
-    dumped = json.dumps(result)
-    assert "aabbccddeeff" not in dumped
-    assert "192.0.2.10" not in dumped
+    assert result["unlisted_keys"] == [
+        "new_key",
+        "new_place_key",
+        "new_sensor_key",
+        "options.new_option",
+    ]
+    dumped = _text(result)
+    for word in ("kangaroo", "koala", "echidna", "wallaroo"):
+        assert word not in dumped
+
+
+def test_every_stored_key_has_a_rule() -> None:
+    """A new `CONF_*` in const.py fails here until it is dealt with.
+
+    Either the diagnostics get a rule for it (shown as safe, reduced or left
+    out), or it is listed below as not stored.
+    """
+    not_stored = {
+        # Form fields that are turned into other keys before they are stored.
+        CONF_ADVANCED,
+        CONF_EXIT_AFTER,
+        "x_from",
+        "y_from",
+        "x_to",
+        "y_to",
+    }
+    constants = re.findall(
+        r'^CONF_\w+ = "(\w+)"', (ROOT / "const.py").read_text(), re.MULTILINE
+    )
+    ruled = {
+        *diagnostics.FLOOR_RULES,
+        *diagnostics.SENSOR_RULES,
+        *diagnostics.PLACE_RULES,
+    }
+    missing = set(constants) - ruled - not_stored
+    assert not missing, f"no diagnostics rule for {sorted(missing)}"
+
+
+def test_sensor_and_place_subentry_types_have_rules() -> None:
+    assert set(diagnostics.SUBENTRY_RULES) == {SUBENTRY_SENSOR, SUBENTRY_PLACE}
+    assert CONF_HOST in diagnostics.SENSOR_RULES
