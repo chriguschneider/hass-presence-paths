@@ -20,6 +20,7 @@ MAX_CELLS = 50_000
 WALK_WINDOW_S = 3.0
 WALK_DISTANCE_M = 1.0
 WALK_END_S = 3.0
+GAP_S = 3.0
 SEEN_MAX_S = 5
 
 Cell = tuple[int, int]
@@ -54,9 +55,12 @@ class HeatMap:
     def step(self, now: float, tracks: Iterable[Track]) -> None:
         """Add the tracks of one step."""
         tracks = list(tracks)
-        gone = {tid for tid in self._walkers} - {t.id for t in tracks}
-        for tid in gone:
-            del self._walkers[tid]
+        # A sensor often skips a second; the walk goes on over a short gap.
+        self._walkers = {
+            tid: walker
+            for tid, walker in self._walkers.items()
+            if now - walker.history[-1][0] <= GAP_S
+        }
 
         for track in tracks:
             walker = self._walkers.setdefault(track.id, _Walker())

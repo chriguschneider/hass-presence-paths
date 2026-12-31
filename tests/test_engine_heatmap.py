@@ -66,6 +66,17 @@ def test_two_people() -> None:
     assert all(y in (0, 50) for _x, y in got)
 
 
+@pytest.mark.parametrize("missed", [{2}, {2, 3}])
+def test_a_walk_goes_on_over_a_short_gap(missed: set[int]) -> None:
+    # 1 m/s; the sensor skips a step, which happens all the time.
+    scene = Scene(person(walk([(0.05, 0.05), (8.05, 0.05)], 0, 1.0)))
+    heat = HeatMap(POSES)
+    for t, tracks in enumerate(tracks_of(scene, 8)):
+        heat.step(float(t), [] if t in missed else tracks)
+    got = cells(heat)
+    assert [got.get((ix, 0), (0, 0))[1] for ix in range(1, 81)] == [1] * 80
+
+
 def test_jump_after_a_gap_draws_no_line() -> None:
     scene = Scene(
         person(stand((0.05, 0.05), 0, 2), stand((8.05, 0.05), 6, 8))
