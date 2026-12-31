@@ -15,6 +15,7 @@ from . import EngineState, Step
 from .floor import FloorConfig
 from .geometry import Box, Pose, Sensor, Sighting
 from .places import PlaceConfig
+from .rooms import RoomConfig
 
 FORMAT = 1
 
@@ -32,19 +33,23 @@ def box_from_json(raw: Any) -> Box:
 
 def config_to_json(config: FloorConfig) -> dict[str, Any]:
     """The floor as the engine sees it: ids and numbers, no host, no name."""
-    return {
+    sensors: dict[str, Any] = {}
+    for sensor_id, sensor in config.sensors.items():
+        entry: dict[str, Any] = {
+            "x": sensor.pose.x,
+            "y": sensor.pose.y,
+            "heading": sensor.pose.heading,
+            "dx": sensor.pose.dx,
+            "dy": sensor.pose.dy,
+            "ignore": [box_to_json(box) for box in sensor.ignore],
+        }
+        # Only a floor with rooms writes the keys, so older files stay as they were.
+        if config.rooms:
+            entry["rooms"] = sorted(sensor.rooms)
+        sensors[sensor_id] = entry
+    out: dict[str, Any] = {
         "box": None if config.box is None else box_to_json(config.box),
-        "sensors": {
-            sensor_id: {
-                "x": sensor.pose.x,
-                "y": sensor.pose.y,
-                "heading": sensor.pose.heading,
-                "dx": sensor.pose.dx,
-                "dy": sensor.pose.dy,
-                "ignore": [box_to_json(box) for box in sensor.ignore],
-            }
-            for sensor_id, sensor in config.sensors.items()
-        },
+        "sensors": sensors,
         "places": [
             {
                 "id": place.id,
@@ -61,6 +66,12 @@ def config_to_json(config: FloorConfig) -> dict[str, Any]:
         "hold_s": config.hold_s,
         "exit_after_s": config.exit_after_s,
     }
+    if config.rooms:
+        out["rooms"] = [
+            {"id": room.id, "boxes": [box_to_json(b) for b in room.boxes]}
+            for room in config.rooms
+        ]
+    return out
 
 
 def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
@@ -77,6 +88,7 @@ def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
                     float(s["dy"]),
                 ),
                 tuple(box_from_json(box) for box in s["ignore"]),
+                frozenset(s.get("rooms") or ()),
             )
             for sensor_id, s in raw["sensors"].items()
         },
@@ -92,6 +104,10 @@ def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
                 sensors=frozenset(p["sensors"]),
             )
             for p in raw["places"]
+        ),
+        rooms=tuple(
+            RoomConfig(r["id"], tuple(box_from_json(b) for b in r["boxes"]))
+            for r in raw.get("rooms") or ()
         ),
         hold_s=float(raw["hold_s"]),
         exit_after_s=float(raw["exit_after_s"]),

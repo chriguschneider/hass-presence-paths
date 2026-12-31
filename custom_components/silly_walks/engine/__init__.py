@@ -102,7 +102,8 @@ class Engine:
         state is unknown.
         """
         cfg = self.config
-        points = fuse(to_plan(sightings, cfg.sensors, cfg.box))
+        rooms = {room.id: room.distance for room in cfg.rooms}
+        points = fuse(to_plan(sightings, cfg.sensors, cfg.box, rooms))
         tracks = tuple(self._tracker.step(now, points))
         offline = frozenset(offline)
         waiting = frozenset(waiting)

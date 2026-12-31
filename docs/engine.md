@@ -34,6 +34,18 @@ Order within a step: geometry, fusion, tracks, places, floor.
   inside one of the **ignore boxes of the sensor that saw it**. Ignore boxes
   are per sensor, because reflections "behind a wall" and a bundle of cables
   that looks like a person exist for one sensor only.
+- A **room** is one or more boxes (`rooms.py`); its distance to a point is the
+  smallest distance to one of its boxes, 0 inside, edges included. A sensor
+  names the rooms it sees; no rooms means everywhere, and such a sensor is
+  not filtered, also on a floor with rooms. Room ids are unique and a sensor
+  names only rooms that exist.
+- For a sensor with rooms a sighting is checked in this order: floor box,
+  room rule, ignore boxes. The room rule: (1) in a room it sees (also on an
+  edge or in an overlap with another room): it counts; (2) otherwise in any
+  other room: dropped; (3) otherwise at most `ROOM_MARGIN_M = 0.5` m from a
+  room it sees: it counts, else dropped. An area that is not drawn as a room
+  is therefore not seen by a sensor with rooms. Fusion and tracks see the
+  whole floor. The shares measured are in ADR-0008.
 
 ## 2. Fusion (`fusion.py`)
 

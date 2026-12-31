@@ -10,6 +10,7 @@ from typing import Any
 
 from .geometry import Box, Sensor
 from .places import INSIDE_APART_M, PlaceConfig, PlaceState, apart_count, held
+from .rooms import RoomConfig
 from .tracks import Track
 
 SEEN_N = 3
@@ -55,6 +56,7 @@ class FloorConfig:
     box: Box | None = None
     sensors: Mapping[str, Sensor] = field(default_factory=dict)
     places: tuple[PlaceConfig, ...] = ()
+    rooms: tuple[RoomConfig, ...] = ()
     hold_s: float = HOLD_S
     exit_after_s: float = EXIT_AFTER_S
 
@@ -66,6 +68,12 @@ class FloorConfig:
         ids = [p.id for p in self.places]
         if len(set(ids)) != len(ids):
             raise ValueError("place ids must be unique")
+        room_ids = {r.id for r in self.rooms}
+        if len(room_ids) != len(self.rooms):
+            raise ValueError("room ids must be unique")
+        for sensor_id, sensor in self.sensors.items():
+            if not sensor.rooms <= room_ids:
+                raise ValueError(f"sensor {sensor_id} names a room that does not exist")
 
 
 @dataclass(frozen=True)

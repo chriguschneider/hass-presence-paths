@@ -47,6 +47,7 @@ from custom_components.silly_walks.engine.recording import (
     step_from_json,
     step_to_json,
 )
+from custom_components.silly_walks.engine.rooms import RoomConfig
 from scripts import replay
 
 from .conftest import FakeUpstream
@@ -573,6 +574,23 @@ def test_config_and_steps_round_trip() -> None:
         exit_after_s=3600.0,
     )
     assert config_from_json(json.loads(json.dumps(config_to_json(config)))) == config
+
+    # A floor without rooms writes no room keys; a header without them reads.
+    header = config_to_json(config)
+    assert "rooms" not in header
+    assert all("rooms" not in s for s in header["sensors"].values())
+
+    with_rooms = FloorConfig(
+        sensors={"a": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"y", "x"}))},
+        rooms=(
+            RoomConfig("x", (Box(0.0, 0.0, 1.0, 1.0), Box(1.0, 0.0, 2.0, 1.0))),
+            RoomConfig("y", (Box(2.0, 0.0, 3.0, 1.0),)),
+        ),
+    )
+    raw = json.loads(json.dumps(config_to_json(with_rooms)))
+    assert raw["sensors"]["a"]["rooms"] == ["x", "y"]
+    assert raw["rooms"][0]["id"] == "x"
+    assert config_from_json(raw) == with_rooms
 
     step = Step(
         1767225600.25,

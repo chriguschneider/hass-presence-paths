@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 Point = tuple[float, float]
+
+# A sighting this close to a room its sensor sees still counts (metres).
+ROOM_MARGIN_M = 0.5
 
 
 @dataclass(frozen=True)
@@ -74,17 +77,34 @@ class Sensor:
 
     pose: Pose
     ignore: tuple[Box, ...] = ()
+    # Ids of the rooms the sensor sees. Empty means everywhere.
+    rooms: frozenset[str] = frozenset()
+
+
+def _in_seen_room(
+    point: Point, seen: frozenset[str], rooms: Mapping[str, Callable[[Point], float]]
+) -> bool:
+    """The room rule for a sensor with rooms (docs/engine.md, section 1)."""
+    distances = {room_id: distance(point) for room_id, distance in rooms.items()}
+    seen_distances = [d for room_id, d in distances.items() if room_id in seen]
+    if any(d == 0.0 for d in seen_distances):
+        return True
+    if any(d == 0.0 for d in distances.values()):
+        return False
+    return any(d <= ROOM_MARGIN_M for d in seen_distances)
 
 
 def to_plan(
     sightings: Iterable[Sighting],
     sensors: Mapping[str, Sensor],
     floor: Box | None = None,
+    rooms: Mapping[str, Callable[[Point], float]] | None = None,
 ) -> list[Sighting]:
     """Sightings in plan coordinates, without the dropped ones.
 
-    A sighting is dropped outside `floor` (if set), inside an ignore box of
-    the sensor that saw it, or when its sensor has no pose.
+    A sighting is dropped outside `floor` (if set), by the room rule (only for
+    a sensor with rooms; `rooms` maps a room id to its distance function), inside
+    an ignore box of the sensor that saw it, or when its sensor has no pose.
     """
     placed: list[Sighting] = []
     for sighting in sightings:
@@ -93,6 +113,8 @@ def to_plan(
             continue
         point = sensor.pose.to_plan(sighting.x, sighting.y)
         if floor is not None and not floor.contains(point):
+            continue
+        if sensor.rooms and not _in_seen_room(point, sensor.rooms, rooms or {}):
             continue
         if any(box.contains(point) for box in sensor.ignore):
             continue
