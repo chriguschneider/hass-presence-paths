@@ -237,6 +237,58 @@ def test_offline_sensor_of_another_place_changes_nothing() -> None:
     assert states[100].occupied
 
 
+def test_restored_empty_is_unknown_until_the_sensor_connects() -> None:
+    states = run(
+        Place(_desk(sensors=frozenset({"a", "b"})), EMPTY),
+        Scene(),
+        20,
+        waiting=lambda t: {"a"} if t < 10 else (),
+    )
+    for t in range(10):
+        assert states[t].occupied is None
+        assert states[t].reason is Reason.UNKNOWN
+    # The restored state applies as soon as the sensor is there.
+    assert states[10].occupied is False
+    assert states[10].count == 0
+    assert states[10].reason is Reason.EMERGENCY_EXIT
+
+
+def test_restored_occupied_stays_occupied_while_waiting() -> None:
+    held = {"count": 1, "since": 0.0, "last_seen": 0.0, "reason": "path_out"}
+    states = run(
+        Place(_desk(sensors=frozenset({"a"})), held),
+        Scene(),
+        60,
+        waiting=lambda _t: {"a"},
+    )
+    assert all(states[t].occupied for t in range(61))
+    assert states[60].reason is Reason.HELD
+
+
+def test_another_sensor_seeing_someone_inside_while_waiting() -> None:
+    alex = person(stand((0.5, 0.5), 5, 30), sensors=("b",))
+    states = run(
+        Place(_desk(sensors=frozenset({"a", "b"})), EMPTY),
+        Scene(alex),
+        30,
+        waiting=lambda _t: {"a"},
+    )
+    assert states[4].occupied is None
+    assert states[5].occupied
+    assert states[5].reason is Reason.SEEN
+    assert states[5].last_seen == 5
+
+
+def test_waiting_sensor_of_another_place_changes_nothing() -> None:
+    states = run(
+        Place(_desk(sensors=frozenset({"a"})), EMPTY),
+        Scene(),
+        3,
+        waiting=lambda _t: {"c"},
+    )
+    assert states[0].occupied is False
+
+
 def test_without_saved_state_unknown_until_seen() -> None:
     alex = person(walk([(5.5, 0.5), (0.5, 0.5)], 50), stand((0.5, 0.5), 55, 80))
     states = run(Place(_desk()), Scene(alex), 80)

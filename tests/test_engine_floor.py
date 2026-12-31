@@ -203,6 +203,26 @@ def test_offline_sensor_makes_an_empty_floor_unknown() -> None:
     assert floor[320].reason is FloorReason.UNKNOWN
 
 
+def test_a_sensor_not_connected_yet_makes_an_empty_floor_unknown() -> None:
+    # Restored empty floor and places, sensor "b" answers at 30 s.
+    states = _run(Scene(), 40, waiting=lambda t: {"b"} if t < 30 else ())
+    for t in range(30):
+        assert states[t].floor.occupied is None
+        assert states[t].floor.reason is FloorReason.UNKNOWN
+        assert states[t].places["desk"].occupied is None
+    assert states[30].floor.occupied is False
+    assert states[30].places["desk"].occupied is False
+    assert states[30].places["bed"].occupied is False
+
+
+def test_a_sensor_not_connected_yet_keeps_an_occupied_floor() -> None:
+    held = {**EMPTY, "count": 1, "reason": "path_out"}
+    engine = Engine(CONFIG, {"places": {"desk": held, "bed": EMPTY}})
+    states = run_engine(engine, steps(Scene(), 30, POSES, waiting=lambda _t: {"a"}))
+    assert all(states[t].floor.occupied for t in range(31))
+    assert states[30].floor.reason is FloorReason.PLACE
+
+
 def test_an_unknown_place_makes_an_empty_floor_unknown() -> None:
     # No saved state: the bed is unknown until its exit time.
     states = run_engine(Engine(CONFIG), steps(Scene(), 10, POSES))

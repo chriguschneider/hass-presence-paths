@@ -100,6 +100,7 @@ def run(
     home: int | None | Callable[[int], int | None] = None,
     witness: Callable[[int], bool] = lambda _t: False,
     offline: Callable[[int], Collection[str]] = lambda _t: (),
+    waiting: Callable[[int], Collection[str]] = lambda _t: (),
 ) -> dict[int, PlaceState]:
     """Step `place` through the scene from 0 to `end`, one step per second."""
     tracker = Tracker()
@@ -108,7 +109,12 @@ def run(
         tracks = tracker.step(float(t), scene.points(t))
         h = home(t) if callable(home) else home
         states[t] = place.step(
-            float(t), tracks, home=h, witness=witness(t), offline=offline(t)
+            float(t),
+            tracks,
+            home=h,
+            witness=witness(t),
+            offline=offline(t),
+            waiting=waiting(t),
         )
     return states
 
@@ -149,6 +155,7 @@ def steps(
     witnesses: Callable[[int], Collection[str]] = lambda _t: (),
     offline: Callable[[int], Collection[str]] = lambda _t: (),
     door_closed: Callable[[int], bool | None] = lambda _t: None,
+    waiting: Callable[[int], Collection[str]] = lambda _t: (),
 ) -> Iterator[Step]:
     """Engine steps from `start` to `end`, one per second.
 
@@ -173,6 +180,7 @@ def steps(
             witnesses=frozenset(witnesses(t)),
             offline=frozenset(offline(t)),
             door_closed=door_closed(t),
+            waiting=frozenset(waiting(t)),
         )
 
 
