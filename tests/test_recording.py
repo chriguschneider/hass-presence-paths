@@ -452,6 +452,104 @@ async def test_replay_finds_a_difference(
     assert out.strip().endswith("differences")
 
 
+async def test_a_write_failure_ends_the_recording(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    recording = coordinator.recording
+    assert recording is not None
+
+    with patch.object(recorder, "_append", side_effect=OSError("disk full")):
+        await _run(hass, freezer, 3, mock_upstream, AT_DESK)
+        assert recording.failed
+        # The next step notices and ends the recording.
+        await _run(hass, freezer, 2, mock_upstream, AT_DESK)
+
+    assert coordinator.recording is None
+    assert hass.states.get(RECORDING).state == "off"
+    assert "cannot be written" in caplog.text
+    assert "disk full" in caplog.text
+    # Nothing but the header was written, and later steps are not queued.
+    assert len(_lines(_file(coordinator, config_dir))) == 1
+
+
+async def _recorded(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    upstream: FakeUpstream,
+    config_dir: Path,
+) -> tuple[Path, list[str]]:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _scene(hass, freezer, upstream)
+    await _stop(hass, entry)
+    path = _file(coordinator, config_dir)
+    return path, path.read_text().splitlines(keepends=True)
+
+
+async def test_replay_of_an_empty_file(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    path, _lines_ = await _recorded(hass, freezer, mock_upstream, config_dir)
+    path.write_text("")
+    with pytest.raises(SystemExit) as err:
+        replay.main([str(path)])
+    assert "empty or cut" in str(err.value)
+
+
+async def test_replay_of_a_cut_header(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    path, lines = await _recorded(hass, freezer, mock_upstream, config_dir)
+    path.write_text(lines[0][: len(lines[0]) // 2])
+    with pytest.raises(SystemExit) as err:
+        replay.main([str(path), "--compare"])
+    assert "empty or cut" in str(err.value)
+
+
+async def test_replay_of_a_header_without_config(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    path, lines = await _recorded(hass, freezer, mock_upstream, config_dir)
+    header = json.loads(lines[0])
+    del header["config"]
+    path.write_text(json.dumps(header) + "\n" + "".join(lines[1:]))
+    with pytest.raises(SystemExit) as err:
+        replay.main([str(path)])
+    assert "no config" in str(err.value)
+
+
+async def test_replay_skips_a_cut_last_line(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, lines = await _recorded(hass, freezer, mock_upstream, config_dir)
+    path.write_text("".join(lines[:-1]) + lines[-1][: len(lines[-1]) // 2])
+    assert replay.main([str(path), "--compare"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "no difference"
+    assert f"line {len(lines)} cannot be read" in captured.err
+
+
 def test_config_and_steps_round_trip() -> None:
     config = FloorConfig(
         box=Box(0.0, 0.0, 10.0, 6.0),

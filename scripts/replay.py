@@ -56,9 +56,13 @@ def replay(path: Path) -> Iterator[tuple[float, dict[str, Any], dict[str, Any]]]
     """(time, recorded changes, replayed changes) for every step of `path`."""
     engine_mod, recording = _engine()
     lines = _lines(path)
-    header = next(lines)
+    header = next(lines, None)
+    if not isinstance(header, dict):
+        raise SystemExit(f"{path}: no readable first line, the file is empty or cut")
     if header.get("format") != recording.FORMAT:
         raise SystemExit(f"unknown format {header.get('format')!r}")
+    if not isinstance(header.get("config"), dict):
+        raise SystemExit(f"{path}: the first line has no config")
     engine = engine_mod.Engine(
         recording.config_from_json(header["config"]), header.get("snapshot")
     )
