@@ -23,6 +23,12 @@ through the actions into a temporary config folder, then replays the file
 with `scripts/replay.py --compare`. Its sensor and place have ids that differ
 from their names, so a name that leaks into the file is found.
 
+`test_connection.py` uses the same study with a saved state. Sources can
+start disconnected (`mock_upstream.connect_on_start = False`), connect late,
+go offline or send unreadable data (`set_unreadable`); the entities' state
+history shows that an empty place never turns *off* meanwhile. One test runs
+the real Shelly source against the fake device of `test_source_shelly.py`.
+
 ## Fixtures
 
 Scenes in `tests/fixtures/` are **synthetic**: invented rooms and people,
