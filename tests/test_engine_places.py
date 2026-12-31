@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.silly_walks.engine import Engine, known_places
+from custom_components.silly_walks.engine.floor import FloorConfig
 from custom_components.silly_walks.engine.geometry import Box
 from custom_components.silly_walks.engine.places import (
+    NEW_PLACE_EMPTY_S,
     Place,
     PlaceConfig,
     Reason,
@@ -359,3 +362,76 @@ def test_a_place_needs_an_emergency_exit_time() -> None:
         PlaceConfig(id="desk", box=DESK)  # type: ignore[call-arg]
     with pytest.raises(ValueError):
         PlaceConfig(id="desk", box=DESK, exit_after_s=0)
+
+
+# Issue #37: a place that never had a state.
+NEW = int(NEW_PLACE_EMPTY_S)
+
+
+def test_a_new_place_is_empty_after_ten_quiet_minutes() -> None:
+    states = run(Place(_bed(), new=True), Scene(), NEW)
+    assert all(states[t].occupied is None for t in range(NEW))
+    assert states[NEW].occupied is False
+    assert states[NEW].reason is Reason.EMERGENCY_EXIT
+
+
+def test_a_lost_state_still_waits_for_the_exit_time() -> None:
+    states = run(Place(_bed()), Scene(), NEW + 10)
+    assert states[NEW + 10].occupied is None
+
+
+def test_a_new_place_with_a_shorter_exit_time_uses_it() -> None:
+    states = run(Place(_desk(exit_after_s=300), new=True), Scene(), 300)
+    assert states[299].occupied is None
+    assert states[300].occupied is False
+
+
+@pytest.mark.parametrize(
+    "interruption",
+    [
+        {"witness": lambda t: t == 100},
+        {"offline": lambda t: {"a"} if t == 100 else ()},
+        {"waiting": lambda t: {"a"} if t <= 100 else ()},
+    ],
+    ids=["witness", "offline", "waiting"],
+)
+def test_the_ten_minutes_need_sensors_online_and_no_witness(interruption) -> None:
+    place = Place(_bed(sensors=frozenset({"a"})), new=True)
+    states = run(place, Scene(), 101 + NEW, **interruption)
+    # The ten minutes start again after the interruption at 100 s.
+    assert states[99 + NEW].occupied is None
+    assert states[101 + NEW].occupied is False
+
+
+def test_someone_seen_in_a_new_place_counts_as_always() -> None:
+    alex = person(*_sit_at_desk(until=35))
+    states = run(Place(_desk(), new=True), Scene(alex), 40)
+    assert states[40].occupied
+    assert states[40].count == 1
+
+
+def test_a_new_place_stays_new_across_a_restart() -> None:
+    first = Place(_bed(), new=True)
+    run(first, Scene(), 100)
+    saved = first.snapshot()
+    assert saved["new"] is True
+    assert known_places({"places": {"bed": saved, "desk": EMPTY}}) == {"desk"}
+
+    again = Place(_bed(), saved)
+    states = run(again, Scene(), NEW)
+    assert states[NEW].occupied is False
+    assert "new" not in again.snapshot()
+
+
+def test_the_engine_knows_which_places_are_new() -> None:
+    config = FloorConfig(
+        box=None,
+        sensors={},
+        places=(_desk(exit_after_s=8 * 3600), _bed()),
+    )
+    # Neither saved nor known: the bed is new, the desk had a state once.
+    engine = Engine(config, None, known={"desk"})
+    for t in range(NEW + 1):
+        state = engine.step(float(t), [])
+    assert state.places["bed"].occupied is False
+    assert state.places["desk"].occupied is None

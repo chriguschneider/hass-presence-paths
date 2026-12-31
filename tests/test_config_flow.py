@@ -35,3 +35,15 @@ async def test_second_floor_is_allowed_same_name_is_not(hass: HomeAssistant) -> 
     again = await _add_floor(hass, "Top floor")
     assert again["type"] is FlowResultType.ABORT
     assert again["reason"] == "already_configured"
+
+
+async def test_a_renamed_floor_is_compared_by_its_title(hass: HomeAssistant) -> None:
+    created = await _add_floor(hass, "Top floor")
+    entry = hass.config_entries.async_get_entry(created["result"].entry_id)
+    hass.config_entries.async_update_entry(entry, title="Attic")
+
+    # data still says "Top floor"; the floor is called Attic now.
+    assert (await _add_floor(hass, "Top floor"))["type"] is FlowResultType.CREATE_ENTRY
+    again = await _add_floor(hass, "Attic")
+    assert again["type"] is FlowResultType.ABORT
+    assert again["reason"] == "already_configured"

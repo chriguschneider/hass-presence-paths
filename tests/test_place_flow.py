@@ -573,3 +573,54 @@ async def test_invalid_subentry_gets_a_repair_and_the_entry_loads(
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_a_floor_box_that_leaves_places_out_asks_first(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    entry = await _setup(
+        hass,
+        floor(
+            hass,
+            sensor("study", "Study"),
+            place("desk", "Desk", **{CONF_BOX: _box(1.0, 1.0, 2.0, 2.0)}),
+            place("bed", "Bed", **{CONF_BOX: _box(5.0, 1.0, 7.0, 3.0)}),
+            place("shower", "Shower", **{CONF_BOX: _box(9.0, 1.0, 10.0, 2.0)}),
+        ),
+    )
+    floor_box = {CONF_X_FROM: 0.0, CONF_Y_FROM: 0.0, CONF_X_TO: 6.0, CONF_Y_TO: 5.0}
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], floor_box
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "floor_outside"
+    assert result["description_placeholders"] == {"places": "Bed, Shower"}
+    assert CONF_FLOOR_BOX not in entry.data
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_FLOOR_BOX] == floor_box
+    await hass.async_block_till_done()
+
+    # The same box again does not ask again.
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], floor_box
+    )
+    assert result["reason"] == "reconfigure_successful"
+
+
+async def test_a_floor_box_around_every_place_does_not_ask(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    entry = await _setup(
+        hass, floor(hass, sensor("study", "Study"), place("desk", "Desk"))
+    )
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_X_FROM: -1.0, CONF_Y_FROM: -1.0, CONF_X_TO: 6.0, CONF_Y_TO: 5.0},
+    )
+    assert result["reason"] == "reconfigure_successful"

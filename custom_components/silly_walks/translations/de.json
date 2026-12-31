@@ -29,6 +29,10 @@
           "people": "Ihre Handys sagen, wie viele Personen zu Hause sind.",
           "guests": "Einschalten, solange Gäste oder Kinder ohne Handy da sind."
         }
+      },
+      "floor_outside": {
+        "title": "Orte ausserhalb des Stockwerks",
+        "description": "Diese Orte liegen nicht ganz im neuen Rechteck des Stockwerks: {places}. Sichtungen ausserhalb des Stockwerks werden verworfen, diese Teile sehen also nie jemanden. Absenden, um das Stockwerk trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
       }
     },
     "error": {
@@ -112,16 +116,17 @@
       "step": {
         "user": {
           "title": "Ort hinzufügen",
-          "description": "Was für ein Ort ist es? Die Art füllt nur das nächste Formular aus; dort lässt sich jeder Wert ändern.",
+          "description": "Was für ein Ort ist es? Die Art füllt das nächste Formular aus, dort lässt sich jeder Wert ändern. Werte, die du behältst, folgen der Art, wenn ihre Vorgaben besser werden.",
           "data": {
             "kind": "Art"
           }
         },
         "details": {
           "title": "Der Ort",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Ein Zeuge, der an ist, hält ihn belegt.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Ein Zeuge, der an ist, hält ihn belegt. Ein neuer Ort ist bis zu 10 Minuten unbekannt, bis seine Sensoren gesehen haben, dass niemand darin ist.",
           "data": {
             "name": "Name",
+            "kind": "Art",
             "x_from": "x von",
             "y_from": "y von",
             "x_to": "x bis",
@@ -132,6 +137,7 @@
             "exit_after": "Notausgangszeit"
           },
           "data_description": {
+            "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, folgen der Art, wenn ihre Vorgaben besser werden.",
             "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
             "sensors": "Der Ort ist unbekannt, solange einer dieser Sensoren offline ist.",
             "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Ein Zeuge hält einen Ort belegt, er belegt ihn nie.",

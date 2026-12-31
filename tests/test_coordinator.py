@@ -28,6 +28,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 from custom_components.silly_walks.const import (
     CONF_BOX,
     CONF_DOOR,
+    CONF_EXIT_AFTER_S,
     CONF_GUESTS,
     CONF_HEADING,
     CONF_PEOPLE,
@@ -391,3 +392,43 @@ async def test_diagnostics_have_states_and_no_positions(
     for value in AT_DESK:
         assert str(value) not in dumped
     assert not _keys(data) & {"x", "y", "tracks", "sightings"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "occupied"),
+    [
+        # Never had a state: empty after 10 minutes.
+        (None, False),
+        # A state that is too old to restore still says the place is known.
+        ({"count": 1, "reason": "path_out"}, None),
+    ],
+    ids=["new", "too_old"],
+)
+async def test_a_new_place_is_empty_after_ten_minutes(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream,
+    stored: dict[str, Any] | None,
+    occupied: bool | None,
+) -> None:
+    entry = _study(hass, _desk(**{CONF_EXIT_AFTER_S: 12 * 3600.0}))
+    if stored is not None:
+        old = dt_util.utcnow().timestamp() - 13 * 3600
+        hass_storage[storage_key(entry)] = {
+            "version": 1,
+            "minor_version": 1,
+            "key": storage_key(entry),
+            "data": {
+                "saved_at": old,
+                "engine": {
+                    "places": {
+                        "desk": {**stored, "since": old, "last_seen": old}
+                    }
+                },
+            },
+        }
+    coordinator = await _setup(hass, entry)
+    assert _desk_state(coordinator)["occupied"] is None
+    await _run(hass, freezer, 610, every=10)
+    assert _desk_state(coordinator)["occupied"] is occupied

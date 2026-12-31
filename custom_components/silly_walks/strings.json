@@ -29,6 +29,10 @@
           "people": "Their phones tell how many people are at home.",
           "guests": "Switch this on while guests or children without a phone are here."
         }
+      },
+      "floor_outside": {
+        "title": "Places outside the floor",
+        "description": "These places are not completely inside the new box of the floor: {places}. Sightings outside the floor's box are dropped, so those parts never see anybody. Submit to save the floor anyway, or close this dialog to save nothing."
       }
     },
     "error": {
@@ -112,16 +116,17 @@
       "step": {
         "user": {
           "title": "Add a place",
-          "description": "What kind of place is it? The kind only fills in the next form; every value can be changed there.",
+          "description": "What kind of place is it? The kind fills in the next form, and every value can be changed there. Values you keep follow the kind if its defaults improve.",
           "data": {
             "kind": "Kind"
           }
         },
         "details": {
           "title": "The place",
-          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. A witness that is on keeps it occupied.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. A witness that is on keeps it occupied. A new place is unknown for up to 10 minutes, until its sensors have seen that nobody is inside.",
           "data": {
             "name": "Name",
+            "kind": "Kind",
             "x_from": "x from",
             "y_from": "y from",
             "x_to": "x to",
@@ -132,6 +137,7 @@
             "exit_after": "Emergency exit time"
           },
           "data_description": {
+            "kind": "Changing the kind keeps the values in this form. Values equal to the kind's defaults follow the kind if its defaults improve.",
             "capacity": "How many people the place counts at most, from 1 to 6.",
             "sensors": "The place is unknown while one of these sensors is offline.",
             "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. A witness keeps a place occupied, it never makes it occupied.",
