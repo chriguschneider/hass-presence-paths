@@ -23,16 +23,16 @@ What you expected to happen.
 
 ## Logs
 
-Relevant lines from Settings → System → Logs (filter for `presence_paths`).
+Relevant lines from Settings → System → Logs (filter for `silly_walks`).
 For more detail, enable debug logging first: Settings → Devices & services →
-Presence Paths → ⋮ → *Enable debug logging*, reproduce the problem, then disable it
+Silly Walks → ⋮ → *Enable debug logging*, reproduce the problem, then disable it
 again (the log file downloads).
 
 ## Environment
 
 - **Home Assistant version**: (e.g., 2026.10.0)
 - **Integration version**: (e.g., 0.1.0)
-- **Diagnostics**: Settings → Devices & services → Presence Paths → ⋮ →
+- **Diagnostics**: Settings → Devices & services → Silly Walks → ⋮ →
   *Download diagnostics*, and attach the file here. Secrets and location are
   redacted; have a look before you upload it.
 

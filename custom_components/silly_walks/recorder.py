@@ -1,7 +1,7 @@
 """A recording of what the engine got as input (issue #14, ADR-0006).
 
 Only made when the user starts one (ADR-0002). One JSON line per step goes to
-``<config>/presence_paths/recordings/``; the format is in
+``<config>/silly_walks/recordings/``; the format is in
 ``engine/recording.py``. Lines are collected on the event loop and appended
 in the executor, one write at a time, so their order holds.
 """

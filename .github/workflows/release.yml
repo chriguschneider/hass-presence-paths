@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           version="${tag#v}"
-          declared="$(python -c 'import json,pathlib;print(json.loads(pathlib.Path("custom_components/presence_paths/manifest.json").read_text(encoding="utf-8"))["version"])')"
+          declared="$(python -c 'import json,pathlib;print(json.loads(pathlib.Path("custom_components/silly_walks/manifest.json").read_text(encoding="utf-8"))["version"])')"
           if [ "$version" != "$declared" ]; then
             echo "::error::Tag $tag declares version $version, but manifest.json says $declared."
             exit 1
@@ -149,31 +149,31 @@ jobs:
       - name: Package the integration
         run: |
           set -euo pipefail
-          cd custom_components/presence_paths
+          cd custom_components/silly_walks
           # -X drops extra file attributes, keeping the archive reproducible.
           # __pycache__ can exist by now: the test step above ran pytest.
-          zip -r -X "$GITHUB_WORKSPACE/presence_paths.zip" . \
+          zip -r -X "$GITHUB_WORKSPACE/silly_walks.zip" . \
             -x '*__pycache__*' -x '*.pyc'
 
       - name: Verify the zip layout
         run: |
           set -euo pipefail
-          unzip -l presence_paths.zip
-          if ! unzip -Z1 presence_paths.zip | sed 's|^\./||' | grep -qx 'manifest.json'; then
+          unzip -l silly_walks.zip
+          if ! unzip -Z1 silly_walks.zip | sed 's|^\./||' | grep -qx 'manifest.json'; then
             echo "::error::manifest.json is not at the root of the zip."
             exit 1
           fi
-          if unzip -Z1 presence_paths.zip | grep -q '__pycache__'; then
+          if unzip -Z1 silly_walks.zip | grep -q '__pycache__'; then
             echo "::error::__pycache__ leaked into the release asset."
             exit 1
           fi
           # Exactly the tracked files of the integration, subfolders included
           # (brand/, translations/, a bundled frontend/): a missing file breaks
           # installs, an extra one is something nobody reviewed.
-          (cd custom_components/presence_paths && git ls-files | sort) > expected.txt
-          unzip -Z1 presence_paths.zip | sed 's|^\./||' | grep -v '/$' | sort > actual.txt
+          (cd custom_components/silly_walks && git ls-files | sort) > expected.txt
+          unzip -Z1 silly_walks.zip | sed 's|^\./||' | grep -v '/$' | sort > actual.txt
           if ! diff -u expected.txt actual.txt; then
-            echo "::error::The zip does not hold exactly the tracked files of custom_components/presence_paths (diff above)."
+            echo "::error::The zip does not hold exactly the tracked files of custom_components/silly_walks (diff above)."
             exit 1
           fi
 
@@ -187,4 +187,4 @@ jobs:
             --title "$TITLE" \
             --notes-file release-notes.md \
             --verify-tag \
-            presence_paths.zip
+            silly_walks.zip

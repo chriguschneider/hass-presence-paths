@@ -38,7 +38,7 @@ jobs:
         with:
           # No `ignore:` on purpose: HACS default-store inclusion requires
           # this action to pass "without any errors or ignores". The brands
-          # check is satisfied by custom_components/presence_paths/brand/.
+          # check is satisfied by custom_components/silly_walks/brand/.
           category: integration
 
   python:

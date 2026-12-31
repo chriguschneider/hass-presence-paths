@@ -17,19 +17,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks.const import (
     CONF_BOX,
     DOMAIN,
     SUBENTRY_PLACE,
 )
-from custom_components.presence_paths.engine.places import Reason
-from custom_components.presence_paths.sensor import REASONS
+from custom_components.silly_walks.engine.places import Reason
+from custom_components.silly_walks.sensor import REASONS
 
 from .conftest import FakeUpstream
 from .test_coordinator import AT_DESK, AWAY, _box, _desk, _run, _setup, _study
 from .test_model import place
 
-COMPONENT = Path(__file__).parent.parent / "custom_components" / "presence_paths"
+COMPONENT = Path(__file__).parent.parent / "custom_components" / "silly_walks"
 
 DESK = "binary_sensor.desk_occupied"
 FLOOR = "binary_sensor.top_floor_occupied"

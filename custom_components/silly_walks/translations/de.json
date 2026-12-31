@@ -248,7 +248,7 @@
     },
     "recording_full": {
       "title": "Aufzeichnung von {floor} gestoppt",
-      "description": "Die Aufzeichnung von {floor} hat {size} erreicht und wurde gestoppt. Die Datei liegt im Ordner presence_paths/recordings deiner Konfiguration. Lösche, was du nicht mehr brauchst, und starte eine kürzere Aufzeichnung, wenn du eine weitere brauchst."
+      "description": "Die Aufzeichnung von {floor} hat {size} erreicht und wurde gestoppt. Die Datei liegt im Ordner silly_walks/recordings deiner Konfiguration. Lösche, was du nicht mehr brauchst, und starte eine kürzere Aufzeichnung, wenn du eine weitere brauchst."
     }
   },
   "services": {
@@ -279,7 +279,7 @@
   },
   "exceptions": {
     "unknown_floor": {
-      "message": "Das ist kein Stockwerk von Presence Paths."
+      "message": "Das ist kein Stockwerk von Silly Walks."
     },
     "floor_not_loaded": {
       "message": "{floor} ist nicht geladen."

@@ -1,4 +1,4 @@
-"""Diagnostics for Presence Paths (its entry → ⋮ → Download diagnostics).
+"""Diagnostics for Silly Walks (its entry → ⋮ → Download diagnostics).
 
 Users attach this file to bug reports, and bug reports are public: every
 secret and everything that locates the user is redacted. Add new keys to

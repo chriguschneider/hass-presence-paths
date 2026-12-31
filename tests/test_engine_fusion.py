@@ -6,8 +6,8 @@ import itertools
 
 import pytest
 
-from custom_components.presence_paths.engine.fusion import fuse
-from custom_components.presence_paths.engine.geometry import Sighting
+from custom_components.silly_walks.engine.fusion import fuse
+from custom_components.silly_walks.engine.geometry import Sighting
 
 
 def test_two_sensors_close_together_are_one_person_at_the_mean() -> None:

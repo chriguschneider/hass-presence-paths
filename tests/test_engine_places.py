@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.presence_paths.engine.geometry import Box
-from custom_components.presence_paths.engine.places import (
+from custom_components.silly_walks.engine.geometry import Box
+from custom_components.silly_walks.engine.places import (
     Place,
     PlaceConfig,
     Reason,

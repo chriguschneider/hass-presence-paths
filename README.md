@@ -1,26 +1,26 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/chriguschneider/hass-presence-paths/master/docs/images/icon.svg" alt="Presence Paths icon: a path leading to an occupied place" width="120" />
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/icon.svg" alt="Silly Walks icon: a figure in a bowler hat, one leg thrown high, on a dotted path" width="120" />
 </p>
 
-<h1 align="center">Presence Paths</h1>
+<h1 align="center">Silly Walks</h1>
 
-<p align="center"><strong>Follows people across several mmWave sensors and keeps a place occupied until someone is seen leaving it.</strong></p>
+<p align="center"><strong>Room presence for Home Assistant.</strong><br/>Follows people across several mmWave sensors and keeps a place occupied until someone is seen leaving it.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
   <a href="https://hacs.xyz/"><img alt="HACS Custom" src="https://img.shields.io/badge/HACS-Custom-orange.svg" /></a>
-  <a href="https://github.com/chriguschneider/hass-presence-paths/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/chriguschneider/hass-presence-paths/total" /></a>
-  <a href="https://github.com/chriguschneider/hass-presence-paths/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/chriguschneider/hass-presence-paths/ci.yml?branch=master&label=CI" /></a>
-  <a href="https://github.com/chriguschneider/hass-presence-paths/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-presence-paths" /></a>
-  <a href="https://github.com/chriguschneider/hass-presence-paths/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/chriguschneider/hass-presence-paths" /></a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/chriguschneider/hass-silly-walks/total" /></a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/chriguschneider/hass-silly-walks/ci.yml?branch=master&label=CI" /></a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-silly-walks" /></a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/chriguschneider/hass-silly-walks" /></a>
   <a href="https://buymeacoffee.com/chriguschneider"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg" /></a>
   <a href="#ai-assisted-development"><img alt="AI Assisted" src="https://img.shields.io/badge/AI-assisted-2196F3.svg" /></a>
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-presence-paths&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS" /></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-silly-walks&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS" /></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/chriguschneider/hass-presence-paths/issues">Issues</a>
+  <a href="https://github.com/chriguschneider/hass-silly-walks/issues">Issues</a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -28,7 +28,7 @@
 ## What it does
 
 Presence sensors lose people who sit or lie still, and the light goes out on
-them. Presence Paths fixes that by following where people go: whoever sat down
+them. Silly Walks fixes that by following where people go: whoever sat down
 at the desk is still there until somebody is seen walking away from it.
 
 - **Several sensors, one picture.** Sensors that see the same person are
@@ -42,15 +42,15 @@ at the desk is still there until somebody is seen walking away from it.
 - **Honest.** If a sensor is offline, its places are *unknown*, not empty.
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
-> **Status: early development.** The repository holds the plan and an empty
-> skeleton. The integration can be added but does nothing yet, and there is no
-> release. How it will work is written down in [`docs/adr/`](docs/adr/).
+> **Status: early development.** It runs in one home, on one floor with four
+> sensors, and there is no release yet. Settings and names can still change.
+> How it works and why is written down in [`docs/adr/`](docs/adr/).
 
 ### Supported sensors
 
-| Sensor | Planned |
+| Sensor | Supported |
 |---|---|
-| Shelly Presence Gen4 on Wi-Fi | first version |
+| Shelly Presence Gen4 on Wi-Fi | yes |
 | Other radars that report x/y per person (for example LD2450 with ESPHome) | maybe later |
 | Motion sensors, distance-only radars, sensors that only report zones | no, they do not say where someone is |
 
@@ -59,20 +59,30 @@ at the desk is still there until somebody is seen walking away from it.
 ### HACS (recommended)
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
-   `https://github.com/chriguschneider/hass-presence-paths` as type *Integration*.
-2. Download **Presence Paths** and restart Home Assistant.
-3. Settings → Devices & services → **Add integration** → *Presence Paths*.
+   `https://github.com/chriguschneider/hass-silly-walks` as type *Integration*.
+2. Download **Silly Walks** and restart Home Assistant.
+3. Settings → Devices & services → **Add integration** → *Silly Walks*.
 
 ### Manual
 
-Copy `custom_components/presence_paths/` into your Home Assistant
+Copy `custom_components/silly_walks/` into your Home Assistant
 `config/custom_components/` folder and restart.
 
 ## Configuration
 
-Each floor is one entry. You will add its sensors (where they hang and where
-they look), its places and its exits in the UI. This section grows with the
-features.
+Each floor is one entry. Everything is set up in the UI, in metres on a plan
+of your own: pick a corner as zero, x to the right and y upwards.
+
+1. **Floor.** Its name. Optional: a box around it, a door contact, the people
+   who live here and a switch for guests or children without a phone.
+2. **Sensors.** On the floor's page, *Add sensor*: the host, where it hangs and
+   where it looks. Ignore boxes leave out what it sees through a wall or in a
+   mirror.
+3. **Places.** *Add place*: a box, the sensors that cover it and how many people
+   fit. Choosing bed, desk or shower fills in sensible times.
+
+*Witnesses* keep a place occupied while they are on, for example a PC in use or
+steam in the shower. They never empty it.
 
 ## Entities
 
@@ -116,13 +126,13 @@ replay it. It is off by default and never starts on its own.
 > a public issue.** Describe what went wrong instead, or quote what
 > `scripts/replay.py` prints.
 
-- Start: Developer tools → Actions → *Presence Paths: Start recording*,
+- Start: Developer tools → Actions → *Silly Walks: Start recording*,
   choose the floor and a duration from 1 minute to 24 hours (1 hour by
   default). Only an administrator may run it.
-- Stop: *Presence Paths: Stop recording*. The end time, a restart and a
+- Stop: *Silly Walks: Stop recording*. The end time, a restart and a
   reload of the floor also end it. At 200 MB it stops and a repair says so.
 - The floor's *Recording* sensor shows whether one runs and when it ends.
-- Files: `<config>/presence_paths/recordings/`, one JSON line per second.
+- Files: `<config>/silly_walks/recordings/`, one JSON line per second.
   The first line holds the floor's configuration without hosts and names.
   They are never deleted for you.
 

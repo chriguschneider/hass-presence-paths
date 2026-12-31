@@ -1,4 +1,4 @@
-# Tooling config for Presence Paths.
+# Tooling config for Silly Walks.
 # No build system: this repo ships the integration as source.
 
 [tool.ruff]

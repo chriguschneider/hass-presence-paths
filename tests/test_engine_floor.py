@@ -11,10 +11,10 @@ import time
 
 import pytest
 
-from custom_components.presence_paths.engine import Engine
-from custom_components.presence_paths.engine.floor import FloorConfig, FloorReason
-from custom_components.presence_paths.engine.geometry import Box, Pose, Sensor
-from custom_components.presence_paths.engine.places import PlaceConfig
+from custom_components.silly_walks.engine import Engine
+from custom_components.silly_walks.engine.floor import FloorConfig, FloorReason
+from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
+from custom_components.silly_walks.engine.places import PlaceConfig
 
 from .scenes import Periodic, Scene, person, run_engine, stand, steps, walk
 

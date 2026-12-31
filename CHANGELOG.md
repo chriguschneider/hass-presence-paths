@@ -9,6 +9,13 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- **The integration is now called Silly Walks**, with a new icon. The domain is
+  `silly_walks`, the repository `hass-silly-walks`. Nothing was released under
+  the old name, Presence Paths, so there is no migration: a floor that was set
+  up from the repository has to be added again.
+
 ### Added
 
 - Add, change and remove Shelly Presence Gen4 sensors on a floor's page:
@@ -78,5 +85,5 @@ release notes.
   process, CI, release workflow and opt-in agent automation.
 - An empty integration that can be added once per floor.
 
-[Unreleased]: https://github.com/chriguschneider/hass-presence-paths/compare/v0.0.1...HEAD
-[v0.0.1]: https://github.com/chriguschneider/hass-presence-paths/releases/tag/v0.0.1
+[Unreleased]: https://github.com/chriguschneider/hass-silly-walks/compare/v0.0.1...HEAD
+[v0.0.1]: https://github.com/chriguschneider/hass-silly-walks/releases/tag/v0.0.1

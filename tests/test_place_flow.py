@@ -16,7 +16,7 @@ from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks.const import (
     CONF_ADVANCED,
     CONF_BOX,
     CONF_CAPACITY,

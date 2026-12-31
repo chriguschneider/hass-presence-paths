@@ -215,6 +215,6 @@ agent will hit a missing dependency and open a "Blocked" draft.
 1. Install the Claude GitHub App on this repository
    (https://github.com/apps/claude), or extend the existing installation
    under https://github.com/settings/installations.
-2. `gh secret set CLAUDE_CODE_OAUTH_TOKEN -R chriguschneider/hass-presence-paths`
+2. `gh secret set CLAUDE_CODE_OAUTH_TOKEN -R chriguschneider/hass-silly-walks`
    (token from `claude setup-token`; never paste it into a chat).
 3. Optional: SonarCloud project + `SONAR_TOKEN`.

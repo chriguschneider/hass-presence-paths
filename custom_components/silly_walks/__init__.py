@@ -1,4 +1,4 @@
-"""The Presence Paths integration."""
+"""The Silly Walks integration."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
-    """Set up Presence Paths from a config entry."""
+    """Set up Silly Walks from a config entry."""
     model = build(entry)
     _async_update_issues(hass, entry, model)
     store = _store(hass, entry)

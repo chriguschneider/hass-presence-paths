@@ -14,8 +14,8 @@ import pytest
 from homeassistant.const import CONF_NAME
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths.const import DOMAIN
-from custom_components.presence_paths.sources import (
+from custom_components.silly_walks.const import DOMAIN
+from custom_components.silly_walks.sources import (
     ConnectionCallback,
     Sighting,
     SightingsCallback,
@@ -98,7 +98,7 @@ def mock_upstream() -> Iterator[FakeUpstream]:
     """Replace every connection to a sensor with a `FakeSource`."""
     upstream = FakeUpstream()
     with patch(
-        "custom_components.presence_paths.coordinator._create_source",
+        "custom_components.silly_walks.coordinator._create_source",
         upstream.create,
     ):
         yield upstream

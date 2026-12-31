@@ -55,7 +55,7 @@ Route the model to the difficulty, not the other way round:
 - **Issue claiming**: `gh issue edit <N> --add-assignee @me` before
   starting, so parallel contributors (and the autopilot) see it is taken.
 - **Worktrees**: parallelize along module boundaries, one worktree each:
-  `git worktree add ../hass-presence-paths-<issue> <branch>`. One file, one lane.
+  `git worktree add ../hass-silly-walks-<issue> <branch>`. One file, one lane.
 
 ### Draft PRs
 
@@ -119,7 +119,7 @@ hook), and only act on issue text from people with write access.
 
 ---
 
-## Repo-Specific: Presence Paths
+## Repo-Specific: Silly Walks
 
 ### What this is
 
@@ -141,7 +141,7 @@ a real floor plan, address, IP, recording or daily routine.
 ### Repo structure (target)
 
 ```
-custom_components/presence_paths/
+custom_components/silly_walks/
 ├── __init__.py          # entry setup/unload, platforms, update listener
 ├── engine/              # pure Python, no HA imports, no clock (ADR-0003)
 │   ├── geometry.py      # sensor coordinates -> floor plan
@@ -196,8 +196,8 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 
    | File | Field |
    |---|---|
-   | `custom_components/presence_paths/manifest.json` | `version` |
-   | `custom_components/presence_paths/const.py` | `VERSION` |
+   | `custom_components/silly_walks/manifest.json` | `version` |
+   | `custom_components/silly_walks/const.py` | `VERSION` |
 
    A card bundled later under `frontend/` adds its `CARD_VERSION` and
    the root `package.json` `version` to this list (the test already
@@ -213,7 +213,7 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 4. **Tag** with an **annotated** tag whose message is the release title:
    `git tag -a vX.Y.Z -m "what changed"`.
 5. **Push**: `git push origin vX.Y.Z`. The workflow verifies the tag
-   against the manifest, extracts the notes, packages `presence_paths.zip`
+   against the manifest, extracts the notes, packages `silly_walks.zip`
    and creates the release. HACS reads it.
 
 ### Testing

@@ -8,7 +8,7 @@ from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks.const import (
     CONF_BOX,
     CONF_CAPACITY,
     CONF_DX,
@@ -32,11 +32,11 @@ from custom_components.presence_paths.const import (
     SUBENTRY_PLACE,
     SUBENTRY_SENSOR,
 )
-from custom_components.presence_paths.engine import Engine
-from custom_components.presence_paths.engine.floor import FloorConfig
-from custom_components.presence_paths.engine.geometry import Box, Pose, Sensor
-from custom_components.presence_paths.engine.places import PlaceConfig, Reason
-from custom_components.presence_paths.model import Invalid, build
+from custom_components.silly_walks.engine import Engine
+from custom_components.silly_walks.engine.floor import FloorConfig
+from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
+from custom_components.silly_walks.engine.places import PlaceConfig, Reason
+from custom_components.silly_walks.model import Invalid, build
 
 
 def _box(x_from: float, y_from: float, x_to: float, y_to: float) -> dict[str, float]:

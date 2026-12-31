@@ -1,1 +1,1 @@
-"""Tests for Presence Paths."""
+"""Tests for Silly Walks."""

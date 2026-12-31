@@ -248,7 +248,7 @@
     },
     "recording_full": {
       "title": "Recording of {floor} stopped",
-      "description": "The recording of {floor} reached {size} and was stopped. The file is in the folder presence_paths/recordings of your configuration. Delete what you no longer need, and start a shorter recording if you need another one."
+      "description": "The recording of {floor} reached {size} and was stopped. The file is in the folder silly_walks/recordings of your configuration. Delete what you no longer need, and start a shorter recording if you need another one."
     }
   },
   "services": {
@@ -279,7 +279,7 @@
   },
   "exceptions": {
     "unknown_floor": {
-      "message": "This is not a floor of Presence Paths."
+      "message": "This is not a floor of Silly Walks."
     },
     "floor_not_loaded": {
       "message": "{floor} is not loaded."

@@ -1,4 +1,4 @@
-"""Config flow for Presence Paths: one entry per floor (ADR-0005).
+"""Config flow for Silly Walks: one entry per floor (ADR-0005).
 
 Sensors and places are subentries of the floor. Exits follow in a later issue.
 """

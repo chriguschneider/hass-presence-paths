@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.presence_paths.const import DOMAIN, SUBENTRY_SENSOR
+from custom_components.silly_walks.const import DOMAIN, SUBENTRY_SENSOR
 
 SECRET = "s3cr3t-api-key"
 

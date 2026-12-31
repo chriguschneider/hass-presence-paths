@@ -22,9 +22,9 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths import coordinator as coordinator_mod
-from custom_components.presence_paths import recorder
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks import coordinator as coordinator_mod
+from custom_components.silly_walks import recorder
+from custom_components.silly_walks.const import (
     CONF_BOX,
     CONF_DOOR,
     CONF_HEADING,
@@ -33,15 +33,15 @@ from custom_components.presence_paths.const import (
     CONF_WITNESSES,
     DOMAIN,
 )
-from custom_components.presence_paths.coordinator import (
+from custom_components.silly_walks.coordinator import (
     IntegrationCoordinator,
     recording_full_issue,
 )
-from custom_components.presence_paths.engine import Step
-from custom_components.presence_paths.engine.floor import FloorConfig
-from custom_components.presence_paths.engine.geometry import Box, Pose, Sensor, Sighting
-from custom_components.presence_paths.engine.places import PlaceConfig
-from custom_components.presence_paths.engine.recording import (
+from custom_components.silly_walks.engine import Step
+from custom_components.silly_walks.engine.floor import FloorConfig
+from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor, Sighting
+from custom_components.silly_walks.engine.places import PlaceConfig
+from custom_components.silly_walks.engine.recording import (
     config_from_json,
     config_to_json,
     step_from_json,

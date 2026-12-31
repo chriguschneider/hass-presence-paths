@@ -5,7 +5,7 @@ description: Before any `git commit` in this repo, verify that staged changes do
 
 # Commit Guardian
 
-Pre-commit ADR and convention check for Presence Paths. Runs before any
+Pre-commit ADR and convention check for Silly Walks. Runs before any
 `git commit` to catch violations of accepted decisions in `docs/adr/` and
 conventions in [`AGENTS.md`](../../../AGENTS.md).
 

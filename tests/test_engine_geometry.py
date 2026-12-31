@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.presence_paths.engine.geometry import (
+from custom_components.silly_walks.engine.geometry import (
     Box,
     Pose,
     Sensor,

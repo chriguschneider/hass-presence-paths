@@ -10,16 +10,16 @@ import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
-from custom_components.presence_paths.engine import (
+from custom_components.silly_walks.engine import (
     Engine,
     EngineState,
     Step,
     replay,
 )
-from custom_components.presence_paths.engine.fusion import FusedPoint
-from custom_components.presence_paths.engine.geometry import Pose, Sighting
-from custom_components.presence_paths.engine.places import Place, PlaceState
-from custom_components.presence_paths.engine.tracks import Tracker
+from custom_components.silly_walks.engine.fusion import FusedPoint
+from custom_components.silly_walks.engine.geometry import Pose, Sighting
+from custom_components.silly_walks.engine.places import Place, PlaceState
+from custom_components.silly_walks.engine.tracks import Tracker
 
 Point = tuple[float, float]
 

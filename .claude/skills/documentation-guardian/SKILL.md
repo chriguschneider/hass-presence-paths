@@ -1,6 +1,6 @@
 ---
 name: documentation-guardian
-description: Proactively suggests an ADR when an architectural change happens in the Presence Paths repo, and checks planned changes against existing decisions in docs/adr/. Activate on a new upstream endpoint or dependency, a changed budget, a new platform or public option, a new quality gate or CI job, or a deviation from an accepted ADR.
+description: Proactively suggests an ADR when an architectural change happens in the Silly Walks repo, and checks planned changes against existing decisions in docs/adr/. Activate on a new upstream endpoint or dependency, a changed budget, a new platform or public option, a new quality gate or CI job, or a deviation from an accepted ADR.
 ---
 
 # Documentation Guardian

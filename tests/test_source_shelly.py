@@ -21,7 +21,7 @@ import pytest
 from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestServer
 
-from custom_components.presence_paths.sources import Sighting, shelly
+from custom_components.silly_walks.sources import Sighting, shelly
 
 ROOT = Path(__file__).resolve().parent.parent
 DEVICE = "shellypresence-aabbccddeeff"
@@ -30,7 +30,7 @@ DEVICE_INFO = "Shelly.GetDeviceInfo"
 
 POSITION = {
     "src": DEVICE,
-    "dst": "presence_paths",
+    "dst": "silly_walks",
     "method": "NotifyEvent",
     "params": {
         "ts": 1700000000.43,
@@ -66,7 +66,7 @@ POSITION = {
 def _event(component: str, event: str) -> dict[str, Any]:
     return {
         "src": DEVICE,
-        "dst": "presence_paths",
+        "dst": "silly_walks",
         "method": "NotifyEvent",
         "params": {
             "ts": 1700000001.0,
@@ -77,7 +77,7 @@ def _event(component: str, event: str) -> dict[str, Any]:
 
 NOTIFY_STATUS = {
     "src": DEVICE,
-    "dst": "presence_paths",
+    "dst": "silly_walks",
     "method": "NotifyStatus",
     "params": {
         "ts": 1700000000.0,

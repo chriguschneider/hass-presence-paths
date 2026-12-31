@@ -1,8 +1,8 @@
-"""Constants for Presence Paths."""
+"""Constants for Silly Walks."""
 
 from __future__ import annotations
 
-DOMAIN = "presence_paths"
+DOMAIN = "silly_walks"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.0.1"
 
@@ -69,7 +69,7 @@ PLACE_KIND_DEFAULTS: dict[str, dict[str, float]] = {
 }
 
 # Shelly Presence Gen4, measured in docs/upstream.md unless noted.
-SHELLY_RPC_SRC = "presence_paths"
+SHELLY_RPC_SRC = "silly_walks"
 SHELLY_MODEL = "S4SN-0U61X"
 SHELLY_APP = "PresenceG4"
 # Live tracking runs 60 s per call; renewing every 45 s ran for ten days.

@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths.coordinator import IntegrationData
+from custom_components.silly_walks.coordinator import IntegrationData
 
 
 async def test_setup_and_unload(

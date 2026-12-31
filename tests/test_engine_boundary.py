@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent / (
-    "custom_components/presence_paths/engine"
+    "custom_components/silly_walks/engine"
 )
 
 

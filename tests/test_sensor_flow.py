@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks.const import (
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
@@ -38,7 +38,7 @@ from custom_components.presence_paths.const import (
     DOMAIN,
     SUBENTRY_SENSOR,
 )
-from custom_components.presence_paths.sources.shelly import (
+from custom_components.silly_walks.sources.shelly import (
     AuthenticationRequired,
     CannotConnect,
     DeviceInfo,
@@ -72,7 +72,7 @@ POSE = {
 @pytest.fixture
 def probe() -> Iterator[AsyncMock]:
     with patch(
-        "custom_components.presence_paths.config_flow.async_probe",
+        "custom_components.silly_walks.config_flow.async_probe",
         new=AsyncMock(return_value=STUDY),
     ) as mock:
         yield mock

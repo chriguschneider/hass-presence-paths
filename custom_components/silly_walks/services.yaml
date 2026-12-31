@@ -4,7 +4,7 @@ start_recording:
       required: true
       selector:
         config_entry:
-          integration: presence_paths
+          integration: silly_walks
     duration:
       default:
         hours: 1
@@ -16,4 +16,4 @@ stop_recording:
       required: true
       selector:
         config_entry:
-          integration: presence_paths
+          integration: silly_walks

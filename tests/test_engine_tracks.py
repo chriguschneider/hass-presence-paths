@@ -5,11 +5,11 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from custom_components.presence_paths.engine.fusion import FusedPoint
-from custom_components.presence_paths.engine.tracks import Tracker
+from custom_components.silly_walks.engine.fusion import FusedPoint
+from custom_components.silly_walks.engine.tracks import Tracker
 
 ENGINE = Path(__file__).resolve().parent.parent / (
-    "custom_components/presence_paths/engine"
+    "custom_components/silly_walks/engine"
 )
 
 

@@ -1,4 +1,4 @@
-"""Coordinator for Presence Paths: one per config entry, one entry per floor.
+"""Coordinator for Silly Walks: one per config entry, one entry per floor.
 
 The sensors push positions; once per second the coordinator hands the newest
 of them to the engine together with what Home Assistant knows (who is home,

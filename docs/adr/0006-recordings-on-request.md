@@ -13,11 +13,11 @@ until the disk is full.
 
 ## Decision
 
-- Two actions, `presence_paths.start_recording` (a floor, a duration from
-  1 min to 24 h, 1 h by default) and `presence_paths.stop_recording`, are
+- Two actions, `silly_walks.start_recording` (a floor, a duration from
+  1 min to 24 h, 1 h by default) and `silly_walks.stop_recording`, are
   registered with `async_register_admin_service`: a non-admin user is
   refused. Nothing starts a recording on its own.
-- A recording is a file `<config>/presence_paths/recordings/<entry id>_<UTC
+- A recording is a file `<config>/silly_walks/recordings/<entry id>_<UTC
   start>.jsonl`, readable by its owner only. The first line holds the format
   number, the floor's configuration as the engine sees it (ids and numbers:
   no host, no name, no device id, no entity id) and the engine's snapshot.

@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.presence_paths.const import (
+from custom_components.silly_walks.const import (
     CONF_BOX,
     CONF_DOOR,
     CONF_GUESTS,
@@ -33,7 +33,7 @@ from custom_components.presence_paths.const import (
     CONF_PEOPLE,
     CONF_WITNESSES,
 )
-from custom_components.presence_paths.coordinator import (
+from custom_components.silly_walks.coordinator import (
     IntegrationCoordinator,
     door_state,
     people_home,
