@@ -187,10 +187,9 @@ class Place:
             self._quiet_from = now
 
         box = self.config.box
-        inside = [t for t in tracks if box.contains((t.x, t.y))]
+        inside = self._seen_inside(now, tracks, offline)
         away = [t for t in tracks if box.distance((t.x, t.y)) > FAR_M]
         if inside:
-            self._last_seen = now
             self._quiet_from = now
         self._record(now, apart_count(inside, INSIDE_APART_M), _elsewhere(away))
 
@@ -203,6 +202,21 @@ class Place:
         if not witness and now - self._quiet_since() >= self.config.exit_after_s:
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
         return self._publish(now, witness)
+
+    def _seen_inside(
+        self, now: float, tracks: list[Track], offline: frozenset[str]
+    ) -> list[Track]:
+        """The tracks inside the box that a sensor still online sees.
+
+        Sets the last sighting, also while counting stops for an offline sensor.
+        """
+        box = self.config.box
+        inside = [
+            t for t in tracks if t.sensors - offline and box.contains((t.x, t.y))
+        ]
+        if inside:
+            self._last_seen = now
+        return inside
 
     def _record(self, now: float, n_inside: int, m_away: int) -> None:
         self._inside_hist.append((now, n_inside))
@@ -342,10 +356,7 @@ class Place:
     def _publish_offline(
         self, now: float, tracks: list[Track], offline: frozenset[str], witness: bool
     ) -> PlaceState:
-        box = self.config.box
-        seen = [
-            t for t in tracks if t.sensors - offline and box.contains((t.x, t.y))
-        ]
+        seen = self._seen_inside(now, tracks, offline)
         count = self._count or 0
         if seen:
             n = min(

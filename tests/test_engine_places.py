@@ -221,6 +221,9 @@ def test_another_sensor_seeing_someone_inside_keeps_it_occupied() -> None:
     )
     assert all(states[t].occupied for t in range(10, 201))
     assert states[150].reason is Reason.SEEN
+    # The last sighting goes on while one of the sensors is offline.
+    assert states[150].last_seen == 150
+    assert states[200].last_seen == 200
 
 
 def test_offline_sensor_of_another_place_changes_nothing() -> None:
