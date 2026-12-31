@@ -16,7 +16,7 @@ from .geometry import Sighting, to_plan
 from .places import Place, PlaceState
 from .tracks import Track, Tracker
 
-__all__ = ["Engine", "EngineState", "Step", "replay"]
+__all__ = ["Engine", "EngineState", "Step", "known_places", "replay"]
 
 
 @dataclass(frozen=True)
@@ -49,8 +49,15 @@ class Engine:
     """
 
     def __init__(
-        self, config: FloorConfig, snapshot: Mapping[str, Any] | None = None
+        self,
+        config: FloorConfig,
+        snapshot: Mapping[str, Any] | None = None,
+        known: Collection[str] = (),
     ) -> None:
+        """`known` are the ids of places that had a state before, also in a
+        snapshot too old to restore (`known_places`). A place that is neither
+        in `snapshot` nor in `known` is new (docs/engine.md, "Unknown").
+        """
         self.config = config
         saved = snapshot if isinstance(snapshot, Mapping) else {}
         saved_places = saved.get("places")
@@ -63,8 +70,12 @@ class Engine:
             if not place.sensors:
                 place = replace(place, sensors=all_sensors)
             saved_place = saved_places.get(place.id)
+            if not isinstance(saved_place, Mapping):
+                saved_place = None
             self._places[place.id] = Place(
-                place, saved_place if isinstance(saved_place, Mapping) else None
+                place,
+                saved_place,
+                new=saved_place is None and place.id not in known,
             )
         saved_floor = saved.get("floor")
         self._floor = Floor(
@@ -123,6 +134,23 @@ class Engine:
             "floor": self._floor.snapshot(),
             "places": {pid: p.snapshot() for pid, p in self._places.items()},
         }
+
+
+def known_places(snapshot: Any) -> frozenset[str]:
+    """The ids of the places that had a state in an engine snapshot.
+
+    A place still marked new there never had one.
+    """
+    if not isinstance(snapshot, Mapping):
+        return frozenset()
+    places = snapshot.get("places")
+    if not isinstance(places, Mapping):
+        return frozenset()
+    return frozenset(
+        pid
+        for pid, place in places.items()
+        if not (isinstance(place, Mapping) and place.get("new") is True)
+    )
 
 
 def replay(engine: Engine, steps: Iterable[Step]) -> Iterator[EngineState]:

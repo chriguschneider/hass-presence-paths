@@ -8,7 +8,7 @@ unknown (ADR-0004) instead of being covered by every sensor.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -24,6 +24,7 @@ from .const import (
     CONF_FLOOR_BOX,
     CONF_HEADING,
     CONF_IGNORE,
+    CONF_KIND,
     CONF_RELEASE_DELAY_S,
     CONF_SENSORS,
     CONF_WITNESSES,
@@ -33,6 +34,8 @@ from .const import (
     CONF_Y,
     CONF_Y_FROM,
     CONF_Y_TO,
+    PLACE_KIND_DEFAULTS,
+    PLACE_TIMES,
     SUBENTRY_PLACE,
     SUBENTRY_SENSOR,
 )
@@ -79,6 +82,44 @@ def to_box(raw: Mapping[str, Any]) -> Box:
     )
 
 
+_ENGINE_DEFAULTS: dict[str, Any] = {
+    f.name: f.default
+    for f in fields(PlaceConfig)
+    if f.name in (CONF_CAPACITY, *PLACE_TIMES) and f.default is not MISSING
+}
+
+
+def kind_defaults(kind: str) -> dict[str, Any]:
+    """The capacity and times a place of this kind starts with."""
+    return {**_ENGINE_DEFAULTS, **PLACE_KIND_DEFAULTS[kind]}
+
+
+def place_values(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The effective values of a stored place.
+
+    A place stores its kind and only the times that differ from the kind's
+    defaults. One stored without a kind keeps exactly what it stored.
+    """
+    kind = data.get(CONF_KIND)
+    if kind not in PLACE_KIND_DEFAULTS:
+        return dict(data)
+    defaults = {key: kind_defaults(kind)[key] for key in PLACE_TIMES}
+    return {**defaults, **data}
+
+
+def place_data(kind: str, values: Mapping[str, Any]) -> dict[str, Any]:
+    """What is stored for a place of `kind` with these effective values."""
+    defaults = kind_defaults(kind)
+    return {
+        CONF_KIND: kind,
+        **{
+            key: value
+            for key, value in values.items()
+            if key not in PLACE_TIMES or value != defaults[key]
+        },
+    }
+
+
 def _sensor(data: Mapping[str, Any]) -> Sensor:
     pose = Pose(
         float(data[CONF_X]),
@@ -91,7 +132,7 @@ def _sensor(data: Mapping[str, Any]) -> Sensor:
 
 
 def _place(subentry: ConfigSubentry, sensors: frozenset[str]) -> PlaceConfig:
-    data = subentry.data
+    data = place_values(subentry.data)
     return PlaceConfig(
         id=subentry.subentry_id,
         box=to_box(data[CONF_BOX]),

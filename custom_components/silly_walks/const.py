@@ -44,11 +44,20 @@ CONF_ENTER_S = "enter_s"
 CONF_ENTER_WINDOW_S = "enter_window_s"
 CONF_RELEASE_DELAY_S = "release_delay_s"
 CAPACITY_MAX = 6
+# Stored only when they differ from the kind's defaults (issue #37).
+PLACE_TIMES = (
+    CONF_EXIT_AFTER_S,
+    CONF_ENTER_S,
+    CONF_ENTER_WINDOW_S,
+    CONF_RELEASE_DELAY_S,
+)
 WITNESS_DOMAINS = ("binary_sensor", "input_boolean", "switch")
 
-# A kind only fills in the form; it is not stored (issue #11). Values not
-# listed are the engine's defaults. Desk stay and bed release delay are the
-# measured ones in docs/engine.md; the other values are set by issue #11.
+# A place stores its kind and only the times that differ from the kind's
+# defaults (issue #37), so a better default reaches every place that kept it.
+# Values not listed are the engine's defaults. Desk stay and bed release delay
+# are the measured ones in docs/engine.md; the other values are set by issue
+# #11. docs/engine.md has them as a table.
 PLACE_KIND_DEFAULTS: dict[str, dict[str, float]] = {
     "bed": {
         CONF_CAPACITY: 2,

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import fields
 from typing import Any
 
 import voluptuous as vol
@@ -75,7 +74,7 @@ from .const import (
     SUBENTRY_SENSOR,
     WITNESS_DOMAINS,
 )
-from .engine.places import PlaceConfig
+from .model import kind_defaults, place_data, place_values
 from .sources.shelly import (
     AuthenticationRequired,
     CannotConnect,
@@ -176,6 +175,10 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self) -> None:
+        self._pending_floor: dict[str, Any] | None = None
+        self._outside: list[str] = []
+
     @classmethod
     @callback
     def async_get_supported_subentry_types(
@@ -187,7 +190,11 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            self._async_abort_entries_match({CONF_NAME: user_input[CONF_NAME]})
+            # The title, not data["name"]: a floor renamed in Home Assistant
+            # keeps its old name in data.
+            name = user_input[CONF_NAME]
+            if any(entry.title == name for entry in self._async_current_entries()):
+                return self.async_abort(reason="already_configured")
             return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema({vol.Required(CONF_NAME): str})
@@ -211,9 +218,14 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
                 if user_input.get(key):
                     data[key] = user_input[key]
             if not errors:
-                # The entry's update listener reloads it; reloading here as well
-                # would do it twice, and Home Assistant warns about that.
-                return self.async_update_and_abort(entry, data=data)
+                self._pending_floor = data
+                box = data.get(CONF_FLOOR_BOX)
+                if box and box != entry.data.get(CONF_FLOOR_BOX):
+                    outside = places_outside(box, _place_boxes(entry))
+                    if outside:
+                        self._outside = outside
+                        return await self.async_step_floor_outside()
+                return self._async_save_floor()
         suggested = user_input
         if suggested is None:
             suggested = {**entry.data, **entry.data.get(CONF_FLOOR_BOX, {})}
@@ -221,6 +233,27 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(_FLOOR_SCHEMA, suggested),
             errors=errors,
+        )
+
+
+    async def async_step_floor_outside(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Warn that places lie outside the new box; saving is allowed."""
+        if user_input is not None:
+            return self._async_save_floor()
+        return self.async_show_form(
+            step_id="floor_outside",
+            data_schema=vol.Schema({}),
+            description_placeholders={"places": ", ".join(self._outside)},
+        )
+
+    def _async_save_floor(self) -> ConfigFlowResult:
+        assert self._pending_floor is not None
+        # The entry's update listener reloads it; reloading here as well
+        # would do it twice, and Home Assistant warns about that.
+        return self.async_update_and_abort(
+            self._get_reconfigure_entry(), data=self._pending_floor
         )
 
 
@@ -329,11 +362,13 @@ class SensorSubentryFlow(ConfigSubentryFlow):
 
 
 _ADVANCED = (CONF_ENTER_S, CONF_ENTER_WINDOW_S, CONF_RELEASE_DELAY_S)
-_ENGINE_DEFAULTS: dict[str, Any] = {
-    f.name: f.default
-    for f in fields(PlaceConfig)
-    if f.name in (CONF_CAPACITY, *_ADVANCED)
-}
+_KIND_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=list(PLACE_KIND_DEFAULTS),
+        mode=SelectSelectorMode.DROPDOWN,
+        translation_key=CONF_KIND,
+    )
+)
 
 
 def _seconds_selector(minimum: int) -> NumberSelector:
@@ -359,11 +394,35 @@ def _box_inside(inner: Mapping[str, float], outer: Mapping[str, float]) -> bool:
     )
 
 
+def places_outside(
+    floor_box: Mapping[str, float], places: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """The names of the places whose box is not inside the floor's box.
+
+    Places may overlap each other; only a box outside the floor is worth a
+    second look, since sightings there are dropped.
+    """
+    return [name for name, box in places.items() if not _box_inside(box, floor_box)]
+
+
+def _place_boxes(entry: ConfigEntry) -> dict[str, Mapping[str, Any]]:
+    """The stored box of every place of a floor, by name."""
+    boxes: dict[str, Mapping[str, Any]] = {}
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_PLACE:
+            continue
+        try:
+            boxes[subentry.title] = parse_box(subentry.data[CONF_BOX])
+        except (BoxError, KeyError, TypeError):
+            continue  # model.py reports it as a repair already.
+    return boxes
+
+
 class PlaceSubentryFlow(ConfigSubentryFlow):
     """Add or change one place of a floor.
 
-    A new place starts with a kind, which only fills in the form; the kind is
-    not stored, so nothing in the engine depends on it.
+    A place stores its kind and only the times that differ from the kind's
+    defaults (`model.place_data`). Changing the kind keeps the times shown.
     """
 
     def __init__(self) -> None:
@@ -384,7 +443,8 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         if not options:
             return self.async_abort(reason="no_sensors")
         if user_input is not None:
-            values = {**_ENGINE_DEFAULTS, **PLACE_KIND_DEFAULTS[user_input[CONF_KIND]]}
+            kind = user_input[CONF_KIND]
+            values = {**kind_defaults(kind), CONF_KIND: kind}
             if len(options) == 1:
                 values[CONF_SENSORS] = [options[0]["value"]]
             self._values = self._form_values(values)
@@ -408,9 +468,8 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         if not self._sensor_options():
             return self.async_abort(reason="no_sensors")
         subentry = self._get_reconfigure_subentry()
-        self._values = self._form_values(
-            {**subentry.data, **subentry.data[CONF_BOX]}, subentry.title
-        )
+        values = place_values(subentry.data)
+        self._values = self._form_values({**values, **values[CONF_BOX]}, subentry.title)
         return await self.async_step_details()
 
     def _form_values(
@@ -423,6 +482,9 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         }
         if name is not None:
             form[CONF_NAME] = name
+        # A place stored before kinds were stored has none: the user picks one.
+        if values.get(CONF_KIND) in PLACE_KIND_DEFAULTS:
+            form[CONF_KIND] = values[CONF_KIND]
         # A removed sensor is not offered any more; the user picks another.
         form[CONF_SENSORS] = [s for s in values.get(CONF_SENSORS, []) if s in existing]
         form[CONF_WITNESSES] = list(values.get(CONF_WITNESSES, []))
@@ -434,6 +496,7 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         return vol.Schema(
             {
                 vol.Required(CONF_NAME): TextSelector(),
+                vol.Required(CONF_KIND): _KIND_SELECTOR,
                 **{vol.Required(field): _METRES for field in BOX_FIELDS},
                 vol.Required(CONF_CAPACITY): NumberSelector(
                     NumberSelectorConfig(
@@ -498,11 +561,10 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                         CONF_RELEASE_DELAY_S: float(advanced[CONF_RELEASE_DELAY_S]),
                     }
                 )
-                self._pending = (user_input[CONF_NAME], data)
+                name = user_input[CONF_NAME]
+                self._pending = (name, place_data(user_input[CONF_KIND], data))
                 floor_box = self._get_entry().data.get(CONF_FLOOR_BOX)
-                # Places may overlap each other; only a box outside the floor
-                # is worth a second look, since sightings there are dropped.
-                if floor_box and not _box_inside(data[CONF_BOX], floor_box):
+                if floor_box and places_outside(floor_box, {name: data[CONF_BOX]}):
                     return await self.async_step_outside_floor()
                 return self._async_save()
         return self.async_show_form(

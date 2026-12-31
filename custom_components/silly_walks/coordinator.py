@@ -42,7 +42,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_SENSOR,
 )
-from .engine import Engine, EngineState, Step
+from .engine import Engine, EngineState, Step, known_places
 from .engine.geometry import Sighting as PlanSighting
 from .model import FloorModel
 from .recorder import MAX_BYTES, Recording
@@ -177,7 +177,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._store = store
         now = dt_util.utcnow().timestamp()
         saved = _fresh(stored, now)
-        self.engine = Engine(model.config, saved.get("engine"))
+        # Also a snapshot too old to restore says which places are not new.
+        raw = stored.get("engine") if isinstance(stored, Mapping) else None
+        self.engine = Engine(model.config, saved.get("engine"), known_places(raw))
         self._door_entity: str | None = entry.data.get(CONF_DOOR) or None
         self._people: tuple[str, ...] = tuple(entry.data.get(CONF_PEOPLE) or ())
         self._guests: str | None = entry.data.get(CONF_GUESTS) or None

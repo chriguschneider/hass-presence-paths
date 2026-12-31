@@ -16,6 +16,7 @@ from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.silly_walks import model
 from custom_components.silly_walks.const import (
     CONF_ADVANCED,
     CONF_BOX,
@@ -34,10 +35,22 @@ from custom_components.silly_walks.const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     DOMAIN,
+    PLACE_KIND_DEFAULTS,
+    PLACE_TIMES,
     SUBENTRY_PLACE,
 )
+from custom_components.silly_walks.model import build
 
 from .test_model import _box, floor, place, sensor
+
+
+def _kind_place(subentry_id: str, title: str, kind: str, **data: Any):
+    """A place as stored with a kind: only the times that differ from it."""
+    stored = place(subentry_id, title, **{CONF_KIND: kind, **data})
+    for key in PLACE_TIMES:
+        if key not in data:
+            del stored["data"][key]
+    return stored
 
 BOX = {CONF_X_FROM: 3.0, CONF_Y_FROM: 2.0, CONF_X_TO: 4.0, CONF_Y_TO: 3.0}
 
@@ -46,6 +59,7 @@ def _form(**changes: Any) -> dict[str, Any]:
     """What the details form sends for a desk covered by the study sensor."""
     return {
         CONF_NAME: "Desk",
+        CONF_KIND: "desk",
         **BOX,
         CONF_CAPACITY: 1,
         CONF_SENSORS: ["study"],
@@ -114,7 +128,7 @@ def _place_data(subentry) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("kind", "capacity", "enter_s", "window_s", "release_s", "exit_after"),
     [
-        ("bed", 2, 5, 10, 30,{"hours": 12, "minutes": 0, "seconds": 0}),
+        ("bed", 2, 5, 10, 30, {"hours": 12, "minutes": 0, "seconds": 0}),
         ("desk", 1, 15, 30, 0, {"hours": 0, "minutes": 15, "seconds": 0}),
         ("shower", 1, 5, 10, 0, {"hours": 0, "minutes": 5, "seconds": 0}),
         ("other", 1, 5, 10, 0, {"hours": 0, "minutes": 15, "seconds": 0}),
@@ -132,6 +146,7 @@ async def test_add_each_kind(
 ) -> None:
     result = await _start(hass, two_sensors, kind)
     suggested = _suggested(result)
+    assert suggested[CONF_KIND] == kind
     assert suggested[CONF_CAPACITY] == capacity
     assert suggested[CONF_EXIT_AFTER] == exit_after
     assert suggested[CONF_ADVANCED] == {
@@ -146,6 +161,7 @@ async def test_add_each_kind(
         result["flow_id"],
         {
             CONF_NAME: kind.title(),
+            CONF_KIND: kind,
             **BOX,
             CONF_CAPACITY: suggested[CONF_CAPACITY],
             CONF_SENSORS: ["study", "hall"],
@@ -160,19 +176,22 @@ async def test_add_each_kind(
     )
     assert created.title == kind.title()
     assert created.unique_id is None
-    # The kind is not stored: it only filled in the form.
+    # The kind is stored, the times of the kind are not.
     assert _place_data(created) == {
+        CONF_KIND: kind,
         CONF_BOX: BOX,
         CONF_CAPACITY: capacity,
         CONF_SENSORS: ["study", "hall"],
         CONF_WITNESSES: ["binary_sensor.steam", "input_boolean.reading"],
-        CONF_EXIT_AFTER_S: float(
-            exit_after["hours"] * 3600 + exit_after["minutes"] * 60
-        ),
-        CONF_ENTER_S: enter_s,
-        CONF_ENTER_WINDOW_S: window_s,
-        CONF_RELEASE_DELAY_S: float(release_s),
     }
+    # The model fills them in again.
+    await hass.async_block_till_done()
+    (config,) = build(two_sensors).config.places
+    assert config.capacity == capacity
+    hours, minutes = exit_after["hours"], exit_after["minutes"]
+    assert config.exit_after_s == hours * 3600 + minutes * 60
+    assert (config.enter_s, config.enter_window_s) == (enter_s, window_s)
+    assert config.release_delay_s == release_s
 
 
 async def test_defaults_of_the_kind_can_be_changed(
@@ -184,6 +203,7 @@ async def test_defaults_of_the_kind_can_be_changed(
         _form(
             **{
                 CONF_NAME: "Guest bed",
+                CONF_KIND: "bed",
                 CONF_CAPACITY: 1,
                 CONF_EXIT_AFTER: {"hours": 9, "minutes": 30, "seconds": 0},
                 CONF_ADVANCED: {
@@ -199,11 +219,86 @@ async def test_defaults_of_the_kind_can_be_changed(
         s for s in two_sensors.subentries.values() if s.subentry_type == SUBENTRY_PLACE
     )
     data = _place_data(created)
+    assert data[CONF_KIND] == "bed"
     assert data[CONF_CAPACITY] == 1
     assert data[CONF_EXIT_AFTER_S] == 9.5 * 3600
     assert (data[CONF_ENTER_S], data[CONF_ENTER_WINDOW_S]) == (8, 12)
     assert data[CONF_RELEASE_DELAY_S] == 0.0
     assert data[CONF_WITNESSES] == []
+
+
+async def test_only_what_differs_from_the_kind_is_stored(
+    hass: HomeAssistant, two_sensors
+) -> None:
+    result = await _start(hass, two_sensors, "desk")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_EXIT_AFTER: {"hours": 0, "minutes": 30, "seconds": 0}}),
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (created,) = (
+        s for s in two_sensors.subentries.values() if s.subentry_type == SUBENTRY_PLACE
+    )
+    assert _place_data(created) == {
+        CONF_KIND: "desk",
+        CONF_BOX: BOX,
+        CONF_CAPACITY: 1,
+        CONF_SENSORS: ["study"],
+        CONF_WITNESSES: [],
+        CONF_EXIT_AFTER_S: 1800.0,
+    }
+
+
+async def test_a_new_default_reaches_an_untouched_place_only(
+    hass: HomeAssistant, mock_upstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = floor(
+        hass,
+        sensor("study", "Study"),
+        _kind_place("untouched", "Desk", "desk"),
+        _kind_place("chosen", "Writing desk", "desk", **{CONF_EXIT_AFTER_S: 1200.0}),
+    )
+    better = {
+        **PLACE_KIND_DEFAULTS,
+        "desk": {**PLACE_KIND_DEFAULTS["desk"], CONF_EXIT_AFTER_S: 25 * 60},
+    }
+    monkeypatch.setattr(model, "PLACE_KIND_DEFAULTS", better)
+    places = {p.id: p for p in build(entry).config.places}
+    assert places["untouched"].exit_after_s == 1500.0
+    assert places["chosen"].exit_after_s == 1200.0
+    assert places["untouched"].enter_s == places["chosen"].enter_s == 15
+
+
+async def test_reconfigure_shows_the_kind_and_changing_it_keeps_the_times(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    entry = await _setup(
+        hass,
+        floor(
+            hass,
+            sensor("study", "Study"),
+            _kind_place("desk", "Desk", "desk", **{CONF_BOX: BOX}),
+        ),
+    )
+    result = await _reconfigure(hass, entry, "desk")
+    suggested = _suggested(result)
+    assert suggested[CONF_KIND] == "desk"
+    assert suggested[CONF_EXIT_AFTER] == {"hours": 0, "minutes": 15, "seconds": 0}
+
+    # The user changes the kind and submits the times as the form shows them.
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {**_form(), CONF_KIND: "bed", CONF_EXIT_AFTER: suggested[CONF_EXIT_AFTER]},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    data = _place_data(entry.subentries["desk"])
+    assert data[CONF_KIND] == "bed"
+    # The desk's times differ from a bed's, so they are stored now.
+    assert data[CONF_EXIT_AFTER_S] == 900.0
+    assert (data[CONF_ENTER_S], data[CONF_ENTER_WINDOW_S]) == (15, 30)
+    assert CONF_RELEASE_DELAY_S in data and data[CONF_RELEASE_DELAY_S] == 0.0
+    (config,) = build(entry).config.places
+    assert (config.exit_after_s, config.release_delay_s) == (900.0, 0.0)
 
 
 async def test_only_sensor_is_suggested(hass: HomeAssistant, mock_upstream) -> None:
@@ -342,8 +437,10 @@ async def test_reconfigure(hass: HomeAssistant, mock_upstream) -> None:
     result = await _reconfigure(hass, entry, "desk")
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "details"
+    # Stored before kinds were stored: no kind to show, the user picks one.
     assert _suggested(result) == {
         CONF_NAME: "Desk",
+        CONF_KIND: None,
         **BOX,
         CONF_CAPACITY: 1,
         CONF_SENSORS: ["study"],
@@ -372,16 +469,33 @@ async def test_reconfigure(hass: HomeAssistant, mock_upstream) -> None:
     assert result["reason"] == "reconfigure_successful"
     changed = entry.subentries["desk"]
     assert changed.title == "Writing desk"
+    # Saved again, it has a kind, and only what differs from a desk.
     assert _place_data(changed) == {
+        CONF_KIND: "desk",
         CONF_BOX: BOX,
         CONF_CAPACITY: 2,
         CONF_SENSORS: ["hall"],
         CONF_WITNESSES: [],
         CONF_EXIT_AFTER_S: 1200.0,
-        CONF_ENTER_S: 15,
-        CONF_ENTER_WINDOW_S: 30,
-        CONF_RELEASE_DELAY_S: 0.0,
     }
+
+
+async def test_a_place_without_a_kind_keeps_its_values(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    stored = place(
+        "bed",
+        "Bed",
+        **{CONF_CAPACITY: 2, CONF_EXIT_AFTER_S: 3600.0, CONF_RELEASE_DELAY_S: 12.0},
+    )
+    entry = await _setup(hass, floor(hass, sensor("study", "Study"), stored))
+    assert entry.state is ConfigEntryState.LOADED
+    assert not ir.async_get(hass).issues
+    (config,) = entry.runtime_data.model.config.places
+    assert (config.capacity, config.exit_after_s) == (2, 3600.0)
+    assert (config.enter_s, config.enter_window_s) == (5, 10)
+    assert config.release_delay_s == 12.0
+    assert CONF_KIND not in entry.subentries["bed"].data
 
 
 async def test_reconfigure_shows_errors(hass: HomeAssistant, mock_upstream) -> None:

@@ -26,6 +26,10 @@ INSIDE_FLOOR_S = 5
 INSIDE_FLOOR_WINDOW_S = 60.0
 NOBODY_HOME_S = 60.0
 SEEN_S = 20.0
+# Issue #37: a place that never had a state is empty after this long with its
+# sensors online, nobody inside and no witness, so a new place does not stay
+# unknown for its whole emergency exit time.
+NEW_PLACE_EMPTY_S = 600.0
 
 
 class Reason(StrEnum):
@@ -100,8 +104,13 @@ class Place:
     """Counts the people in one place, step by step."""
 
     def __init__(
-        self, config: PlaceConfig, snapshot: Mapping[str, Any] | None = None
+        self,
+        config: PlaceConfig,
+        snapshot: Mapping[str, Any] | None = None,
+        *,
+        new: bool = False,
     ) -> None:
+        """`new` is a place that never had a state (docs/engine.md, "Unknown")."""
         self.config = config
         self._count: int | None = None
         self._empty_reason = Reason.EMERGENCY_EXIT
@@ -120,6 +129,9 @@ class Place:
         self._held_count = 0
         self._offline = False
         self._published = False
+        self._new = new
+        # Start of the quiet time that empties a new place.
+        self._new_from: float | None = None
         if snapshot is not None:
             self._restore(snapshot)
 
@@ -128,14 +140,24 @@ class Place:
 
         Never a position (ADR-0002).
         """
-        return {
+        snapshot: dict[str, Any] = {
             "count": self._count,
             "since": self._since,
             "last_seen": self._last_seen,
             "reason": self._empty_reason.value,
         }
+        if self._is_new():
+            # A restart in its first minutes must not make it a known place.
+            snapshot["new"] = True
+        return snapshot
+
+    def _is_new(self) -> bool:
+        return self._new and self._count is None
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
+        if snapshot.get("new") is True and snapshot.get("count") is None:
+            self._new = True
+            return
         count = snapshot.get("count")
         since = snapshot.get("since")
         last_seen = snapshot.get("last_seen")
@@ -184,6 +206,7 @@ class Place:
 
         if self.config.sensors & offline:
             self._offline = True
+            self._new_from = None
             return self._publish_offline(now, tracks, offline, witness)
         if self._offline:
             # Counting goes on with the old count, the quiet times start again.
@@ -205,6 +228,7 @@ class Place:
             self._set_count(now, 0, Reason.NOBODY_HOME)
         if not witness and now - self._quiet_since() >= self.config.exit_after_s:
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
+        self._new_place_rule(now, inside, witness, waiting)
         return self._publish(now, tracks, witness, waiting)
 
     def _seen_inside(
@@ -314,6 +338,27 @@ class Place:
             limit = 1
         if limit == 0 or (self._count is not None and limit < self._count):
             self._set_count(now, limit, Reason.ELSEWHERE)
+
+    def _new_place_rule(
+        self,
+        now: float,
+        inside: list[Track],
+        witness: bool,
+        waiting: frozenset[str],
+    ) -> None:
+        """A new place is empty after a quiet time with its sensors online."""
+        if not self._is_new():
+            return
+        if (
+            self._new_from is None
+            or inside
+            or witness
+            or self.config.sensors & waiting
+        ):
+            self._new_from = now
+        quiet = min(NEW_PLACE_EMPTY_S, self.config.exit_after_s)
+        if now - self._new_from >= quiet:
+            self._set_count(now, 0, Reason.EMERGENCY_EXIT)
 
     def _quiet_since(self) -> float:
         assert self._quiet_from is not None
