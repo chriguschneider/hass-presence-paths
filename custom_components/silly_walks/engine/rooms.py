@@ -1,4 +1,4 @@
-"""Rooms of a floor (docs/engine.md, sections 1 and 6, ADR-0008)."""
+"""Rooms of a floor (docs/engine.md, sections 1 and 7, ADR-0008)."""
 
 from __future__ import annotations
 

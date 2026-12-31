@@ -1,4 +1,4 @@
-"""Who was seen in an area, shared by the floor and its rooms (docs/engine.md)."""
+"""What the floor and its rooms keep about sightings (docs/engine.md, 5 and 7)."""
 
 from __future__ import annotations
 

@@ -84,3 +84,19 @@ with a sensor in each lower corner, a desk and a bed for two:
 | `test_count_is_steady_*`, `test_a_short_second_*`, `test_two_tracks_*` | Sam is seen with gaps; a 5 s ghost; two tracks 0.9 m apart | The count rises once and falls once; neither ghost nor echo is a person |
 | `test_two_sensors_*`, `test_replay_*`, `test_snapshot_*` | Sam goes to bed, Alex works and leaves; sensors 0.6 m apart | Right counts at every checkpoint, identical replays, a snapshot goes on |
 | `test_a_day_with_four_people_*` | Four people repeat an hour for 24 h | The engine replays a day well under 60 s |
+
+The scenes of `test_engine_rooms.py` feed tracks straight into `Rooms`: an
+invented study (sensors `s1`, `s2`), hall (`h`) and bedroom (`b`) side by side,
+each 4 x 4 m, and a bed whose state the test sets:
+
+| Scene | What happens | What it proves |
+|---|---|---|
+| `test_walking_through_*`, `test_someone_lost_*`, `test_a_room_has_its_own_hold` | Alex crosses the study in 2 s; Alex stays 30 s and is lost | Not occupied; occupied 5 min (or `hold_s`) after the last steady sighting, then `timeout` |
+| `test_a_path_into_another_room_*`, `test_somebody_else_still_seen_*` | Alex walks into the hall, Sam stays in the study and sits unseen | Empty 3 s later with `path_out`; with Sam seen the hold goes on |
+| `test_a_place_holds_*`, `test_when_the_place_empties_*` | Alex in bed unseen for an hour, Sam leaves the bedroom | The place holds the room against a path out |
+| `test_a_reflection_*`, `test_crossing_the_edge_*`, `test_a_track_outside_*` | A 5 s ghost; Alex 0.2 m across the edge and back; outside every room | Holds nothing; keeps its room; in no room beyond the margin |
+| `test_one_of_two_sensors_*`, `test_an_empty_room_is_unknown`, `test_somebody_seen_or_*`, `test_a_room_seen_only_*` | One, both or a waiting sensor; a place with `maybe`; no sensor | The other sensor decides, ends by time; unknown only when empty; other rooms' sensors do not matter |
+| `test_somebody_seen_only_by_the_failed_sensor_*` | Sam seen only by `s2`, which fails; Alex walks into the hall | The study stays occupied until the 5 min are over |
+| `test_the_only_sensor_offline_*` | The study's only sensor is offline for 10 min | Occupied, unknown, then `recent` for 5 min; never empty before |
+| `test_two_rooms_can_count_*`, `test_count_*` | Alex changes rooms; two in bed, `home` 1, two seen | Both rooms count one for a moment; count as for the floor |
+| `test_the_snapshot_*`, `test_a_broken_part_*`, `test_a_room_without_*` | Restart during a hold; broken or missing snapshots | The hold goes on; no position or track; broken parts are ignored |

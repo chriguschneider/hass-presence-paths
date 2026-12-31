@@ -323,6 +323,84 @@ least a part of 98 % of the walks. A window of 2 s marks 58 %; without bridging
 the gaps it is 55 %. A longer window or a shorter distance counts more shuffling
 on the spot as walking.
 
+## 7. Rooms (`rooms.py`)
+
+`Rooms.step(now, tracks, places, home, offline, waiting)` decides once per step
+which rooms are occupied, by how many people and why (ADR-0008). `places` are
+the place states per room id. There is no door: **the floor's door never holds
+a room.** The floor and the rooms share what they keep about sightings
+(`seen.py`): the steps with somebody in the last 20 s, the number of people per
+step, the last sighting and the last steady one, with the same constants.
+
+A room has boxes, the sensors that see it (none: no sensor does) and a hold,
+`hold_s`, by default 5 min.
+
+### Which room a track is in
+
+Once per step, for every track:
+
+1. its room of the last step, while the track is at most `ROOM_KEEP_M = 0.3` m
+   from it: somebody standing on the edge does not flip between two rooms;
+2. otherwise the nearest room at most `ROOM_MARGIN_M = 0.5` m away (section 1),
+   the first in the config's order when two are equally near;
+3. otherwise none.
+
+A track's room is forgotten after `CONTINUE_S` (8 s) without a sighting.
+
+### Occupied or empty
+
+A room is occupied, the first match gives the reason:
+
+- `seen`: a track was in it in 3 of the last 20 s;
+- `place`: a place in it is occupied;
+- `recent`: it was occupied, and someone was last seen steadily in it (15 of
+  the last 20 s) less than `hold_s` ago;
+- otherwise it is empty, with `path_out` or `timeout`.
+
+As for the floor, a reflection of a few seconds makes a room occupied while it
+is there, but holds nothing.
+
+**A path into another room ends the hold.** A track that was in the room within
+the last `PATH_WITHIN_S = 60` s and was first seen in another room at least
+`PATH_OUT_S = 3` s ago, without having been back: if no track is in the room now
+and none was in the last 3 s, the room forgets its sightings and its last steady
+one, and becomes empty with `path_out` unless a place holds it. This is checked
+once per change of room: if somebody else is still seen in the old room at that
+moment, the hold goes on, because that person may only sit still later.
+
+### Missing sensors
+
+As for the floor (ADR-0004 with its amendment of 2026-12-31):
+
+- A room that is not occupied is **unknown** when no sensor sees it, when all
+  its sensors are offline, when one of them is waiting, or when one of its
+  places has `maybe`. Otherwise the sensors that are left decide. Sensors that
+  do not see the room do not matter to it.
+- While one of its sensors is missing (offline or waiting), a path into another
+  room does not end the hold: the missing one may be the only one that sees who
+  stayed. The hold then ends by time.
+- While all its sensors are offline, the room does not forget that it was
+  occupied: a hold that runs out meanwhile is unknown, and when the first
+  sensor is back, the hold starts again.
+
+### Count
+
+As for the floor: the sum of its places, at most `home` when that is known, or
+the people seen in this room (more than 1.0 m apart, in 8 of the last 20 s) if
+that is more. An occupied room counts at least one.
+
+**The numbers of rooms are not added up to the floor's.** Someone on the way is
+held in one room and seen in the next: for a few seconds both count that
+person.
+
+### What is published
+
+Per room id `count`, `occupied`, `reason`, `since` and `last_seen`, as for the
+floor. `Rooms.snapshot()` keeps per room whether it is occupied, the last
+sighting, the last steady one, `since` and the reason why it is empty; no
+position and no track. A broken part is ignored, and a room without a snapshot
+starts empty.
+
 ## Not decided yet
 
 - Which of two people left a bed. The engine counts, it does not identify

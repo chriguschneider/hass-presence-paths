@@ -1,4 +1,4 @@
-"""docs/engine.md, section 6: rooms that are occupied or empty (ADR-0008).
+"""docs/engine.md, section 7: rooms that are occupied or empty (ADR-0008).
 
 Every scene is synthetic: an invented flat with a study, a hall and a bedroom
 side by side, each 4 x 4 m. The study is seen by sensors `s1` and `s2`, the
