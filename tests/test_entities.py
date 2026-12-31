@@ -23,7 +23,6 @@ from custom_components.silly_walks.const import (
     SUBENTRY_PLACE,
 )
 from custom_components.silly_walks.engine.places import Reason
-from custom_components.silly_walks.sensor import REASONS
 
 from .conftest import FakeUpstream
 from .test_coordinator import (
@@ -216,10 +215,9 @@ def _entity_names(path: Path) -> dict:
     ids=["strings", "en", "de"],
 )
 def test_every_reason_is_translated(path: Path) -> None:
-    assert set(REASONS) == {reason.value for reason in Reason}
-    reason = _entity_names(path)
-    assert set(reason["state"]) == set(REASONS)
-    assert all(text.strip() for text in reason["state"].values())
+    states = _entity_names(path)["state"]
+    assert set(states) == {reason.value for reason in Reason}
+    assert all(text.strip() for text in states.values())
 
 
 def test_translations_name_every_entity() -> None:

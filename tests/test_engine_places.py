@@ -323,9 +323,27 @@ def test_saved_state_is_restored_without_positions() -> None:
     assert state.last_seen == 40
 
 
-def test_broken_saved_state_is_unknown() -> None:
-    state = Place(_bed(), {"count": "two"}).step(0.0, [])
+SAVED = {"count": 1, "since": 0.0, "last_seen": None, "reason": "path_out"}
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("count", "two"),
+        ("count", True),
+        ("count", -1),
+        ("since", "0"),
+        ("last_seen", "0"),
+        ("reason", "seen"),
+        ("reason", "nonsense"),
+    ],
+)
+def test_broken_saved_state_is_unknown(field: str, bad: object) -> None:
+    # The same state with every field valid is restored.
+    assert Place(_bed(), SAVED).step(0.0, []).reason is Reason.HELD
+    state = Place(_bed(), {**SAVED, field: bad}).step(0.0, [])
     assert state.reason is Reason.UNKNOWN
+    assert state.occupied is None
 
 
 def _leave_bed(back: bool):

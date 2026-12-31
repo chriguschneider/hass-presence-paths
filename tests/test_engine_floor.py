@@ -12,7 +12,11 @@ import time
 import pytest
 
 from custom_components.silly_walks.engine import Engine
-from custom_components.silly_walks.engine.floor import FloorConfig, FloorReason
+from custom_components.silly_walks.engine.floor import (
+    FloorConfig,
+    FloorReason,
+    FloorState,
+)
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
 from custom_components.silly_walks.engine.places import PlaceConfig
 
@@ -370,15 +374,49 @@ def test_snapshot_has_no_positions() -> None:
     assert set(saved["places"]) == {"desk", "bed"}
 
 
-def test_broken_floor_snapshot_is_ignored() -> None:
-    engine = Engine(
-        CONFIG,
-        {"floor": {"active": "yes"}, "places": {"desk": EMPTY, "bed": EMPTY}},
-    )
+FLOOR_SNAPSHOT = {
+    "active": True,
+    "door_hold": False,
+    "last_seen": 0.0,
+    "last_steady": 0.0,
+    "since": 0.0,
+    "reason": "timeout",
+}
+
+
+def _floor_with(snapshot: dict) -> FloorState:
+    places = {"desk": EMPTY, "bed": EMPTY}
+    return Engine(CONFIG, {"floor": snapshot, "places": places}).step(0.0, []).floor
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("active", "yes"),
+        ("door_hold", 1),
+        ("last_seen", "now"),
+        ("last_steady", True),
+        ("since", "0"),
+        ("reason", "seen"),
+    ],
+)
+def test_broken_floor_snapshot_is_ignored(field: str, bad: object) -> None:
+    # The same snapshot with every field valid is restored: still held.
+    assert _floor_with(FLOOR_SNAPSHOT).reason is FloorReason.RECENT
+    state = _floor_with({**FLOOR_SNAPSHOT, field: bad})
+    assert state.occupied is False
+    assert state.reason is FloorReason.TIMEOUT
+
+
+def test_without_a_floor_snapshot_the_floor_starts_empty() -> None:
+    engine = Engine(CONFIG, {"places": {"desk": EMPTY, "bed": EMPTY}})
     state = engine.step(0.0, [])
     assert state.floor.occupied is False
     assert state.floor.reason is FloorReason.TIMEOUT
-    # Places that are not a mapping are ignored, too: unknown, never empty.
+
+
+def test_places_that_are_not_a_mapping_are_ignored() -> None:
+    # Unknown, never empty.
     state = Engine(CONFIG, {"places": []}).step(0.0, [])
     assert state.floor.reason is FloorReason.UNKNOWN
 

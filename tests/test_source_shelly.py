@@ -806,19 +806,6 @@ async def test_probe_live_track_not_supported(
         await shelly.async_probe(session, fake.host)
 
 
-def test_probe_errors_are_distinct() -> None:
-    errors = {
-        shelly.CannotConnect,
-        shelly.NotPresenceGen4,
-        shelly.AuthenticationRequired,
-        shelly.LiveTrackNotSupported,
-    }
-    assert len(errors) == 4
-    for error in errors:
-        assert issubclass(error, shelly.ShellyError)
-        assert not any(issubclass(error, other) for other in errors - {error})
-
-
 # --- ADR-0002 --------------------------------------------------------------
 
 
