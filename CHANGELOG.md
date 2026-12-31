@@ -25,6 +25,13 @@ release notes.
   and a dot for every person the sensors see, moving once per second. An
   occupied place turns green; one held with nobody seen in it gets a dashed
   circle. Add it on a dashboard and choose the floor; requires restart.
+- **Heat map and coverage on the card:** buttons above the plan switch
+  between *Live*, *Heat map* and *Coverage*, and the card option *view*
+  chooses the first. The heat map shows in blue where people stayed and in
+  orange where they walked through, each with a check box; coverage shows
+  what one, two or three and more sensors see, and a tap on a sensor shows
+  only its part. Both need the floor's heat map switched on; frontend only
+  (browser reload).
 
 ### Changed
 

@@ -4,21 +4,35 @@ import { describe, expect, it } from 'vitest';
 import {
   CARD_TAG,
   CARD_VERSION,
+  BLUE_RAMP,
   HOLD_MS,
+  ORANGE,
   SillyWalksCard,
   TEXTS,
+  VIEWS,
   ariaText,
+  blueAt,
+  boundsRect,
   boxToSvg,
+  cellBounds,
+  coverageAriaText,
+  coveragePixels,
+  durationText,
   fontSizeFor,
+  heatAriaText,
+  heatIsEmpty,
+  heatMapPixels,
   heldPlaces,
+  percentile,
   sensorTransform,
+  sinceText,
   textsFor,
   toSvg,
   trackPeople,
   validateConfig,
   viewBoxFor,
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
-import { LAYOUT, STATE, stateWith } from './card.data.js';
+import { HEAT, HEAT_EMPTY, HEAT_OFF, LAYOUT, STATE, stateWith } from './card.data.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -66,6 +80,212 @@ describe('config', () => {
   it('offers a form with the floors of this integration', () => {
     const [floor] = SillyWalksCard.getConfigForm().schema;
     expect(floor.selector).toEqual({ config_entry: { integration: 'silly_walks' } });
+  });
+
+  it('chooses the first view, live without one', () => {
+    for (const view of VIEWS) expect(validateConfig({ floor: 'f', view }).view).toBe(view);
+    expect(VIEWS).toEqual(['live', 'heat_map', 'coverage']);
+    expect(() => validateConfig({ floor: 'f', view: 'map' })).toThrow(/view/);
+  });
+
+  it('offers the view in the form', () => {
+    const view = SillyWalksCard.getConfigForm().schema.find((field) => field.name === 'view');
+    expect(view.required).toBeUndefined();
+    expect(view.selector.select.options.map((option) => option.value)).toEqual(VIEWS);
+  });
+});
+
+/** The pixel of a cell, as [r, g, b, a]. */
+function pixel(pixels, bounds, ix, iy) {
+  const offset = ((bounds.iy - iy) * bounds.width + (ix - bounds.ix)) * 4;
+  return [...pixels.data.slice(offset, offset + 4)];
+}
+
+describe('cell bounds', () => {
+  it('covers the viewBox, one cell per pixel, the top row first', () => {
+    const bounds = cellBounds(viewBoxFor(LAYOUT), 0.1);
+    expect(bounds).toEqual({ ix: 0, iy: 49, width: 80, height: 50, cellM: 0.1 });
+    const rect = boundsRect(bounds);
+    expect(rect.x).toBeCloseTo(0);
+    expect(rect.y).toBeCloseTo(-5);
+    expect(rect.width).toBeCloseTo(8);
+    expect(rect.height).toBeCloseTo(5);
+  });
+
+  it('takes in cells cut by the edge, negative ones too', () => {
+    const view = { x: -0.25, y: -1.05, width: 0.5, height: 1 };
+    const bounds = cellBounds(view, 0.1);
+    // x from -0.25 to 0.25: cells -3 to 2; y from 0.05 to 1.05: cells 0 to 10.
+    expect(bounds).toEqual({ ix: -3, iy: 10, width: 6, height: 11, cellM: 0.1 });
+  });
+
+  it('has at least one pixel', () => {
+    const bounds = cellBounds({ x: 1, y: -1, width: 0, height: 0 }, 0.1);
+    expect(bounds.width).toBe(1);
+    expect(bounds.height).toBe(1);
+  });
+});
+
+describe('heat map pixels', () => {
+  const bounds = cellBounds(viewBoxFor(LAYOUT), HEAT.cell_m);
+
+  it('has one RGBA pixel per cell', () => {
+    const pixels = heatMapPixels(HEAT.cells, bounds);
+    expect(pixels.width).toBe(80);
+    expect(pixels.height).toBe(50);
+    expect(pixels.data).toHaveLength(80 * 50 * 4);
+  });
+
+  it('draws staying on a log scale from 5 s to the longest stay', () => {
+    const row = { ix: 0, iy: 0, width: 3, height: 1, cellM: 0.1 };
+    const cells = [
+      [0, 0, 5, 0],
+      [1, 0, 50, 0],
+      [2, 0, 500, 0],
+    ];
+    const pixels = heatMapPixels(cells, row);
+    expect(pixel(pixels, row, 0, 0)).toEqual([...BLUE_RAMP[0], 255]);
+    expect(pixel(pixels, row, 1, 0)).toEqual([...BLUE_RAMP[1], 255]);
+    expect(pixel(pixels, row, 2, 0)).toEqual([...BLUE_RAMP[2], 255]);
+  });
+
+  it('places the longest stay at the dark end and a shorter one between', () => {
+    const pixels = heatMapPixels(HEAT.cells, bounds);
+    expect(pixel(pixels, bounds, 60, 15)).toEqual([...BLUE_RAMP[2], 255]);
+    const t = Math.log(600 / 5) / Math.log(10800 / 5);
+    expect(pixel(pixels, bounds, 10, 40)).toEqual([...blueAt(t), 255]);
+  });
+
+  it('leaves a cell below 5 s empty', () => {
+    const pixels = heatMapPixels(HEAT.cells, bounds);
+    expect(pixel(pixels, bounds, 32, 20)).toEqual([0, 0, 0, 0]);
+    expect(pixel(pixels, bounds, 0, 0)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('draws walking in orange, opaque from the 95th percentile on', () => {
+    // Walks 1, 2 and 4: the 95th percentile is 4.
+    const pixels = heatMapPixels(HEAT.cells, bounds);
+    expect(pixel(pixels, bounds, 30, 20)).toEqual([...ORANGE, 255]);
+    expect(pixel(pixels, bounds, 31, 20)).toEqual([...ORANGE, 128]);
+  });
+
+  it('lets staying win over walking from 60 s on', () => {
+    const pixels = heatMapPixels(HEAT.cells, bounds);
+    // 30 s and two walks: walking. Three hours and one walk: staying.
+    expect(pixel(pixels, bounds, 31, 20).slice(0, 3)).toEqual(ORANGE);
+    expect(pixel(pixels, bounds, 60, 15).slice(0, 3)).toEqual(BLUE_RAMP[2]);
+  });
+
+  it('switches the two layers', () => {
+    const walkOnly = heatMapPixels(HEAT.cells, bounds, { stay: false, walk: true });
+    expect(pixel(walkOnly, bounds, 60, 15)).toEqual([...ORANGE, 64]);
+    expect(pixel(walkOnly, bounds, 10, 40)).toEqual([0, 0, 0, 0]);
+    const stayOnly = heatMapPixels(HEAT.cells, bounds, { stay: true, walk: false });
+    expect(pixel(stayOnly, bounds, 31, 20)[3]).toBe(255);
+    expect(pixel(stayOnly, bounds, 31, 20).slice(0, 3)).not.toEqual(ORANGE);
+    expect(pixel(stayOnly, bounds, 30, 20)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('drops cells outside the bounds', () => {
+    const small = { ix: 0, iy: 0, width: 1, height: 1, cellM: 0.1 };
+    const pixels = heatMapPixels([[5, 5, 100, 0], [-1, 0, 100, 0]], small);
+    expect([...pixels.data]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('copes with nothing', () => {
+    const pixels = heatMapPixels([], bounds);
+    expect(pixels.data.every((v) => v === 0)).toBe(true);
+    expect(heatMapPixels(undefined, bounds).width).toBe(80);
+  });
+
+  it('takes the nearest-rank percentile', () => {
+    expect(percentile([], 0.95)).toBe(0);
+    expect(percentile([3], 0.95)).toBe(3);
+    expect(percentile([...Array(100).keys()].map((i) => i + 1), 0.95)).toBe(95);
+  });
+});
+
+describe('coverage pixels', () => {
+  const bounds = cellBounds(viewBoxFor(LAYOUT), HEAT.cell_m);
+
+  it('is light where one sensor sees, medium for two, dark from three on', () => {
+    const coverage = { ...HEAT.coverage, sensor_hall: [[30, 20]], sensor_attic: [[30, 20]] };
+    const pixels = coveragePixels(HEAT.coverage, bounds);
+    expect(pixel(pixels, bounds, 10, 40)).toEqual([...BLUE_RAMP[0], 255]);
+    expect(pixel(pixels, bounds, 30, 20)).toEqual([...BLUE_RAMP[1], 255]);
+    expect(pixel(pixels, bounds, 0, 0)).toEqual([0, 0, 0, 0]);
+    const more = coveragePixels(coverage, bounds);
+    expect(pixel(more, bounds, 30, 20)).toEqual([...BLUE_RAMP[2], 255]);
+  });
+
+  it('shows only the cells of one sensor', () => {
+    const pixels = coveragePixels(HEAT.coverage, bounds, 'sensor_study');
+    expect(pixel(pixels, bounds, 10, 40)).toEqual([...BLUE_RAMP[1], 255]);
+    expect(pixel(pixels, bounds, 30, 20)).toEqual([...BLUE_RAMP[1], 255]);
+    expect(pixel(pixels, bounds, 60, 15)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('heat map texts', () => {
+  it('says a duration in the largest unit that fits', () => {
+    const t = TEXTS.en;
+    expect(durationText(t, 5)).toBe('5 s');
+    expect(durationText(t, 59.4)).toBe('59 s');
+    expect(durationText(t, 59.6)).toBe('1 min');
+    expect(durationText(t, 600)).toBe('10 min');
+    expect(durationText(t, 3569)).toBe('59 min');
+    expect(durationText(t, 3570)).toBe('1 h');
+    expect(durationText(t, 10800)).toBe('3 h');
+    expect(durationText(t, 2 * 86400)).toBe('2 d');
+    expect(durationText(TEXTS.de, 2 * 86400)).toBe('2 T');
+  });
+
+  it("says since when, in the user's locale", () => {
+    expect(sinceText(TEXTS.en, '2027-01-02', 'en-GB')).toBe('since 2 January 2027');
+    expect(sinceText(TEXTS.de, '2027-01-02', 'de')).toBe('seit 2. Januar 2027');
+    expect(sinceText(TEXTS.en, '2027-01-02', 'not a locale!')).toBe('since January 2, 2027');
+    expect(sinceText(TEXTS.en, null, 'en')).toBe('');
+    expect(sinceText(TEXTS.en, '2 Jan', 'en')).toBe('');
+  });
+
+  it('names the longest stay by its place, not by coordinates', () => {
+    expect(heatAriaText(TEXTS.en, LAYOUT, HEAT)).toBe('Plan of Flat. Longest stay: Bed, 3 h.');
+    expect(heatAriaText(TEXTS.de, LAYOUT, HEAT)).toBe(
+      'Plan von Flat. Längster Aufenthalt: Bed, 3 h.',
+    );
+  });
+
+  it('names the room when the longest stay is in no place, and says when it is in neither', () => {
+    const inRoom = { ...HEAT, cells: [[35, 45, 120, 0]] };
+    expect(heatAriaText(TEXTS.en, LAYOUT, inRoom)).toBe('Plan of Flat. Longest stay: Study, 2 min.');
+    const outside = { ...HEAT, cells: [[-10, -10, 120, 0]] };
+    expect(heatAriaText(TEXTS.en, LAYOUT, outside)).toBe(
+      'Plan of Flat. Longest stay outside every place: 2 min.',
+    );
+  });
+
+  it('says when nothing was collected', () => {
+    expect(heatAriaText(TEXTS.en, LAYOUT, HEAT_EMPTY)).toBe(
+      'Plan of Flat. Nothing has been collected yet.',
+    );
+  });
+
+  it('names the sensors of the coverage', () => {
+    expect(coverageAriaText(TEXTS.en, LAYOUT)).toBe(
+      'Plan of Flat. Seen by: Study sensor, Bedroom sensor.',
+    );
+    expect(coverageAriaText(TEXTS.en, LAYOUT, 'sensor_bedroom')).toBe(
+      'Plan of Flat. Seen by: Bedroom sensor.',
+    );
+  });
+
+  it('knows when a view has nothing to draw', () => {
+    expect(heatIsEmpty(HEAT, 'heat_map')).toBe(false);
+    expect(heatIsEmpty(HEAT, 'coverage')).toBe(false);
+    expect(heatIsEmpty(HEAT_EMPTY, 'heat_map')).toBe(true);
+    expect(heatIsEmpty(HEAT_EMPTY, 'coverage')).toBe(true);
+    expect(heatIsEmpty(HEAT_OFF, 'heat_map')).toBe(true);
+    expect(heatIsEmpty({ ...HEAT, coverage: { s: [] } }, 'coverage')).toBe(true);
   });
 });
 

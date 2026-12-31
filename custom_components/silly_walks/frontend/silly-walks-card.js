@@ -26,6 +26,8 @@ export const HEAT_REFRESH_MS = 5 * 60 * 1000;
 export const VIEWS = ['live', 'heat_map', 'coverage'];
 /** Cell size when the answer has none: docs/engine.md, section 6. */
 export const CELL_M = 0.1;
+// How the heat map is drawn (thresholds and the two base colours): issue #57.
+// They only change the picture; nothing decides by them (ADR-0007).
 /** A cell stayed in for less is left empty. */
 export const STAY_MIN_S = 5;
 /** Where somebody stayed and walked, staying wins from this on. */

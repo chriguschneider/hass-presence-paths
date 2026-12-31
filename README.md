@@ -150,8 +150,9 @@ switches a light off.
 ## The card
 
 The Silly Walks card shows a floor live: its rooms, places and sensors, and
-the people the sensors see. It comes with the integration; on a dashboard,
-add a card, pick **Silly Walks** and choose the floor.
+the people the sensors see. With the heat map on, it shows where people stay
+and walk, and what each sensor sees. It comes with the integration; on a
+dashboard, add a card, pick **Silly Walks** and choose the floor.
 
 ## Recording a scene
 
