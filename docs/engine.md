@@ -102,6 +102,12 @@ Per place and track the engine remembers a **side**, `in` or `out`:
    - With `count == 1` this was the last person. The place becomes empty once
      nobody was seen inside for 20 s and no witness is on. If that does not
      happen within 60 s, or `count` changes, the exit is forgotten.
+   - While a sensor of the place is *missing* (offline or waiting), a track
+     that only started at the edge of the box (within `NEAR_M`) and was never
+     seen inside it nor counted by rules 1 and 2 is no path out: its side
+     becomes `out` and no count changes, also with `count > 1`. Somebody passing
+     by would otherwise free a bed whose sleeper only the missing sensor sees.
+     A track that was seen inside leaves as above.
 4. *Elsewhere*: `m` people are seen away from the place in 8 of the last 20 s
    (`m` is 1, or 2 when two of them are more than 2.5 m apart). Then at most
    `home - m` people can be inside. `count` is lowered to that number, but
@@ -133,31 +139,41 @@ a phone are in the house. Then 4 and 5 do not apply.
 - A sensor counts as offline 60 s after its connection was lost. Twelve
   interruptions were recorded; the connection was back 10 to 30 s after the
   loss was noticed.
-- A place is **unknown** while a sensor that covers it is offline, unless
-  another sensor sees someone inside right now or a witness is on for a place
-  that was occupied.
-- Counting stops during that time and goes on with the old `count` afterwards;
-  the emergency exit time starts again. The last sighting (`last_seen`) still
-  follows the sensors that are online.
+- *Offline* and *waiting* are inputs of the step; a sensor in both is
+  offline. A sensor is *missing* when it is offline or waiting.
+- **When a sensor fails, the others go on** (ADR-0004, amendment of
+  2026-12-31). With at least one sensor of the place left, every rule goes
+  on, and a track seen only by offline sensors is ignored. Quiet times are not
+  cut short: they run from the last sighting, as for somebody who sits still.
+- A place is **unknown** while **all** sensors that cover it are offline,
+  unless a witness is on for a place that was occupied. Counting stops during
+  that time and goes on with the old `count` when the first sensor is back;
+  the quiet times (rules 3 to 6) start again then.
+- `maybe` is published with every place state: true when the place is unknown
+  and its own `count` is not 0, so somebody may be in it. That is a place that
+  was occupied when its last sensor failed, or whose state was lost.
+- Known limit: in the 60 s before a lost connection counts as offline, the
+  rules run as with the sensor online.
 - A sensor whose position events keep arriving but none of which can be read
   for 60 s counts as offline at once, and its *Connected* entity is off. The
   first readable event ends it. A single unreadable event is ignored; the
   height `z` is not used and may be missing.
 - **After a start or reload**, a sensor that has not connected yet (step input
   `waiting`) keeps its places from being published as empty: such a place is
-  unknown, with the same exceptions as above (another sensor sees someone
-  inside right now). Counting goes on meanwhile. A place restored as occupied
-  stays occupied until the sensor counts as offline, 60 s after the start,
-  and is unknown from then on. As soon as the sensor connects, the place's
-  own state is published. Recordings keep `waiting`, so a replay that starts
+  unknown, unless another sensor sees someone inside right now or a witness is
+  on for a place that was occupied. Counting goes on meanwhile. A place
+  restored as occupied stays occupied. As soon as the sensor connects, or
+  counts as offline while another sensor of the place is left, the place's own
+  state is published; with all its sensors offline it is unknown. Recordings keep `waiting`, so a replay that starts
   right after a reload gives the same result.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying
   still must not be reported as an empty bed after a restart. This holds when
   the state was lost or is older than 12 h.
 - A **new place**, one that never had a state, is empty after
-  `NEW_PLACE_EMPTY_S = 600` s in which its sensors were online (none offline
-  or waiting), nobody was seen inside and no witness was on, or after
+  `NEW_PLACE_EMPTY_S = 600` s in which at least one of its sensors was
+  available and none was waiting, nobody was seen inside and no witness was
+  on, or after
   `exit_after_s` if that is shorter. The reason is `emergency_exit`. A place is
   new when its id is in no saved state, also not in one too old to restore
   (issue #37): an unused bed must not keep itself and the floor unknown for
@@ -228,9 +244,17 @@ Over ten recorded days, with the hold after any sighting and after a steady one:
 The price: someone who is seen for less than 15 s and then stays unseen outside
 every place is not held. That happened once in the ten days, for 4 min.
 
-The floor is unknown when it is not occupied and one of its sensors is offline
-or has not connected since the start, or one of its places is unknown (for example after a start without a saved
-state): an unknown bed may hold a sleeping person.
+The floor is unknown when it is not occupied and
+
+- it has sensors and all of them are offline, or
+- one of its sensors is waiting (has not connected since the start), or
+- one of its places has `maybe` (for example after a start without a saved
+  state): an unknown bed that was occupied may hold a sleeping person.
+
+With one of several sensors offline the others go on. While all its sensors are
+offline, a hold that runs out is published as unknown but not forgotten: when
+the first sensor is back, the hold starts again (the 5 min, or the door's
+emergency exit time). `nobody_home` still ends it.
 
 Its count is the sum of its places, at most `home` when that is known, or the
 number of people seen if that is larger. An occupied floor counts at least one.

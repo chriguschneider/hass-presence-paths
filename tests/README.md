@@ -59,7 +59,9 @@ and a place. The scenes of `test_engine_places.py` use an invented desk
 | `test_elsewhere` | Sam walks past, later Alex and Sam are both seen away | `home` 2 empties it (`elsewhere`), `home` unknown does not |
 | `test_witness_*` | A witness is on while Alex is unseen and leaves | Held past the exit time and a path out; never starts occupancy |
 | `test_emergency_exit`, `test_nobody_home_*` | Alex leaves unseen; `home` is 0 while Alex is seen | Emergency exit; `nobody_home` only 60 s after the last sighting |
-| `test_offline_*`, `test_another_sensor_*` | A covering sensor goes offline | Unknown, then the old count; another sensor seeing someone keeps it occupied |
+| `test_all_sensors_offline_*`, `test_another_sensor_*` | All covering sensors go offline; one of two goes offline | All offline: unknown, then the old count; one offline: the other goes on |
+| `test_a_bed_is_counted_*`, `test_a_passer_by_*`, `test_while_a_sensor_is_missing_*` | One of two sensors fails while Alex gets in and out; Sam appears at the edge of a bed Alex sleeps in | The sensor that is left counts; a track from the edge frees nothing while a sensor is missing, one seen inside does |
+| `test_a_failed_sensor_does_not_cut_*`, `test_after_a_start_nothing_*` | One sensor fails or flaps while Alex sits still; one never connects | Emergency exit, elsewhere and nobody home at their normal time; unknown while waiting, then its own state |
 | `test_without_saved_state_*`, `test_saved_state_*` | Start with and without a snapshot | Unknown until seen or the exit time; a snapshot restores the count |
 | `test_release_delay_*` | Alex leaves the bed and comes back within the delay | Never published empty; without return, published empty after the delay |
 | `test_a_new_place_*`, `test_a_lost_state_*`, `test_the_ten_minutes_*`, `test_the_engine_knows_*` | A place that never had a state, nobody comes; a witness, an offline or a waiting sensor in between | Empty after 10 quiet minutes (or a shorter exit time), also across a restart; a lost state still waits for the exit time |
@@ -75,7 +77,9 @@ with a sensor in each lower corner, a desk and a bed for two:
 | `test_door_closed_after_someone_left_*` | Alex leaves, then the door closes | A door closed with nobody seen behind it does not hold |
 | `test_without_a_closed_door_*` | Same, door open or unknown | Empty 5 min after the last sighting |
 | `test_an_occupied_place_*`, `test_nobody_home_*`, `test_emergency_exit_*` | Alex at the desk; `home` 0 with a closed door | A place holds the floor; `nobody_home` 10 min after the last sighting; the floor's exit time |
-| `test_offline_*`, `test_an_unknown_place_*` | A sensor goes offline; start without a saved state | Empty becomes unknown, occupied stays |
+| `test_all_sensors_offline_*`, `test_one_of_two_*`, `test_an_unknown_place_*` | All or one sensor goes offline; start without a saved state | All offline: empty becomes unknown, occupied stays; one offline: empty stays empty |
+| `test_a_place_whose_only_sensor_failed` | The bed's only sensor fails, the bed occupied or empty | Floor unknown only when the bed may hold somebody (`maybe`) |
+| `test_a_hold_that_runs_out_*`, `test_nobody_home_ends_*` | All sensors offline for 10 min after Alex was seen | Occupied, unknown, the 5 min again from the first sensor back; `nobody_home` still ends a door hold |
 | `test_count_*`, `test_two_seen_at_once_*` | Sam in bed unseen, Alex at the desk | Sum of places, at most `home`, at least the number seen |
 | `test_count_is_steady_*`, `test_a_short_second_*`, `test_two_tracks_*` | Sam is seen with gaps; a 5 s ghost; two tracks 0.9 m apart | The count rises once and falls once; neither ghost nor echo is a person |
 | `test_two_sensors_*`, `test_replay_*`, `test_snapshot_*` | Sam goes to bed, Alex works and leaves; sensors 0.6 m apart | Right counts at every checkpoint, identical replays, a snapshot goes on |

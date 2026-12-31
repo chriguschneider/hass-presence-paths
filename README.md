@@ -41,7 +41,7 @@ at the desk is still there until somebody is seen walking away from it.
   that someone is still there.
 - **Never stuck.** If an exit was missed, a place frees itself after a time you
   set.
-- **Honest.** If a sensor is offline, its places are *unknown*, not empty.
+- **Honest.** If every sensor of a place fails, it is *unknown*, not empty.
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
 "Until someone is seen leaving" has two more ways out, if you name the people
@@ -111,7 +111,7 @@ nobody is home.
 
 | Entity | On | What it says |
 |---|---|---|
-| Occupied (`occupancy`) | each place, the floor | `on`, `off`, or `unknown` when the engine cannot know (for example a sensor is offline). Attributes: `reason`, `last_seen`. |
+| Occupied (`occupancy`) | each place, the floor | `on`, `off`, or `unknown` when the engine cannot know (for example its sensors are offline). Attributes: `reason`, `last_seen`. |
 | People | each place, the floor | How many people are there; `unknown` as above. |
 | Reason (`enum`, diagnostic) | each place | Why the place is in its state: `seen`, `held`, `witness`, `path_out`, `elsewhere`, `nobody_home`, `emergency_exit`, `unknown`. |
 | Connected (`connectivity`, diagnostic) | each sensor | Whether the connection to the sensor is up. |
@@ -144,8 +144,8 @@ automation:
           entity_id: light.study
 ```
 
-`unknown` does not match `to: "off"`, so a sensor that is offline never
-switches a light off.
+`unknown` does not match `to: "off"`, so offline sensors never switch a light
+off.
 
 ## The card
 

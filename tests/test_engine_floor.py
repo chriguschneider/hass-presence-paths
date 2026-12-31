@@ -193,6 +193,64 @@ def test_all_sensors_offline_make_an_empty_floor_unknown() -> None:
     assert floor[320].reason is FloorReason.UNKNOWN
 
 
+def test_one_of_two_sensors_offline_leaves_an_empty_floor_empty() -> None:
+    states = _run(Scene(), 100, offline=lambda t: {"b"} if t >= 50 else ())
+    assert all(states[t].floor.occupied is False for t in range(101))
+    assert states[100].floor.reason is FloorReason.TIMEOUT
+    assert states[100].places["bed"].occupied is False
+
+
+@pytest.mark.parametrize(("bed_count", "occupied"), [(1, None), (0, False)])
+def test_a_place_whose_only_sensor_failed(bed_count: int, occupied) -> None:
+    """Unknown floor only when the place may hold somebody."""
+    bed = PlaceConfig(
+        id="bed", box=BED.box, exit_after_s=BED.exit_after_s, sensors=frozenset("b")
+    )
+    config = FloorConfig(box=CONFIG.box, sensors=CONFIG.sensors, places=(DESK, bed))
+    saved = {**EMPTY, "count": bed_count, "reason": "path_out"}
+    engine = Engine(config, {"places": {"desk": EMPTY, "bed": saved}})
+    states = run_engine(engine, steps(Scene(), 10, POSES, offline=lambda _t: {"b"}))
+    assert states[10].places["bed"].occupied is None
+    assert states[10].places["bed"].maybe is bool(bed_count)
+    assert states[10].floor.occupied is occupied
+
+
+def test_a_hold_that_runs_out_while_all_sensors_are_offline_starts_again() -> None:
+    def offline(t: int) -> set[str]:
+        if 100 <= t <= 700:
+            return {"a", "b"}
+        return {"b"} if t > 700 else set()
+
+    states = _run(Scene(_seen_once()), 1100, offline=offline)
+    floor = {t: s.floor for t, s in states.items()}
+    assert floor[319].occupied
+    assert floor[319].reason is FloorReason.RECENT
+    for t in range(320, 701):
+        assert floor[t].occupied is None
+        assert floor[t].reason is FloorReason.UNKNOWN
+    # The first sensor is back: the 5 min start again.
+    assert floor[701].occupied
+    assert floor[701].reason is FloorReason.RECENT
+    assert floor[1000].occupied
+    assert floor[1001].occupied is False
+    assert floor[1001].reason is FloorReason.TIMEOUT
+
+
+def test_nobody_home_ends_a_hold_while_all_sensors_are_offline() -> None:
+    states = _run(
+        Scene(_seen_once()),
+        1100,
+        home=lambda _t: 0,
+        door_closed=lambda _t: True,
+        offline=lambda t: {"a", "b"} if 100 <= t <= 1000 else (),
+    )
+    floor = {t: s.floor for t, s in states.items()}
+    assert floor[619].reason is FloorReason.DOOR
+    assert floor[620].occupied is None
+    assert floor[1001].occupied is False
+    assert floor[1001].reason is FloorReason.NOBODY_HOME
+
+
 def test_a_sensor_not_connected_yet_makes_an_empty_floor_unknown() -> None:
     # Restored empty floor and places, sensor "b" answers at 30 s.
     states = _run(Scene(), 40, waiting=lambda t: {"b"} if t < 30 else ())

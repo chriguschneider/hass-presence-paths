@@ -134,8 +134,8 @@ value can be changed there:
   1 x 1 m. For a bed the whole mattress: lying people are reported towards
   the foot of the bed, so do not cut it short there. For a shower the tray.
 - **People who fit:** how many the place counts at most, 1 to 6.
-- **Sensors that cover it:** only the sensors that see it. The place is
-  unknown while one of them is offline.
+- **Sensors that cover it:** only the sensors that see it. When one of them is
+  offline the others go on; the place is unknown only while all are offline.
 - **Witnesses:** a `binary_sensor`, `input_boolean` or `switch` that is on
   while someone is still there: a PC in use, a seat sensor, steam in the
   shower (a humidity threshold as a binary sensor). A witness keeps the place

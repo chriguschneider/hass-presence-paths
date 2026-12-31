@@ -194,13 +194,14 @@ def test_nobody_home_never_empties_while_someone_is_seen() -> None:
     assert states[95].reason is Reason.NOBODY_HOME
 
 
-def test_all_sensors_offline_make_the_place_unknown() -> None:
+@pytest.mark.parametrize("after", [(), ("b",)], ids=["both-back", "one-back"])
+def test_all_sensors_offline_make_the_place_unknown(after: tuple[str, ...]) -> None:
     alex = person(*_sit_at_desk())
     states = run(
         Place(_desk(exit_after_s=300, sensors=frozenset({"a", "b"})), EMPTY),
         Scene(alex),
         500,
-        offline=lambda t: {"a", "b"} if 100 <= t <= 150 else (),
+        offline=lambda t: {"a", "b"} if 100 <= t <= 150 else (after if t > 150 else ()),
     )
     assert states[99].count == 1
     for t in range(100, 151):
@@ -454,3 +455,152 @@ def test_the_engine_knows_which_places_are_new() -> None:
         state = engine.step(float(t), [])
     assert state.places["bed"].occupied is False
     assert state.places["desk"].occupied is None
+
+
+# ADR-0004, amendment of 2026-12-31 (issue #74): when a sensor fails, the
+# others go on.
+BOTH = frozenset({"a", "b"})
+
+
+def _published(states) -> list:
+    return [(s.count, s.occupied, s.reason) for s in states.values()]
+
+
+def test_a_bed_is_counted_by_the_sensor_that_is_left() -> None:
+    alex = person(
+        walk([(1.0, 8.0), (1.0, 1.0)], 0),
+        stand((1.0, 1.0), 7, 40),
+        walk([(1.0, 1.0), (8.0, 1.0)], 40),
+        stand((8.0, 1.0), 47, 200),
+        sensors=("b",),
+    )
+    states = run(
+        Place(_bed(sensors=BOTH), EMPTY), Scene(alex), 200, offline=lambda _t: {"a"}
+    )
+    assert states[5].occupied is False
+    assert states[20].occupied
+    assert states[20].count == 1
+    assert states[20].reason is Reason.SEEN
+    assert states[200].occupied is False
+    assert states[200].reason is Reason.PATH_OUT
+
+
+def _sleeper_and_passer_by():
+    """Alex lies in bed, seen only by "a"; Sam appears at its edge and leaves."""
+    alex = person(*_lying_in_bed())
+    sam = person(
+        walk([(2.3, 1.0), (8.0, 1.0)], 200), stand((8.0, 1.0), 206, 300), sensors=("b",)
+    )
+    return Scene(alex, sam)
+
+
+def test_a_passer_by_does_not_free_a_bed_while_its_sensor_is_offline() -> None:
+    states = run(
+        Place(_bed(sensors=BOTH), EMPTY),
+        _sleeper_and_passer_by(),
+        300,
+        offline=lambda t: {"a"} if t >= 100 else (),
+    )
+    assert all(states[t].count == 1 for t in range(20, 301))
+    assert states[300].reason is Reason.HELD
+
+
+def test_a_passer_by_frees_the_bed_with_both_sensors_online_as_before() -> None:
+    states = run(Place(_bed(sensors=BOTH), EMPTY), _sleeper_and_passer_by(), 300)
+    assert states[200].count == 1
+    assert states[300].occupied is False
+    assert states[300].reason is Reason.PATH_OUT
+
+
+@pytest.mark.parametrize("missing", ["offline", "waiting"])
+def test_while_a_sensor_is_missing_only_a_track_seen_inside_leaves(
+    missing: str,
+) -> None:
+    saved = {"count": 2, "since": 0.0, "last_seen": None, "reason": "path_out"}
+    sam = person(walk([(2.3, 1.0), (8.0, 1.0)], 0), sensors=("b",))
+    alex = person(
+        stand((1.0, 1.0), 30, 50), walk([(1.0, 1.0), (8.0, 1.0)], 50), sensors=("b",)
+    )
+    states = run(
+        Place(_bed(sensors=BOTH), saved),
+        Scene(sam, alex),
+        80,
+        **{missing: lambda _t: {"a"}},
+    )
+    # Sam started at the edge and was never inside: nobody left.
+    assert states[29].count == 2
+    # Alex was seen inside: one person left.
+    assert states[51].count == 2
+    assert states[80].count == 1
+    assert states[80].occupied
+
+
+def _quiet_scenes():
+    """Scenes whose result hangs on a quiet time since the last sighting."""
+    desk = _desk(exit_after_s=300, sensors=BOTH)
+    bed = _bed(capacity=1, sensors=BOTH)
+    elsewhere = Scene(
+        person(*_lying_in_bed(), stand((6.0, 6.0), 200, 230)),
+        person(walk([(8.0, 5.0), (-4.0, 5.0)], 100), stand((6.0, 1.0), 200, 230)),
+    )
+    return {
+        "emergency_exit": (desk, Scene(person(*_sit_at_desk())), {}, 335),
+        "nobody_home": (desk, Scene(person(*_sit_at_desk())), {"home": 0}, 95),
+        "elsewhere": (bed, elsewhere, {"home": 2}, 207),
+    }
+
+
+@pytest.mark.parametrize(
+    "outage",
+    [
+        lambda t: {"b"} if t >= 50 else (),
+        # Drops out for a minute every two minutes.
+        lambda t: {"b"} if (t // 60) % 2 else (),
+    ],
+    ids=["fails", "flaps"],
+)
+@pytest.mark.parametrize("rule", ["emergency_exit", "nobody_home", "elsewhere"])
+def test_a_failed_sensor_does_not_cut_a_quiet_time_short(rule: str, outage) -> None:
+    config, scene, kw, empty_at = _quiet_scenes()[rule]
+    end = empty_at + 10
+    online = run(Place(config, EMPTY), scene, end, **kw)
+    failed = run(Place(config, EMPTY), scene, end, offline=outage, **kw)
+    assert _published(failed) == _published(online)
+    assert failed[empty_at - 1].occupied
+    assert failed[empty_at].occupied is False
+    assert failed[empty_at].reason is Reason(rule)
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["offline", "offline-and-waiting"])
+def test_after_a_start_nothing_is_empty_until_the_other_sensor_is_offline(
+    both: bool,
+) -> None:
+    # "a" is connected, "b" never answers and counts as offline after 90 s.
+    states = run(
+        Place(_desk(sensors=BOTH), EMPTY),
+        Scene(),
+        100,
+        waiting=lambda t: {"b"} if t < 90 or both else (),
+        offline=lambda t: {"b"} if t >= 90 else (),
+    )
+    assert all(states[t].occupied is None for t in range(90))
+    assert not any(states[t].maybe for t in range(90))
+    assert states[90].occupied is False
+    assert states[90].reason is Reason.EMERGENCY_EXIT
+
+
+def test_a_lost_state_may_hold_somebody() -> None:
+    state = Place(_bed()).step(0.0, [])
+    assert state.occupied is None
+    assert state.maybe
+
+
+def test_a_new_place_needs_one_sensor_and_none_waiting() -> None:
+    states = run(
+        Place(_bed(sensors=BOTH), new=True),
+        Scene(),
+        NEW + 1,
+        offline=lambda _t: {"a"},
+    )
+    assert states[NEW - 1].occupied is None
+    assert states[NEW].occupied is False
