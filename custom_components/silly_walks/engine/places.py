@@ -16,6 +16,7 @@ NEAR_M = 0.6
 FAR_M = 0.8
 INSIDE_APART_M = 1.0
 PATH_OUT_S = 3.0
+PATH_GAP_S = 3.0
 QUIET_S = 20.0
 EXIT_FORGET_S = 60.0
 ELSEWHERE_S = 8
@@ -91,6 +92,8 @@ class _Side:
     # Start of the current run: inside for a track that is out, away for one
     # that is in.
     run_since: float | None = None
+    # Last sighting inside the box: too long ago, and a path in starts again.
+    in_box_at: float | None = None
 
 
 class Place:
@@ -235,9 +238,14 @@ class Place:
                     if now - side.run_since >= PATH_OUT_S:
                         side.inside, side.run_since = False, None
                         self._path_out(now)
-            elif d > FAR_M:
+            elif d > FAR_M or (
+                d > 0
+                and side.in_box_at is not None
+                and now - side.in_box_at > PATH_GAP_S
+            ):
                 side.run_since = None
             elif d == 0:
+                side.in_box_at = now
                 if side.run_since is None:
                     side.run_since = now
                 if now - side.run_since >= cfg.enter_s:

@@ -69,17 +69,19 @@ Per place and track the engine remembers a **side**, `in` or `out`:
 - Otherwise it is `in` when it starts at most `NEAR_M = 0.6` m from the box,
   else `out`. Someone who sat still unseen and stands up appears at the edge:
   that person comes from inside.
-- Between the box and `FAR_M = 0.8` m around it nothing changes. "Inside" is
-  distance 0, "away" is more than `FAR_M`.
+- Between the box and `FAR_M = 0.8` m around it the side does not change.
+  "Inside" is distance 0, "away" is more than `FAR_M`.
 
 `count` goes **up**:
 
 1. *Seen*: at least `k` people are seen inside at once in 5 of the last 10 s
    (`enter_s` of `enter_window_s`) and `count < k`: `count = k`. Two people of
    the same step count as two only when they are more than 1.0 m apart.
-2. *Path in*: a track with side `out` is seen inside for 5 s (`enter_s`) without
-   being away in between: its side becomes `in` and `count` rises by one, up to
-   `capacity`.
+2. *Path in*: a track with side `out` is seen inside for 5 s (`enter_s`): its
+   side becomes `in` and `count` rises by one, up to `capacity`. The 5 s start
+   again when it was away, or outside the box for more than 3 s, in between.
+   Someone who stays right next to a place and only crosses its box now and
+   then is not in it.
 
 `count` goes **down**:
 

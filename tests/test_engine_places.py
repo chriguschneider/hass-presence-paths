@@ -58,6 +58,30 @@ def test_walking_past_is_never_occupied() -> None:
     assert not any(s.occupied for s in states.values())
 
 
+def test_staying_next_to_a_place_is_not_a_path_in() -> None:
+    """Through the box, a minute right beside it, and back through the box."""
+    alex = person(
+        walk([(4.0, 0.5), (0.5, 0.5), (0.5, 1.7)], 0),
+        stand((0.5, 1.7), 5, 65),
+        walk([(0.5, 1.7), (0.5, 0.5), (4.0, 0.5)], 65),
+    )
+    states = run(Place(_desk(), EMPTY), Scene(alex), 80)
+    assert not any(s.occupied for s in states.values())
+
+
+def test_a_short_step_out_of_the_box_does_not_restart_a_path_in() -> None:
+    """Counted from the first second inside, not from the return."""
+    alex = person(
+        walk([(4.0, 0.5), (0.9, 0.5)], 0),
+        stand((0.9, 0.5), 4, 5),
+        stand((1.3, 0.5), 6, 8),
+        stand((0.9, 0.5), 9, 20),
+    )
+    states = run(Place(_desk(enter_window_s=5), EMPTY), Scene(alex), 20)
+    assert not states[8].occupied
+    assert states[9].occupied
+
+
 def test_path_out_empties_after_twenty_seconds() -> None:
     alex = person(
         *_sit_at_desk(),

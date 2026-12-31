@@ -62,6 +62,11 @@ release notes.
   `--compare`, shows where the engine now decides differently. A recording
   shows how people live: never attach it to a public issue.
 
+### Fixed
+
+- Someone who stays right next to a place, for example on a toilet beside a
+  mirror, no longer counts as being in it after crossing its box twice.
+
 ### Under the hood
 
 - A client that keeps live tracking running on a Shelly Presence Gen4 and
