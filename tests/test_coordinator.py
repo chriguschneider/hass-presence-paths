@@ -48,6 +48,7 @@ from .test_model import _box, floor, place, sensor
 # sensor's (and the plan's) coordinates. Odd digits, so a leak is easy to find.
 AT_DESK = (1.37, 2.61)
 AWAY = (1.37, 4.13)
+WHOLE_SECOND = "2026-01-05 12:00:00+00:00"
 DOOR = "binary_sensor.front_door"
 WITNESS = "binary_sensor.pc_in_use"
 
@@ -360,9 +361,7 @@ async def test_unload_stops_everything(
     listener.assert_not_called()
 
 
-async def test_reload_replaces_every_source(
-    hass: HomeAssistant, mock_upstream
-) -> None:
+async def test_reload_replaces_every_source(hass: HomeAssistant, mock_upstream) -> None:
     entry = _study(hass, _desk())
     await _setup(hass, entry)
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -376,6 +375,8 @@ async def test_diagnostics_have_states_and_no_positions(
     freezer: FrozenDateTimeFactory,
     mock_upstream,
 ) -> None:
+    # Whole seconds: a random fraction could spell a coordinate.
+    freezer.move_to(WHOLE_SECOND)
     entry = _study(hass, _desk())
     await _setup(hass, entry)
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)

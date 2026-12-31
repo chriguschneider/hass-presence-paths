@@ -26,7 +26,16 @@ from custom_components.silly_walks.engine.places import Reason
 from custom_components.silly_walks.sensor import REASONS
 
 from .conftest import FakeUpstream
-from .test_coordinator import AT_DESK, AWAY, _box, _desk, _run, _setup, _study
+from .test_coordinator import (
+    AT_DESK,
+    AWAY,
+    WHOLE_SECOND,
+    _box,
+    _desk,
+    _run,
+    _setup,
+    _study,
+)
 from .test_model import place
 
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "silly_walks"
@@ -97,6 +106,8 @@ async def test_attributes_are_reason_and_last_seen_only(
 async def test_no_attribute_holds_a_coordinate(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock_upstream: FakeUpstream
 ) -> None:
+    # Whole seconds: a random fraction could spell a coordinate.
+    freezer.move_to(WHOLE_SECOND)
     await _setup(hass, _study(hass, _desk()))
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)
     await _run(hass, freezer, 10, mock_upstream, AWAY)
