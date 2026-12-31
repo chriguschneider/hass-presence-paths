@@ -42,7 +42,8 @@ def config_entry(hass) -> MockConfigEntry:
 class FakeSource(Source):
     """A sensor that a test feeds by hand; it never touches the network.
 
-    It starts connected, like a sensor that answers at once.
+    It starts connected, like a sensor that answers at once, unless
+    `connect_on_start` is False: then it waits for `set_connected(True)`.
     """
 
     def __init__(
@@ -50,14 +51,22 @@ class FakeSource(Source):
         name: str,
         on_sightings: SightingsCallback,
         on_connection: ConnectionCallback,
+        connect_on_start: bool = True,
     ) -> None:
         super().__init__(on_sightings, on_connection)
         self.name = name
         self.running = False
+        self.connect_on_start = connect_on_start
+        self.is_unreadable = False
+
+    @property
+    def unreadable(self) -> bool:
+        return self.is_unreadable
 
     async def async_start(self) -> None:
         self.running = True
-        self._set_connected(True)
+        if self.connect_on_start:
+            self._set_connected(True)
 
     async def async_stop(self) -> None:
         self.running = False
@@ -73,15 +82,22 @@ class FakeSource(Source):
     def set_connected(self, connected: bool) -> None:
         self._set_connected(connected)
 
+    def set_unreadable(self, unreadable: bool) -> None:
+        """Data arrives but cannot be read, like a real source after 60 s."""
+        self.is_unreadable = unreadable
+        self._set_connected(not unreadable)
+
 
 class FakeUpstream:
     """Every fake source that was created, by sensor title."""
 
     def __init__(self) -> None:
         self.created: list[FakeSource] = []
+        # Whether new sources connect as soon as they start.
+        self.connect_on_start = True
 
     def create(self, hass, data, name, on_sightings, on_connection) -> FakeSource:
-        source = FakeSource(name, on_sightings, on_connection)
+        source = FakeSource(name, on_sightings, on_connection, self.connect_on_start)
         self.created.append(source)
         return source
 

@@ -391,6 +391,41 @@ async def test_replay_shows_no_difference(
     assert "floor: " in printed
 
 
+async def test_replay_right_after_a_reload_shows_no_difference(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry = _entry(hass)
+    await _setup(hass, entry)
+    await _scene(hass, freezer, mock_upstream)
+    assert entry.runtime_data.coordinator.data["places"][PLACE_ID]["occupied"] is False
+
+    # The sensor does not answer after the reload; the recording starts at once.
+    mock_upstream.connect_on_start = False
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.coordinator
+    await _start(hass, entry)
+    await _run(hass, freezer, 20)
+    assert coordinator.data["places"][PLACE_ID]["occupied"] is None
+    mock_upstream["Study"].set_connected(True)
+    await _run(hass, freezer, 2)
+    assert coordinator.data["places"][PLACE_ID]["occupied"] is False
+    await _scene(hass, freezer, mock_upstream)
+    await _stop(hass, entry)
+    path = _file(coordinator, config_dir)
+
+    lines = _lines(path)
+    assert lines[0]["state"]["places"][PLACE_ID]["occupied"] is None
+    assert lines[1]["waiting"] == [SENSOR_ID]
+    assert "waiting" not in lines[-1]
+    assert replay.main([str(path), "--compare"]) == 0
+    assert capsys.readouterr().out.strip() == "no difference"
+
+
 async def test_replay_finds_a_difference(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
@@ -448,5 +483,10 @@ def test_config_and_steps_round_trip() -> None:
         witnesses=frozenset({"p"}),
         offline=frozenset({"b"}),
         door_closed=False,
+        waiting=frozenset({"a"}),
     )
     assert step_from_json(json.loads(json.dumps(step_to_json(step)))) == step
+    # Only the first seconds after a start wait for a sensor; others leave it out.
+    quiet = Step(1767225601.25)
+    assert "waiting" not in step_to_json(quiet)
+    assert step_from_json(step_to_json(quiet)) == quiet
