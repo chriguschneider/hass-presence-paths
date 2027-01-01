@@ -3,7 +3,21 @@ export const FADE_MS = 600;
 // Colours are theme variables with fallbacks, so light and dark themes work.
 export const STYLE = `
   :host { display: block; }
-  svg.plan { display: block; width: 100%; height: auto; overflow: visible; }
+  svg.plan {
+    display: block; width: 100%; height: auto; overflow: visible;
+    /* The page sets it, so that a plan is never higher than what is visible. */
+    max-height: var(--silly-walks-plan-max-height, none);
+  }
+  /* Opened directly, the page may not have Home Assistant's ha-card yet, and
+     an unknown element has no look. Give it the look of a card meanwhile; once
+     ha-card is defined its own style applies. */
+  ha-card:not(:defined) {
+    display: block;
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border: 1px solid var(--divider-color, #e0e0e0);
+    border-radius: var(--ha-card-border-radius, 12px);
+  }
+  ha-card:not(:defined) .card-content { padding: 16px; }
   .plan text {
     font-family: var(--ha-font-family-body, sans-serif);
     /* An outline in the card's colour keeps names readable on coloured cells. */
@@ -17,14 +31,20 @@ export const STYLE = `
   .room text { fill: var(--secondary-text-color, #727272); }
   /* Much lighter than an occupied place: the room is the background. */
   .room-fill { fill: transparent; stroke: none; }
-  .room-fill.occupied { fill: var(--success-color, #43a047); fill-opacity: 0.1; }
+  .room-fill.occupied {
+    fill: var(--silly-walks-occupied, var(--success-color, #43a047));
+    fill-opacity: var(--silly-walks-room-opacity, 0.1);
+  }
   .room-fill.unknown { fill: url(#sw-hatch); }
   .legend .room-fill.occupied { stroke: var(--divider-color, #e0e0e0); stroke-width: 1px; }
   .place rect {
     fill: transparent; stroke: var(--primary-text-color, #212121);
     stroke-width: 1px; vector-effect: non-scaling-stroke;
   }
-  .place.occupied rect { fill: var(--success-color, #43a047); fill-opacity: 0.35; }
+  .place.occupied rect {
+    fill: var(--silly-walks-occupied, var(--success-color, #43a047));
+    fill-opacity: var(--silly-walks-place-opacity, 0.35);
+  }
   .place.unknown rect, .floor-unknown { fill: url(#sw-hatch); }
   .legend .place.unknown rect { fill: url(#sw-hatch-legend); }
   .hatch line {
@@ -46,7 +66,7 @@ export const STYLE = `
   .sensor.offline .fan { display: none; }
   .sensor .tap { fill: transparent; pointer-events: all; }
   .held {
-    fill: none; stroke: var(--success-color, #43a047);
+    fill: none; stroke: var(--silly-walks-held, var(--success-color, #43a047));
     stroke-width: 2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke;
   }
   .person {

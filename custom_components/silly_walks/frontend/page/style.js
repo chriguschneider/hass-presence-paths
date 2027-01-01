@@ -42,6 +42,9 @@ export const STYLE = `
   --silly-walks-room-opacity: 0.27;
   --silly-walks-place-opacity: 0.55;
   --silly-walks-held: var(--accent-text);
+  /* What is visible of the window, less the header, the tabs, the floors and
+     the card's own padding and legend. */
+  --silly-walks-plan-max-height: max(240px, calc(100dvh - 330px));
 
   display: block;
   box-sizing: border-box;
@@ -62,6 +65,7 @@ export const STYLE = `
   --line: rgba(255, 255, 255, 0.5);
   --silly-walks-place-opacity: 0.4;
 }
+:host(.narrow) { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -351,18 +355,37 @@ a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; 
   border-radius: 99px;
   background: var(--soft);
 }
-.group > button {
+.group > button, .group > a {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
   min-height: 36px;
   padding: 0 14px;
   border-radius: 99px;
 }
-.group > button::after { content: ''; position: absolute; inset: -4px 0; }
-.group > [aria-checked='true'], .group > [aria-pressed='true'] {
+.group > button::after, .group > a::after { content: ''; position: absolute; inset: -4px 0; }
+.group > [aria-checked='true'], .group > [aria-pressed='true'], .group > [aria-current='page'] {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
 }
+
+/* The floors above a plan: a group of links, or a select when there are many. */
+.floors { grid-column: 1 / -1; min-width: 0; }
+.floors label { display: block; margin-bottom: var(--s1); }
+.floors select {
+  min-height: var(--tap);
+  max-width: 100%;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--part);
+  background: var(--card-background-color);
+  color: inherit;
+  font: inherit;
+}
+.floors .group > a { min-height: var(--tap); }
 
 /* A switch: an input type="checkbox" with role="switch" inside a label that
    takes the taps on 48 px. Off only a line and a small dot, on filled. */
