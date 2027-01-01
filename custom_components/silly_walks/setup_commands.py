@@ -20,6 +20,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 
+from .areas import area_of
 from .config_flow import async_ensure_rooms_entry
 from .const import (
     CONF_AREA,
@@ -38,7 +39,7 @@ from .engine.signals import (
     Kind,
     Role,
 )
-from .overview import _area_of, _loaded, _registry_floor, floor_entries
+from .overview import _loaded, _registry_floor, floor_entries
 from .signal_rooms import (
     KEY_ENTITY_ID,
     KEY_MINUTES,
@@ -146,7 +147,7 @@ def _drawn_areas(hass: HomeAssistant) -> set[str]:
         if not _loaded(entry):
             continue
         for room in entry.runtime_data.model.rooms:
-            area = _area_of(hass, entry.entry_id, room.id, room.name)
+            area = area_of(hass, entry.entry_id, room.id, room.name)
             if area is not None:
                 claimed.add(area.id)
     return claimed
