@@ -188,7 +188,7 @@ custom_components/silly_walks/
 │       ├── data.js / texts.js / icons.js  # subscription, frame texts, symbols
 │       ├── design.js / style.js  # the shared look, unchanged; what the page adds
 │       ├── tabs.js / today.js / plan.js / setup.js   # the tabs
-│       └── status.js / needs.js / house.js  # the sections of Today
+│       └── status.js / needs.js / house.js / room.js  # the sections of Today; the page of a room
 ├── brand/               # icon.png, icon@2x.png
 ├── icons.json / strings.json / translations/
 └── manifest.json
