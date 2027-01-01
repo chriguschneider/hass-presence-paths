@@ -6,6 +6,7 @@ import { DEFAULT_PREFIX } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
 import * as areaSetup from './setup-areas.js';
+import * as pictureSetup from './setup-picture.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** The panel settings are stored by Home Assistant under this address. */
@@ -144,6 +145,7 @@ function reasonOf(error) {
 
 function createAreas() {
   const node = element('section', 'box');
+  const pictureRows = pictureSetup.createRows();
   const heading = element('h2');
   const rows = AREAS.map((area) => {
     const link = element('a', 'row');
@@ -160,12 +162,15 @@ function createAreas() {
     link.append(round, text, arrow);
     return { area, link, title, detail, note };
   });
-  node.append(heading, ...rows.map((row) => row.link));
+  const place = () => setChildren(node, [heading, ...rows.map((row) => row.link), ...pictureRows.nodes]);
+  place();
   return {
     node,
     update(context) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.areas);
+      pictureRows.update(context);
+      place();
       for (const row of rows) {
         if (row.area.path) {
           const href = `${context.prefix || DEFAULT_PREFIX}/setup/${row.area.path}`;
@@ -326,20 +331,27 @@ export function create() {
 
   const page = createPage(() => ({ change }));
   let inAreas = false;
+  let inPicture = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
   const sub = areaSetup.create(place);
+  const picture = pictureSetup.create(place);
   function place() {
-    setChildren(node, inAreas ? sub.nodes : [areas.node, page.node]);
+    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : [areas.node, page.node]);
   }
   place();
 
   function render() {
     if (!context) return;
     inAreas = context.path?.[0] === 'areas';
+    inPicture = context.path?.[0] === 'picture';
     place();
     if (inAreas) {
       sub.update(context);
+      return;
+    }
+    if (inPicture) {
+      picture.update(context);
       return;
     }
     const panel = context.hass?.panels?.[PANEL];
@@ -417,6 +429,7 @@ export function create() {
       if (node.isConnected) savedAt = null;
       stopped = true;
       sub.stop();
+      picture.stop();
     },
   };
 }
