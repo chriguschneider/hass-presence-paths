@@ -27,8 +27,10 @@ floor gets exactly what it got before: no room is passed to it (ADR-0008).
 `Engine.snapshot()` has a key `rooms` only when the floor has rooms, and a
 saved room that no longer exists is ignored. A recording writes a room's
 `sensors` and `hold_s` and a place's `room` in the header, and `rooms` in the
-published states and changes, only when the floor has rooms; a file without
-these keys still replays (`FORMAT` stays 1).
+published states and changes, only when the floor has rooms. Such a file has
+format 2; a floor without rooms writes format 1, the same file as before.
+`scripts/replay.py` reads both, and format 1 with rooms, written before format
+2 existed; it refuses every other format.
 
 ## 1. Geometry (`geometry.py`)
 

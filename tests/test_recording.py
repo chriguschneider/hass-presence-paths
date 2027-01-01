@@ -7,7 +7,10 @@ file is easy to find.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+import stat
 import threading
 from datetime import timedelta
 from pathlib import Path
@@ -43,9 +46,12 @@ from custom_components.silly_walks.engine.floor import FloorConfig
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor, Sighting
 from custom_components.silly_walks.engine.places import PlaceConfig
 from custom_components.silly_walks.engine.recording import (
+    FORMAT,
+    FORMATS,
     changes,
     config_from_json,
     config_to_json,
+    format_of,
     published,
     step_from_json,
     step_to_json,
@@ -604,31 +610,35 @@ def test_published_and_changes_know_rooms_only_when_there_are_some() -> None:
     assert changes(first, other) == {"rooms": other["rooms"]}
 
 
-def test_a_recording_with_rooms_replays_without_a_difference(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The model passes no rooms yet, so the file is written from the engine."""
-    config = FloorConfig(
-        sensors={"a": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"study", "hall"}))},
-        places=(
-            PlaceConfig(
-                id="desk", box=Box(0.0, 0.0, 2.0, 2.0), exit_after_s=900.0, room="study"
-            ),
+ROOMS = FloorConfig(
+    sensors={"a": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"study", "hall"}))},
+    places=(
+        PlaceConfig(
+            id="desk", box=Box(0.0, 0.0, 2.0, 2.0), exit_after_s=900.0, room="study"
         ),
-        rooms=(
-            RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),), frozenset({"a"})),
-            RoomConfig("hall", (Box(4.0, 0.0, 8.0, 4.0),), frozenset({"a"})),
-        ),
-    )
-    # Alex sits at the desk, walks into the hall and is gone.
+    ),
+    rooms=(
+        RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),), frozenset({"a"})),
+        RoomConfig("hall", (Box(4.0, 0.0, 8.0, 4.0),), frozenset({"a"})),
+    ),
+)
+NO_ROOMS = FloorConfig(
+    sensors={"a": Sensor(Pose(0.0, 0.0, 90.0))},
+    places=(PlaceConfig(id="desk", box=Box(0.0, 0.0, 2.0, 2.0), exit_after_s=900.0),),
+)
+
+
+def _write_scene(path: Path, config: FloorConfig, fmt: Any) -> None:
+    """Alex sits at the desk, walks into the hall and is gone, with `fmt`."""
     path_x = [1.0] * 30 + [2.0, 3.0, 4.0, 5.0] + [6.0] * 20 + [None] * 330
     engine = Engine(config)
-    header = {
-        "format": 1,
+    header: dict[str, Any] = {
         "config": config_to_json(config),
         "snapshot": engine.snapshot(),
         "state": None,
     }
+    if fmt is not None:
+        header["format"] = fmt
     lines, last = [header], None
     for t, x in enumerate(path_x):
         seen = () if x is None else (Sighting("a", x, 1.0),)
@@ -639,8 +649,20 @@ def test_a_recording_with_rooms_replays_without_a_difference(
             line["changes"] = diff
         lines.append(line)
         last = now
-    path = tmp_path / "rooms.jsonl"
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+@pytest.mark.parametrize("fmt", [1, 2])
+def test_a_recording_with_rooms_replays_without_a_difference(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fmt: int
+) -> None:
+    """A file with rooms replays the rooms, with format 2 and with format 1.
+
+    Format 1 with rooms was written between rooms and format 2 (ADR-0006,
+    amendment 2027-01-01); the number does not change how a file is read.
+    """
+    path = tmp_path / "rooms.jsonl"
+    _write_scene(path, ROOMS, fmt)
 
     assert replay.main([str(path), "--compare"]) == 0
     assert capsys.readouterr().out.strip() == "no difference"
@@ -650,6 +672,129 @@ def test_a_recording_with_rooms_replays_without_a_difference(
     assert "study: empty, 0 people" in printed
     assert "hall: occupied, 1 people, recent" in printed
     assert "hall: empty, 0 people, timeout" in printed
+
+
+def test_a_recording_without_rooms_in_format_1_replays(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "plain.jsonl"
+    _write_scene(path, NO_ROOMS, 1)
+    assert replay.main([str(path), "--compare"]) == 0
+    assert capsys.readouterr().out.strip() == "no difference"
+
+
+@pytest.mark.parametrize("fmt", [3, 0, None, "2", True, 2.0])
+def test_replay_refuses_an_unknown_format(tmp_path: Path, fmt: Any) -> None:
+    path = tmp_path / "unknown.jsonl"
+    _write_scene(path, ROOMS, fmt)
+    with pytest.raises(SystemExit) as err:
+        replay.main([str(path), "--compare"])
+    message = str(err.value)
+    assert f"unknown format {fmt!r}" in message
+    assert "reads formats 1, 2" in message
+
+
+def test_the_format_follows_the_rooms() -> None:
+    assert format_of(ROOMS) == 2
+    assert format_of(NO_ROOMS) == 1
+    assert FORMAT == max(FORMATS)
+
+
+def _state(t: float) -> Any:
+    return Engine(FloorConfig()).step(t, ())
+
+
+async def _recording(
+    hass: HomeAssistant, config: FloorConfig = NO_ROOMS
+) -> recorder.Recording:
+    return await recorder.Recording.async_create(
+        hass,
+        "entry",
+        config,
+        Engine(config).snapshot(),
+        _state(0.0),
+        1767225600.0,
+        timedelta(hours=1),
+    )
+
+
+@pytest.mark.parametrize(("config", "fmt"), [(ROOMS, 2), (NO_ROOMS, 1)])
+async def test_a_floor_with_rooms_writes_format_2(
+    hass: HomeAssistant, config: FloorConfig, fmt: int
+) -> None:
+    recording = await _recording(hass, config)
+    await recording.async_close()
+    header = _lines(recording.path)[0]
+    assert header["format"] == fmt
+    assert ("rooms" in header["config"]) is bool(config.rooms)
+
+
+async def test_the_file_is_for_its_owner_only(hass: HomeAssistant) -> None:
+    # With a umask of 0 only the mode passed to open protects the file.
+    old = os.umask(0)
+    try:
+        recording = await _recording(hass)
+    finally:
+        os.umask(old)
+    await recording.async_close()
+    assert stat.S_IMODE(recording.path.stat().st_mode) == 0o600
+
+
+class _BlockedAppend:
+    """`recorder._append` whose first call waits until it is let go."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.go = threading.Event()
+        self._append = recorder._append
+        self._first = True
+
+    def __call__(self, path: Path, data: str) -> None:
+        if self._first:
+            self._first = False
+            self.started.set()
+            assert self.go.wait(10)
+        self._append(path, data)
+
+
+def _times(path: Path) -> list[float]:
+    return [line["t"] for line in _lines(path)[1:]]
+
+
+async def test_steps_during_a_write_are_not_lost(hass: HomeAssistant) -> None:
+    blocked = _BlockedAppend()
+    with patch.object(recorder, "_append", blocked):
+        recording = await _recording(hass)
+        try:
+            recording.add(Step(1.0), _state(1.0))
+            assert await hass.async_add_executor_job(blocked.started.wait, 10)
+            # The write of step 1 is under way; these arrive meanwhile.
+            for t in (2.0, 3.0, 4.0):
+                assert recording.add(Step(t), _state(t))
+        finally:
+            blocked.go.set()
+        await hass.async_block_till_done()
+        await recording.async_close()
+    assert _times(recording.path) == [1.0, 2.0, 3.0, 4.0]
+
+
+async def test_close_waits_for_a_write_under_way(hass: HomeAssistant) -> None:
+    blocked = _BlockedAppend()
+    with patch.object(recorder, "_append", blocked):
+        recording = await _recording(hass)
+        try:
+            recording.add(Step(1.0), _state(1.0))
+            assert await hass.async_add_executor_job(blocked.started.wait, 10)
+            for t in (2.0, 3.0):
+                assert recording.add(Step(t), _state(t))
+            close = hass.async_create_task(recording.async_close())
+            await asyncio.sleep(0.05)
+            # Step 1 is still being written, so close has not returned.
+            assert not close.done()
+        finally:
+            blocked.go.set()
+        await close
+    assert _times(recording.path) == [1.0, 2.0, 3.0]
 
 
 def test_config_and_steps_round_trip() -> None:

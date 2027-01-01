@@ -59,8 +59,12 @@ def replay(path: Path) -> Iterator[tuple[float, dict[str, Any], dict[str, Any]]]
     header = next(lines, None)
     if not isinstance(header, dict):
         raise SystemExit(f"{path}: no readable first line, the file is empty or cut")
-    if header.get("format") != recording.FORMAT:
-        raise SystemExit(f"unknown format {header.get('format')!r}")
+    if not recording.readable(header.get("format")):
+        known = ", ".join(str(f) for f in sorted(recording.FORMATS))
+        raise SystemExit(
+            f"{path}: unknown format {header.get('format')!r}, this replay reads"
+            f" formats {known}"
+        )
     if not isinstance(header.get("config"), dict):
         raise SystemExit(f"{path}: the first line has no config")
     engine = engine_mod.Engine(
