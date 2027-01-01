@@ -369,6 +369,14 @@ that is not running. A floor without rooms is one card, *Whole floor*, that
 says "Somebody is here" when it is occupied. The people of rooms are not added
 up.
 
+A tap on a card opens the page of that room, at `/silly_walks/today/<id>`, with
+an arrow back; the browser's *Back* works too. At the top stands its state with
+since when, and below it why ("Somebody is seen", "Not seen, but nobody left",
+"Its sensor is silent"). *What counts now* lists the sensors that see the room,
+with "Reports" or "Silent since …", and its places, each with its state. *On the
+plan* opens the floor. A floor without rooms has such a page too, and so has the
+address of a room that is gone: it says so.
+
 **Plan** shows the floor you choose, with the card of step 5.
 
 **Setup**, for admins only, has a link to the forms for floors, rooms and

@@ -184,9 +184,11 @@ function element(tag, className) {
   return node;
 }
 
-function createCard(card) {
-  const item = element('li');
-  const link = element('a', 'room');
+/**
+ * The round symbol of a room with the mark of its state, as on the card and on
+ * the page of the room. `set(state)` changes the mark only when the state does.
+ */
+export function createRound(card) {
   const round = element('span', 'round');
   round.setAttribute('aria-hidden', 'true');
   const mark = element('span', 'mark little ok');
@@ -195,9 +197,29 @@ function createCard(card) {
   mark.appendChild(sign);
   mark.hidden = true;
   round.append(chosenSymbol(card.icon, card.whole ? floorFallback(card.level) : 'area'), mark);
+  let state = null;
+  return {
+    node: round,
+    set(next) {
+      if (state === next) return;
+      state = next;
+      const look = CARD_STATES[state];
+      mark.hidden = look.mark === null;
+      if (look.mark) {
+        mark.className = `mark little ${look.mark.kind}`;
+        path.setAttribute('d', SYMBOLS[look.mark.sign]);
+      }
+    },
+  };
+}
+
+function createCard(card) {
+  const item = element('li');
+  const link = element('a', 'room');
+  const round = createRound(card);
   const name = element('strong');
   const small = element('span', 'small');
-  link.append(round, name, small);
+  link.append(round.node, name, small);
   item.appendChild(link);
   let state = null;
   return {
@@ -210,13 +232,8 @@ function createCard(card) {
       if (link.getAttribute('href') !== href) link.setAttribute('href', href);
       if (state === current.state) return;
       state = current.state;
-      const look = CARD_STATES[state];
-      link.className = look.className;
-      mark.hidden = look.mark === null;
-      if (look.mark) {
-        mark.className = `mark little ${look.mark.kind}`;
-        path.setAttribute('d', SYMBOLS[look.mark.sign]);
-      }
+      link.className = CARD_STATES[state].className;
+      round.set(state);
     },
   };
 }
