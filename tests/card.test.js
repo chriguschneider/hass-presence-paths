@@ -13,6 +13,7 @@ import {
   ariaText,
   blueAt,
   boundsRect,
+  boxesPath,
   boxToSvg,
   cellBounds,
   FAN_DEG,
@@ -28,6 +29,8 @@ import {
   heatIsEmpty,
   heatMapPixels,
   heldPlaces,
+  isRoomOccupied,
+  isRoomUnknown,
   isUnknown,
   outlinePath,
   percentile,
@@ -511,12 +514,37 @@ describe('held places', () => {
 describe('aria text', () => {
   it('names the floor, the people and the occupied places', () => {
     const text = ariaText(TEXTS.en, LAYOUT, STATE, [{ id: '1', x: 1, y: 4 }]);
-    expect(text).toBe('Plan of Flat. 1 person seen. Occupied: Desk, Bed.');
+    expect(text).toBe(
+      'Plan of Flat. 1 person seen. Occupied rooms: Study, Bedroom. Occupied: Desk, Bed.',
+    );
   });
 
   it('says when nobody is seen and nothing is occupied', () => {
     expect(ariaText(TEXTS.en, LAYOUT, stateWith([]), [])).toBe(
-      'Plan of Flat. Nobody seen. No place occupied.',
+      'Plan of Flat. Nobody seen. No room occupied. No place occupied.',
+    );
+  });
+
+  it('says nothing of rooms without rooms in the state or the layout', () => {
+    const { rooms: _, ...older } = STATE;
+    expect(ariaText(TEXTS.en, LAYOUT, older, [])).toBe(
+      'Plan of Flat. Nobody seen. Occupied: Desk, Bed.',
+    );
+    const bare = { ...LAYOUT, rooms: [] };
+    expect(ariaText(TEXTS.en, bare, { ...STATE, rooms: {} }, [])).toBe(
+      'Plan of Flat. Nobody seen. Occupied: Desk, Bed.',
+    );
+  });
+
+  it('names the unknown rooms before the places, in German too', () => {
+    expect(ariaText(TEXTS.de, LAYOUT, STATE_UNKNOWN, [])).toBe(
+      'Plan von Flat. Niemand gesehen. Kein Raum belegt. Unbekannte Räume: Bedroom. ' +
+        'Kein Ort belegt. Unbekannt: Bed. Ob jemand auf dem Stockwerk ist, ist unbekannt.',
+    );
+    const state = { ...STATE, rooms: { ...STATE.rooms, room_study: { count: null, occupied: null } } };
+    expect(ariaText(TEXTS.en, LAYOUT, state, [])).toBe(
+      'Plan of Flat. Nobody seen. Occupied rooms: Bedroom. Unknown rooms: Study. ' +
+        'Occupied: Desk, Bed.',
     );
   });
 
@@ -526,13 +554,14 @@ describe('aria text', () => {
       { id: '2', x: 2, y: 2 },
     ];
     expect(ariaText(TEXTS.de, LAYOUT, stateWith(people), people)).toBe(
-      'Plan von Flat. 2 Personen gesehen. Kein Ort belegt.',
+      'Plan von Flat. 2 Personen gesehen. Belegte Räume: Study. Kein Ort belegt.',
     );
   });
 
   it('names unknown places and an unknown floor', () => {
     expect(ariaText(TEXTS.en, LAYOUT, STATE_UNKNOWN, [])).toBe(
-      'Plan of Flat. Nobody seen. No place occupied. Unknown: Bed. ' +
+      'Plan of Flat. Nobody seen. No room occupied. Unknown rooms: Bedroom. ' +
+        'No place occupied. Unknown: Bed. ' +
         'Whether somebody is on the floor is unknown.',
     );
     expect(ariaText(TEXTS.de, LAYOUT, STATE_UNKNOWN, [])).toContain('Unbekannt: Bed.');
@@ -548,6 +577,25 @@ describe('unknown', () => {
     expect(floorUnknown(STATE_UNKNOWN)).toBe(true);
     expect(floorUnknown(STATE)).toBe(false);
     expect(floorUnknown(null)).toBe(false);
+  });
+
+  it('is a room whose occupied is null, not one of a state without rooms', () => {
+    expect(isRoomUnknown(STATE_UNKNOWN, 'room_bedroom')).toBe(true);
+    expect(isRoomUnknown(STATE_UNKNOWN, 'room_study')).toBe(false);
+    expect(isRoomUnknown({ type: 'state', places: {} }, 'room_bedroom')).toBe(false);
+    expect(isRoomUnknown(null, 'room_bedroom')).toBe(false);
+    expect(isRoomOccupied(STATE, 'room_study')).toBe(true);
+    expect(isRoomOccupied(STATE_UNKNOWN, 'room_bedroom')).toBe(false);
+    expect(isRoomOccupied(null, 'room_study')).toBe(false);
+  });
+});
+
+describe('room fill', () => {
+  it('is one path of boxes, all drawn the same way round', () => {
+    const bedroom = LAYOUT.rooms[1].boxes;
+    expect(boxesPath(bedroom)).toBe('M4 -3h4v3h-4ZM4 -5h2v2h-2Z');
+    expect(boxesPath([])).toBe('');
+    expect(boxesPath(undefined)).toBe('');
   });
 });
 

@@ -103,7 +103,8 @@ describe('drawing', () => {
     expect($$(card, '.room text').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
     expect($$(card, '.plan .place')).toHaveLength(2);
     expect($$(card, '.plan .sensor')).toHaveLength(2);
-    expect($$(card, '.legend > span')).toHaveLength(5);
+    expect($$(card, '.legend > span')).toHaveLength(6);
+    expect($(card, '.legend').textContent).toContain('Occupied room');
     expect(live(card)).toHaveLength(0);
   });
 
@@ -120,7 +121,7 @@ describe('drawing', () => {
     expect(held.map((c) => c.getAttribute('visibility'))).toEqual(['hidden', 'visible']);
     expect($$(card, '.sensor.offline')).toHaveLength(1);
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan of Flat. 1 person seen. Occupied: Desk, Bed.',
+      'Plan of Flat. 1 person seen. Occupied rooms: Study, Bedroom. Occupied: Desk, Bed.',
     );
   });
 
@@ -190,9 +191,13 @@ describe('drawing', () => {
     connection.last.callback(LAYOUT);
     connection.last.callback(stateWith([]));
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan von Flat. Niemand gesehen. Kein Ort belegt.',
+      'Plan von Flat. Niemand gesehen. Kein Raum belegt. Kein Ort belegt.',
     );
     expect($(card, '.legend').textContent).toContain('Nicht gesehen, noch da');
+    expect($(card, '.legend').textContent).toContain('Belegter Raum');
+    expect($(card, '.legend').textContent).toContain(
+      'Unbekannt, kein Sensor verfügbar oder startet gerade',
+    );
   });
 
   it('draws an unknown place hatched with a "?", and an unknown floor', async () => {
@@ -210,10 +215,12 @@ describe('drawing', () => {
     expect($(card, '.floor-mark').getAttribute('visibility')).toBe('visible');
     expect($(card, '.floor-mark').textContent).toBe('?');
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan of Flat. Nobody seen. No place occupied. Unknown: Bed. ' +
-        'Whether somebody is on the floor is unknown.',
+      'Plan of Flat. Nobody seen. No room occupied. Unknown rooms: Bedroom. ' +
+        'No place occupied. Unknown: Bed. Whether somebody is on the floor is unknown.',
     );
-    expect($(card, '.legend').textContent).toContain('Unknown');
+    expect($(card, '.legend').textContent).toContain(
+      'Unknown, no sensor available or just started',
+    );
 
     // Known again: no hatching left.
     connection.last.callback(STATE);
@@ -268,6 +275,144 @@ describe('drawing', () => {
     // The seam y = 3 (SVG -3) from x 4 to 6 is not drawn; 6 to 8 is.
     expect(bedroom).toContain('M6 -3L8 -3');
     expect(bedroom).not.toMatch(/M4 -3L[0-9.]+ -3/);
+  });
+});
+
+describe('rooms', () => {
+  const fills = (card) => $$(card, '.plan .room-fill');
+  const marks = (card) => $$(card, '.room .mark').map((m) => m.textContent);
+  const has = (node, name) => node.classList.contains(name);
+
+  it('fills an occupied room lightly, below the outlines, places and people', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(stateWith([{ id: 1, x: 1, y: 1 }]));
+
+    const [study, bedroom] = fills(card);
+    expect(has(study, 'occupied')).toBe(true);
+    expect(has(bedroom, 'occupied')).toBe(false);
+    expect(has(study, 'unknown')).toBe(false);
+    expect(marks(card)).toEqual(['', '']);
+    expect($$(card, '.room text').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
+    // A held room has no circle: the dashed circle means a place.
+    expect($$(card, '.plan circle.held')).toHaveLength(2);
+    // Fills come first in the rooms, the rooms before places, sensors and people.
+    const rooms = $(card, '.plan .rooms');
+    expect(rooms.firstElementChild.getAttribute('class')).toBe('room-fills');
+    const layers = [...$(card, 'svg.plan').children].map((n) => n.getAttribute('class'));
+    expect(layers.indexOf('rooms')).toBeLessThan(layers.indexOf('places'));
+    expect(layers.indexOf('places')).toBeLessThan(layers.indexOf('sensors'));
+    expect(layers.indexOf('sensors')).toBeLessThan(layers.indexOf('people'));
+    // Lighter than an occupied place.
+    const style = $(card, 'style').textContent;
+    const roomOpacity = Number(/\.room-fill\.occupied \{[^}]*fill-opacity: ([0-9.]+)/.exec(style)[1]);
+    const placeOpacity = Number(/\.place\.occupied rect \{[^}]*fill-opacity: ([0-9.]+)/.exec(style)[1]);
+    expect(roomOpacity).toBeLessThan(placeOpacity / 2);
+  });
+
+  it('leaves an empty room without fill', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(stateWith([]));
+    for (const fill of fills(card)) {
+      expect(has(fill, 'occupied')).toBe(false);
+      expect(has(fill, 'unknown')).toBe(false);
+    }
+    expect(marks(card)).toEqual(['', '']);
+  });
+
+  it('hatches an unknown room and puts a "?" after its name', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+
+    const [study, bedroom] = fills(card);
+    expect(has(bedroom, 'unknown')).toBe(true);
+    expect(has(bedroom, 'occupied')).toBe(false);
+    expect(has(study, 'unknown')).toBe(false);
+    expect(marks(card)).toEqual(['', '?']);
+    expect($(card, 'style').textContent).toContain('.room-fill.unknown { fill: url(#sw-hatch); }');
+
+    connection.last.callback(STATE);
+    expect(has(bedroom, 'unknown')).toBe(false);
+    expect(has(bedroom, 'occupied')).toBe(true);
+    expect(marks(card)).toEqual(['', '']);
+  });
+
+  it('fills an L-shaped room as one shape without a seam', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    const bedroom = fills(card)[1];
+    // One path for both boxes: one fill, no darker overlap, no stroke between.
+    expect(bedroom.tagName).toBe('path');
+    expect(bedroom.getAttribute('d')).toBe('M4 -3h4v3h-4ZM4 -5h2v2h-2Z');
+    expect(fills(card)).toHaveLength(2);
+    expect($(card, 'style').textContent).toContain('.room-fill { fill: transparent; stroke: none; }');
+  });
+
+  it('clears the rooms after gone', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+    connection.last.callback({ type: 'gone' });
+    for (const fill of fills(card)) {
+      expect(has(fill, 'occupied')).toBe(false);
+      expect(has(fill, 'unknown')).toBe(false);
+    }
+    expect(marks(card)).toEqual(['', '']);
+  });
+
+  it('draws what it drew before for a state without rooms', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const { rooms: _, ...older } = STATE;
+    connection.last.callback(older);
+    for (const fill of fills(card)) {
+      expect(has(fill, 'occupied')).toBe(false);
+      expect(has(fill, 'unknown')).toBe(false);
+    }
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. 1 person seen. Occupied: Desk, Bed.',
+    );
+  });
+
+  it('draws no fill and no legend entry on a floor without rooms', async () => {
+    const card = await mount();
+    connection.last.callback({ ...LAYOUT, rooms: [] });
+    connection.last.callback({ ...STATE, rooms: {} });
+    expect(fills(card)).toHaveLength(0);
+    expect($$(card, '.legend > span')).toHaveLength(5);
+    expect($(card, '.legend').textContent).not.toContain('Occupied room');
+  });
+
+  it('has no fill and no "?" in the heat map and coverage views', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+    const style = $(card, 'style').textContent;
+    expect(style).toContain('.plan.quiet .room .mark, .plan.quiet .room-fills { display: none; }');
+    for (const view of ['heat_map', 'coverage']) {
+      $(card, `.views button[data-view="${view}"]`).click();
+      await flush();
+      expect($(card, 'svg.plan').classList.contains('quiet')).toBe(true);
+    }
+  });
+
+  it('adds no nodes over 100 state messages that change the rooms', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    const before = countNodes(card);
+    // Always person 1: a second one would keep its dot for HOLD_MS.
+    const states = [STATE, STATE_UNKNOWN, stateWith([]), stateWith([{ id: 1, x: 5, y: 4 }])];
+    for (let step = 0; step < 100; step += 1) {
+      vi.advanceTimersByTime(1000);
+      connection.last.callback(structuredClone(states[step % states.length]));
+    }
+    vi.advanceTimersByTime(1000);
+    connection.last.callback(structuredClone(STATE));
+    expect(countNodes(card)).toBe(before);
   });
 });
 
@@ -535,9 +680,9 @@ describe('views', () => {
     connection.last.callback(STATE);
     expect($(card, 'svg.plan').classList.contains('quiet')).toBe(false);
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan of Flat. 1 person seen. Occupied: Desk, Bed.',
+      'Plan of Flat. 1 person seen. Occupied rooms: Study, Bedroom. Occupied: Desk, Bed.',
     );
-    expect($$(card, '.legend > span')).toHaveLength(5);
+    expect($$(card, '.legend > span')).toHaveLength(6);
   });
 
   it('draws the cells as one pixelated image below the outlines', async () => {
