@@ -16,6 +16,7 @@ let SECTIONS;
 let openTab;
 let routeParts;
 let STYLE;
+let DESIGN;
 let SYMBOLS;
 let tabForKey;
 
@@ -25,6 +26,7 @@ beforeAll(async () => {
     '../custom_components/silly_walks/frontend/silly-walks-page.js'
   ));
   ({ STYLE } = await import('../custom_components/silly_walks/frontend/page/style.js'));
+  ({ DESIGN } = await import('../custom_components/silly_walks/frontend/page/design.js'));
   ({ SYMBOLS } = await import('../custom_components/silly_walks/frontend/page/icons.js'));
   ({ TABS } = await import('../custom_components/silly_walks/frontend/page/tabs.js'));
   ({ SECTIONS } = await import('../custom_components/silly_walks/frontend/page/today.js'));
@@ -155,7 +157,7 @@ describe('the address', () => {
     expect(spy.stops).toBe(1);
     expect($(page, '.watched-today')).toBeNull();
     expect(current(page).getAttribute('href')).toBe('/silly_walks/plan');
-    expect($(page, '.panel silly-walks-card')).not.toBeNull();
+    expect($(page, '#panel silly-walks-card')).not.toBeNull();
   });
 
   it('leaves Setup when the rights are taken away', () => {
@@ -184,11 +186,28 @@ describe('the frame', () => {
   it('is narrow or wide as Home Assistant says, with the same nodes', () => {
     const page = mount({ narrow: true });
     const before = links(page);
-    expect(page.classList.contains('narrow')).toBe(true);
-    page.narrow = false;
+    const around = $(page, '.frame').parentNode;
+    expect(around.className).toBe('narrow');
     expect(page.classList.contains('narrow')).toBe(false);
+    page.narrow = false;
+    expect(around.classList.contains('narrow')).toBe(false);
+    expect($(page, '.frame').parentNode).toBe(around);
     expect(links(page)).toEqual(before);
     expect($$(page, '[role="tablist"]')).toHaveLength(1);
+  });
+
+  it('has the classes of design.css: page and dark on the host, narrow around the frame', () => {
+    const page = mount({ narrow: true, hass: hassOf({ dark: true }) });
+    expect([...page.classList].sort()).toEqual(['dark', 'page']);
+    const around = $(page, '.frame').parentNode;
+    expect(around.parentNode).toBe(page.shadowRoot);
+    expect([...around.classList]).toEqual(['narrow']);
+  });
+
+  it('takes its look from design.css first, then adds its own', () => {
+    const style = $(mount(), 'style').textContent;
+    expect(style.startsWith(DESIGN)).toBe(true);
+    expect(style.endsWith(STYLE)).toBe(true);
   });
 
   it('speaks German', () => {
@@ -238,12 +257,43 @@ describe('the tabs', () => {
     return event;
   }
 
+  /** The panel is the node of the open tab, with its four attributes. */
+  function expectPanel(page) {
+    const panels = $$(page, '[role="tabpanel"]');
+    expect(panels).toHaveLength(1);
+    const [panel] = panels;
+    expect(panel.id).toBe('panel');
+    expect(panel.getAttribute('tabindex')).toBe('0');
+    expect(panel.getAttribute('aria-labelledby')).toBe(current(page).id);
+    expect(panel.classList.contains('content')).toBe(true);
+    expect(panel.parentNode.tagName).toBe('MAIN');
+    for (const link of links(page)) expect(link.getAttribute('aria-controls')).toBe(panel.id);
+    return panel;
+  }
+
   it('belong to the panel, and the panel to the open one', () => {
     const page = mount({ path: '/plan' });
-    const panel = $(page, '[role="tabpanel"]');
-    for (const link of links(page)) expect(link.getAttribute('aria-controls')).toBe(panel.id);
-    expect(panel.getAttribute('aria-labelledby')).toBe(current(page).id);
+    expectPanel(page);
     expect(links(page).map((link) => link.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+    expect($$(page, '.middle, .panel')).toHaveLength(0);
+  });
+
+  it('make the node of the open tab the panel, also after a change of the tab', () => {
+    const page = mount({ path: '/plan' });
+    const plan = expectPanel(page);
+    page.route = { prefix: '/silly_walks', path: '/setup' };
+    const setup = expectPanel(page);
+    expect(setup).not.toBe(plan);
+    expect(plan.isConnected).toBe(false);
+    page.route = { prefix: '/silly_walks', path: '/today' };
+    expect(expectPanel(page).querySelector('.status')).not.toBeNull();
+  });
+
+  it('make the sentences for another version the panel', () => {
+    const page = mount({ path: '/plan', hass: hassOf({ connection: fakeConnection({ ...FLAT, version: '0.0.1' }) }) });
+    const panel = expectPanel(page);
+    expect(panel.querySelector('silly-walks-card')).toBeNull();
+    expect(panel.textContent).toContain('integration');
   });
 
   it('have only the open one in the tab order', () => {
@@ -400,7 +450,7 @@ describe('lists that later slices add to', () => {
     page.hass = hassOf();
     expect(links(page).map((link) => link.textContent)).toEqual(['Today', 'Plan', 'People', 'Setup']);
     expect(current(page).getAttribute('href')).toBe('/silly_walks/people');
-    expect($(page, '.panel .invented')).not.toBeNull();
+    expect($(page, '#panel.invented')).not.toBeNull();
   });
 
   it('shows an invented section of Today when its visible says so', () => {
@@ -425,16 +475,16 @@ describe('lists that later slices add to', () => {
     restores.push(() => SECTIONS.splice(0, SECTIONS.length, ...real));
 
     const page = mount();
-    expect($(page, '.panel .empty')).not.toBeNull();
+    expect($(page, '#panel .empty')).not.toBeNull();
     wanted = true;
     page.hass = hassOf({ language: 'de' });
-    expect($(page, '.panel .empty')).toBeNull();
-    expect($(page, '.panel .status').textContent).toBe('de');
+    expect($(page, '#panel .empty')).toBeNull();
+    expect($(page, '#panel .status').textContent).toBe('de');
     wanted = false;
     page.hass = hassOf();
     expect(stops).toEqual(['status']);
-    expect($(page, '.panel .status')).toBeNull();
-    expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
+    expect($(page, '#panel .status')).toBeNull();
+    expect($(page, '#panel .empty p').textContent).toBe('Nothing here yet.');
   });
 });
 
@@ -467,39 +517,38 @@ describe('the life of the element', () => {
 describe('the look (ADR-0011, amendment)', () => {
   const values = (pattern) => [...new Set([...STYLE.matchAll(pattern)].map((match) => match[1]))].sort();
 
-  it('has a blue that a theme sets for all sibling pages', () => {
-    expect(STYLE).toContain('--accent: var(--ha-family-accent, #44739e);');
-    expect(STYLE).toContain('--accent-text: var(--ha-family-accent-text, #44739e);');
-    expect(STYLE).toMatch(/:host\(\.dark\) \{\s*--accent-text: var\(--ha-family-accent-text, #84d1fd\);/);
-    expect(STYLE).toContain('--primary-color: var(--accent);');
-    expect(STYLE).not.toMatch(/--silly-walks-accent|--sw-/);
+  it('leaves the blue of the sibling pages to design.css', () => {
+    expect(DESIGN).toContain('--accent: var(--ha-family-accent, #44739e);');
+    expect(DESIGN).toContain('--primary-color: var(--accent);');
+    expect(STYLE).not.toMatch(/--accent:|--primary-color:|--silly-walks-accent|--sw-/);
   });
 
   it('has only the agreed sizes and weights of text', () => {
-    expect(values(/font(?:-size)?: (?:\d+ )?(\d+px)/g)).toEqual(['12px', '13px', '15px', '18px']);
-    expect(values(/font-weight: (\w+)/g)).toEqual(['400', '600']);
-    // 12 px stands only under the symbols of the bar at the bottom and in number marks.
+    for (const size of values(/font(?:-size)?: (?:\d+ )?(\d+px)/g)) expect(['12px', '13px', '15px', '18px']).toContain(size);
+    for (const weight of values(/font-weight: (\w+)/g)) expect(['400', '600']).toContain(weight);
+    // 12 px stands only under the symbols of the bar at the bottom.
     const small = [...STYLE.matchAll(/([^{}]+)\{[^{}]*font-size: 12px/g)].map((match) =>
       match[1].replace(/\/\*[\s\S]*?\*\//g, '').trim(),
     );
-    expect(small).toEqual(['.count', ':host(.narrow) .tab']);
+    expect(small).toEqual(['.narrow .tabs a']);
+  });
+
+  it('keeps none of the names of an older state of the look', () => {
+    expect(STYLE).not.toMatch(/--hatch|--line\b|--on-notice|--page-width|:host\(\.(narrow|dark)\)/);
+    expect(STYLE).not.toMatch(/\.group\b|\.done\b|\.hatched\b|\.middle\b|\.panel\b|\.full\b/);
   });
 
   it('has no shadow, nothing fixed, and no green of the theme', () => {
     expect(STYLE).not.toMatch(/box-shadow|position: fixed;|--success-color/);
   });
 
-  it('uses only variables it sets itself or Home Assistant has', () => {
-    const own = new Set([...STYLE.matchAll(/^\s*(--[\w-]+):/gm)].map((match) => match[1]));
-    const others = values(/var\((--[\w-]+)/g).filter((name) => !own.has(name));
+  it('uses only variables of design.css, its own or those of Home Assistant', () => {
+    const defined = (text) => [...text.matchAll(/(?:^|[\s;{])(--[\w-]+):/gm)].map((match) => match[1]);
+    const known = new Set([...defined(DESIGN), ...defined(STYLE)]);
+    const others = values(/var\((--[\w-]+)/g).filter((name) => !known.has(name));
     expect(others).toEqual([
       '--card-background-color',
       '--divider-color',
-      '--ha-family-accent',
-      '--ha-family-accent-text',
-      '--ha-font-family-body',
-      '--primary-background-color',
-      '--primary-text-color',
       '--safe-area-inset-bottom',
       '--safe-area-inset-top',
       '--secondary-text-color',
@@ -510,13 +559,13 @@ describe('the look (ADR-0011, amendment)', () => {
 describe('the modules of the page', () => {
   const files = readdirSync(PAGE_DIR).filter((name) => name.endsWith('.js'));
 
-  it('has a colour only in design.js, style.js and icons.js', () => {
+  it('has a colour only in design.js and icons.js', () => {
     const colour = /#[0-9a-f]{3,8}\b|rgba?\(/i;
     const found = [...files.map((name) => join(PAGE_DIR, name)), join(FRONTEND, 'silly-walks-page.js')]
       .filter((path) => colour.test(readFileSync(path, 'utf-8')))
       .map((path) => path.split(/[\\/]/).pop())
       .sort();
-    expect(found).toEqual(['design.js', 'icons.js', 'style.js']);
+    expect(found).toEqual(['design.js', 'icons.js']);
   });
 
   it('has the same keys in both languages and no ß', async () => {

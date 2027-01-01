@@ -11,6 +11,7 @@
 import { languageOf, textsFor } from './silly-walks-card.js';
 import { createOverview } from './page/data.js';
 import { logo, symbol } from './page/icons.js';
+import { DESIGN } from './page/design.js';
 import { STYLE } from './page/style.js';
 import { TABS, countLabel } from './page/tabs.js';
 import { TEXTS, setChildren, setText, textsOf } from './page/texts.js';
@@ -59,6 +60,22 @@ function element(tag, className) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   return node;
+}
+
+/** Sets an attribute only when it changes, so that a new `hass` changes no node. */
+function setAttribute(node, name, value) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+
+/**
+ * Makes the node of the open tab the panel of the tabs. A tab may have nothing
+ * in it that takes the focus, and it scrolls, so the panel takes the focus.
+ */
+function makePanel(node, id) {
+  setAttribute(node, 'id', 'panel');
+  setAttribute(node, 'role', 'tabpanel');
+  setAttribute(node, 'tabindex', '0');
+  setAttribute(node, 'aria-labelledby', `tab-${id}`);
 }
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -140,8 +157,12 @@ export class SillyWalksPage extends Base {
   _build() {
     if (this._dom) return this._dom;
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+    // Here, not in the constructor: an element that is being created may not have attributes.
+    this.classList.add('page');
     const style = element('style');
-    style.textContent = STYLE;
+    style.textContent = `${DESIGN}\n${STYLE}`;
+    // Narrow or not is a class of this element, around the frame (design.css).
+    const shell = element('div');
     const frame = element('div', 'frame');
     const brand = element('header', 'brand');
     const menu = element('button', 'menu');
@@ -155,16 +176,12 @@ export class SillyWalksPage extends Base {
     const list = element('div', 'tabs');
     list.setAttribute('role', 'tablist');
     list.addEventListener('keydown', (event) => this._onTabKey(event));
-    const middle = element('main', 'middle');
-    const panel = element('div', 'panel');
-    panel.id = 'panel';
-    panel.setAttribute('role', 'tabpanel');
-    // A tab may have nothing in it that takes the focus, and it scrolls.
-    panel.tabIndex = 0;
-    middle.appendChild(panel);
-    frame.append(brand, list, middle);
-    root.replaceChildren(style, frame);
-    this._dom = { frame, menu, title, list, panel };
+    // The open tab's node goes in here; it is the panel (makePanel).
+    const main = element('main');
+    frame.append(brand, list, main);
+    shell.appendChild(frame);
+    root.replaceChildren(style, shell);
+    this._dom = { shell, frame, menu, title, list, main };
     return this._dom;
   }
 
@@ -198,7 +215,7 @@ export class SillyWalksPage extends Base {
     this._drawCounts(tabs, { hass, overview, data, path, narrow, prefix });
     if (data.otherVersion) {
       this._closeTab();
-      this._showVersion(dom, hass);
+      this._showVersion(dom, hass, tab.id);
       return;
     }
     this._version?.remove();
@@ -206,13 +223,14 @@ export class SillyWalksPage extends Base {
       this._closeTab();
       this._tab = tab.create();
       this._tabId = tab.id;
-      dom.panel.appendChild(this._tab.node);
+      makePanel(this._tab.node, tab.id);
+      dom.main.appendChild(this._tab.node);
     }
     this._tab.update({ hass, overview, data, path, narrow, prefix });
   }
 
   /** The card's sentences for another version, and nothing else below the header. */
-  _showVersion(dom, hass) {
+  _showVersion(dom, hass, open) {
     if (!this._version) {
       this._version = element('div', 'content');
       const box = element('div', 'box wide');
@@ -220,7 +238,8 @@ export class SillyWalksPage extends Base {
       this._version.appendChild(box);
     }
     setText(this._version.firstChild.firstChild, textsFor(hass).version);
-    if (this._version.parentNode !== dom.panel) dom.panel.appendChild(this._version);
+    makePanel(this._version, open);
+    if (this._version.parentNode !== dom.main) dom.main.appendChild(this._version);
   }
 
   _labelCount(link, tab, hass) {
@@ -249,7 +268,7 @@ export class SillyWalksPage extends Base {
     const texts = textsOf(TEXTS, hass);
     this.classList.toggle('dark', frame.dark);
     // Wide the tabs stand beside the name, narrow in a bar at the bottom.
-    this.classList.toggle('narrow', frame.narrow);
+    dom.shell.classList.toggle('narrow', frame.narrow);
     dom.frame.lang = frame.language;
     setText(dom.title, texts.title);
     dom.menu.hidden = !frame.menu;
@@ -267,7 +286,6 @@ export class SillyWalksPage extends Base {
       return link;
     });
     setChildren(dom.list, links);
-    dom.panel.setAttribute('aria-labelledby', `tab-${frame.open}`);
   }
 
   _createLink(tab) {

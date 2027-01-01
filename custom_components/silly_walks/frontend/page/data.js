@@ -228,9 +228,9 @@ export function createBlocker() {
   let admin = null;
   let retry = () => {};
 
-  const loading = element('div', 'loading');
+  const loading = element('div', 'shapes');
   const loadingText = element('span', 'sr-only');
-  loading.append(element('div', 'shape status-shape'), element('div', 'shape box-shape'), loadingText);
+  loading.append(element('div', 'loading status-shape'), element('div', 'loading box-shape'), loadingText);
 
   const error = element('div', 'box problem');
   const errorHead = element('div', 'head');

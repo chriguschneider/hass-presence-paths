@@ -75,7 +75,7 @@ function open(ids, path = [], { language = 'en', names } = {}) {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 const cardOf = (tab) => tab.node.querySelector('silly-walks-card');
-const linksOf = (tab) => [...tab.node.querySelectorAll('.group > a')];
+const linksOf = (tab) => [...tab.node.querySelectorAll('.choice > a')];
 
 describe('the card', () => {
   it('is the element of the card with the floor, and gets every new hass', () => {
@@ -96,9 +96,9 @@ describe('the card', () => {
     expect(tab.node.querySelector('.floors')).toBeNull();
   });
 
-  it('is the whole width', () => {
+  it('has no class of its own: head and content stand in the middle as on every tab', () => {
     const { tab } = open(['flat']);
-    expect(tab.node.classList.contains('full')).toBe(true);
+    expect(tab.node.className).toBe('content');
     expect(cardOf(tab).classList.contains('wide')).toBe(true);
   });
 });
@@ -149,7 +149,7 @@ describe('the choice of floors', () => {
   it('is a select with a name for more than five, and choosing clicks a link', () => {
     const { tab } = open(['a', 'b', 'c', 'd', 'e', 'f'], ['c']);
     const select = tab.node.querySelector('select');
-    expect(tab.node.querySelector('.group')).toBeNull();
+    expect(tab.node.querySelector('.choice')).toBeNull();
     expect(select.value).toBe('c');
     const label = tab.node.querySelector('label');
     expect(label.textContent).toBe('Floor');
@@ -253,7 +253,7 @@ describe('in the page', () => {
     page.route = { prefix: '/silly_walks', path: '/plan/down' };
     page.hass = hassOf(connection);
     document.body.appendChild(page);
-    const card = page.shadowRoot.querySelector('.panel silly-walks-card');
+    const card = page.shadowRoot.querySelector('#panel silly-walks-card');
     expect(card._config.floor).toBe('down');
     expect(page.shadowRoot.querySelector('.floors a[aria-current="page"]').getAttribute('href')).toBe(
       '/silly_walks/plan/down',
