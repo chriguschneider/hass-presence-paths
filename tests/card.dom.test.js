@@ -59,12 +59,12 @@ function callWS(message) {
   return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(structuredClone(answer));
 }
 
-async function mount(config = { floor: 'entry_flat' }, language = 'en') {
+async function mount(config = { floor: 'entry_flat' }, language = 'en', extra = {}) {
   connection = new FakeConnection();
   heatCalls = [];
   const card = document.createElement(CARD_TAG);
   card.setConfig(config);
-  card.hass = { connection, callWS, locale: { language } };
+  card.hass = { connection, callWS, locale: { language }, ...extra };
   document.body.appendChild(card);
   await flush();
   await flush();
@@ -413,6 +413,186 @@ describe('rooms', () => {
     vi.advanceTimersByTime(1000);
     connection.last.callback(structuredClone(STATE));
     expect(countNodes(card)).toBe(before);
+  });
+});
+
+describe('one room', () => {
+  /** hass.devices as Home Assistant has them: the two rooms of the flat, one of another floor. */
+  const DEVICES = {
+    dev_study: {
+      identifiers: [['silly_walks', 'room_study']],
+      config_entries: ['entry_flat'],
+      model: 'Room',
+    },
+    dev_bedroom: {
+      identifiers: [['silly_walks', 'room_bedroom']],
+      config_entries: ['entry_flat'],
+      model: 'Room',
+    },
+    dev_attic: {
+      identifiers: [['silly_walks', 'room_attic']],
+      config_entries: ['entry_top'],
+      model: 'Room',
+    },
+  };
+  const mountRoom = (room, language = 'en', devices = DEVICES) =>
+    mount({ floor: 'entry_flat', room, title: 'Upstairs' }, language, { devices });
+  const aria = (card) => $(card, 'svg.plan').getAttribute('aria-label');
+
+  it('draws only the room, its places and its sensors, fitted to the plan', async () => {
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+
+    // Study 0..4 x 0..5 and its sensor at (0, 0), with the margin.
+    expect($(card, 'svg.plan').getAttribute('viewBox')).toBe('-0.5 -5.5 5 6');
+    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
+    expect($$(card, '.plan .place .name').map((t) => t.textContent)).toEqual(['Desk']);
+    expect($$(card, '.plan .sensor title').map((t) => t.textContent)).toEqual(['Study sensor']);
+    expect(aria(card)).toBe('Plan of Study. 1 person seen. Occupied rooms: Study. Occupied: Desk.');
+    // The title is the user's.
+    expect($(card, 'ha-card').getAttribute('header')).toBe('Upstairs');
+    expect($$(card, '.views button')).toHaveLength(3);
+  });
+
+  it('does not draw a person in the next room, only one at most 0.5 m beside it', async () => {
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    connection.last.callback(
+      stateWith([
+        { id: 1, x: 1, y: 1 },
+        { id: 2, x: 6, y: 1 },
+        { id: 3, x: 4.4, y: 1 },
+      ]),
+    );
+    expect(live(card).map((dot) => dot.style.transform)).toEqual([
+      'translate(1px, -1px)',
+      'translate(4.4px, -1px)',
+    ]);
+    expect(aria(card)).toMatch(/^Plan of Study\. 2 people seen\./);
+
+    // Person 1 walks into the bedroom: the dot goes, person 3's stays.
+    const [walker] = live(card);
+    vi.advanceTimersByTime(1000);
+    connection.last.callback(
+      stateWith([
+        { id: 1, x: 6, y: 1 },
+        { id: 3, x: 4.4, y: 1 },
+      ]),
+    );
+    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(4.4px, -1px)']);
+    expect(walker.classList.contains('gone')).toBe(true);
+    expect(aria(card)).toMatch(/^Plan of Study\. 1 person seen\./);
+  });
+
+  it('hatches the whole plan when the room is unknown, not when only the floor is', async () => {
+    const study = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+    expect($(study, '.floor-unknown').getAttribute('visibility')).toBe('hidden');
+    expect(aria(study)).not.toContain('floor is unknown');
+    document.body.replaceChildren();
+
+    const bedroom = await mountRoom('dev_bedroom');
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE_UNKNOWN);
+    const whole = $(bedroom, '.floor-unknown');
+    expect(whole.getAttribute('visibility')).toBe('visible');
+    expect($(bedroom, '.floor-mark').getAttribute('visibility')).toBe('visible');
+    // It covers the whole plan, like an unknown floor's.
+    const view = $(bedroom, 'svg.plan').getAttribute('viewBox').split(' ').map(Number);
+    expect(['x', 'y', 'width', 'height'].map((k) => Number(whole.getAttribute(k)))).toEqual(view);
+    expect(aria(bedroom)).toBe(
+      'Plan of Bedroom. Nobody seen. No room occupied. Unknown rooms: Bedroom. ' +
+        'No place occupied. Unknown: Bed.',
+    );
+  });
+
+  it('follows the option when it is set, changed and removed, on one subscription', async () => {
+    const card = await mount({ floor: 'entry_flat' }, 'en', { devices: DEVICES });
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    expect($(card, 'svg.plan').getAttribute('viewBox')).toBe('0 -5 8 5');
+
+    card.setConfig({ floor: 'entry_flat', room: 'dev_bedroom' });
+    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Bedroom']);
+    expect(aria(card)).toBe('Plan of Bedroom. Nobody seen. Occupied rooms: Bedroom. Occupied: Bed.');
+
+    card.setConfig({ floor: 'entry_flat', room: 'dev_study' });
+    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
+    expect(live(card)).toHaveLength(1);
+
+    card.setConfig({ floor: 'entry_flat' });
+    expect($(card, 'svg.plan').getAttribute('viewBox')).toBe('0 -5 8 5');
+    expect($$(card, '.room path')).toHaveLength(2);
+    expect(aria(card)).toBe(
+      'Plan of Flat. 1 person seen. Occupied rooms: Study, Bedroom. Occupied: Desk, Bed.',
+    );
+    // An emptied field is no room either.
+    card.setConfig({ floor: 'entry_flat', room: '' });
+    expect($$(card, '.room path')).toHaveLength(2);
+    expect(connection.subs).toHaveLength(1);
+  });
+
+  it('says so for a room of another floor, and draws no plan', async () => {
+    const card = await mountRoom('dev_attic');
+    connection.last.callback(LAYOUT);
+    expect($(card, 'svg.plan')).toBeNull();
+    expect($(card, '.views')).toBeNull();
+    expect($(card, '.body').textContent).toBe('The room of this card is not on this floor.');
+  });
+
+  it('says so for a room the layout does not have', async () => {
+    const devices = {
+      dev_old: { identifiers: [['silly_walks', 'room_old']], config_entries: ['entry_flat'] },
+    };
+    const card = await mountRoom('dev_old', 'de', devices);
+    connection.last.callback(LAYOUT);
+    expect($(card, 'svg.plan')).toBeNull();
+    expect($(card, '.body').textContent).toBe('Der Raum dieser Karte liegt nicht auf diesem Stockwerk.');
+  });
+
+  it('says so when hass has no such device, and draws the room once it has', async () => {
+    const card = await mountRoom('dev_study', 'en', {});
+    connection.last.callback(LAYOUT);
+    expect($(card, 'svg.plan')).toBeNull();
+    expect($(card, '.body').textContent).toBe(
+      'The room of this card no longer exists. Choose another one in the card settings.',
+    );
+
+    card.hass = { connection, callWS, locale: { language: 'en' }, devices: DEVICES };
+    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
+    // Another hass with the same devices draws nothing new.
+    const plan = $(card, 'svg.plan');
+    card.hass = { connection, callWS, locale: { language: 'en' }, devices: { ...DEVICES } };
+    expect($(card, 'svg.plan')).toBe(plan);
+  });
+
+  it('shows the heat map and coverage of the room only', async () => {
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    $(card, '.views button[data-view="heat_map"]').click();
+    await flush();
+    await flush();
+    expect(aria(card)).toBe('Plan of Study. Longest stay: Desk, 10 min.');
+    const legend = $(card, '.legend').textContent;
+    expect(legend).toContain('10 min');
+    expect(legend).not.toContain('3 h');
+
+    $(card, '.views button[data-view="coverage"]').click();
+    await flush();
+    expect(aria(card)).toBe('Plan of Study. Seen by: Study sensor.');
+  });
+
+  it('draws nothing in the room when everything was elsewhere', async () => {
+    heatAnswer = { ...HEAT, cells: [[60, 15, 10800, 1]], coverage: { sensor_bedroom: [[60, 15]] } };
+    const card = await mount({ floor: 'entry_flat', room: 'dev_study', view: 'heat_map' }, 'en', {
+      devices: DEVICES,
+    });
+    await flush();
+    connection.last.callback(LAYOUT);
+    expect($(card, '.note').textContent).toBe('Nothing has been collected yet.');
+    expect(aria(card)).toBe('Plan of Study. Nothing has been collected yet.');
   });
 });
 
