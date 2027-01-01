@@ -8,6 +8,7 @@ import { blocker, createBlocker } from './data.js';
 import * as house from './house.js';
 import * as needs from './needs.js';
 import * as room from './room.js';
+import * as roomSetup from './room-setup.js';
 import * as status from './status.js';
 import { createEmpty, setChildren } from './texts.js';
 
@@ -59,11 +60,17 @@ export function create() {
     }
   }
 
+  /** The setup of a room is for admins; anybody else gets the page of the room. */
+  function wantsSetup(context) {
+    return context.path?.[1] === 'setup' && context.hass?.user?.is_admin === true;
+  }
+
   function showRoom(context, id) {
     closeSections();
-    if (page?.id !== id) {
+    const kind = wantsSetup(context) ? 'setup' : 'room';
+    if (page?.id !== id || page.kind !== kind) {
       closePage();
-      page = { id, part: room.create(id) };
+      page = { id, kind, part: (kind === 'setup' ? roomSetup : room).create(id) };
     }
     page.part.update(context);
     setChildren(node, page.part.nodes);
