@@ -1,7 +1,7 @@
 // "Add a signal": a list of our own, not a picker of Home Assistant (ADR-0011).
 // First what is in the same area (`here`), on request everything, with a search.
 // Names are written as text, never as markup.
-import { symbol } from './icons.js';
+import { createSignalSymbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** At most this many signals per room (ADR-0012). */
@@ -96,7 +96,8 @@ export function createSignalList({ onPick }) {
       node.type = 'button';
       const lead = element('span');
       lead.setAttribute('aria-hidden', 'true');
-      lead.appendChild(symbol('radar'));
+      const kind = createSignalSymbol();
+      lead.appendChild(kind.node);
       const text = element('span', 'text');
       const name = element('strong');
       const id = element('span', 'small');
@@ -107,7 +108,7 @@ export function createSignalList({ onPick }) {
         close(false);
         onPick(picked);
       });
-      row = { node, name, id, candidate };
+      row = { node, kind, name, id, candidate };
       built.set(candidate.entity_id, row);
     }
     row.candidate = candidate;
@@ -142,6 +143,7 @@ export function createSignalList({ onPick }) {
     const visible = found.slice(0, ROWS_MAX);
     for (const candidate of visible) {
       const row = rowOf(candidate);
+      row.kind.set(candidate);
       setText(row.name, nameFor(candidate.entity_id));
       setText(row.id, candidate.entity_id);
     }
@@ -152,7 +154,11 @@ export function createSignalList({ onPick }) {
     setText(cut, texts.more.replace('{count}', String(rest)));
     cut.hidden = rest <= 0;
     setText(nothing, texts.nothing);
-    nothing.hidden = found.length !== 0;
+    // An empty group says nothing: "Nothing found" is the answer to a search only.
+    const searching = search.value.trim() !== '';
+    nothing.hidden = found.length !== 0 || !searching;
+    heading.hidden = found.length === 0 && !searching;
+    rows.hidden = found.length === 0;
     setText(everythingButton, texts.everything);
     everythingButton.hidden = everything;
     setText(closeButton, texts.close);

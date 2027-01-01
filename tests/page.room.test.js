@@ -4,7 +4,7 @@
 // floor without rooms has a page too; the address, the focus, both languages.
 import { afterEach, describe, expect, it } from 'vitest';
 import { create } from '../custom_components/silly_walks/frontend/page/today.js';
-import { REASONS, findRoom } from '../custom_components/silly_walks/frontend/page/room.js';
+import { REASONS, drawnRoomOf, findRoom } from '../custom_components/silly_walks/frontend/page/room.js';
 import { SYMBOLS } from '../custom_components/silly_walks/frontend/page/icons.js';
 import { floor, message, room, sensor } from './page.data.js';
 
@@ -368,5 +368,66 @@ describe('the focus', () => {
     const part = open(contextOf(floors, []));
     part.update(contextOf(floors, ['nope']));
     expect(document.activeElement).toBe($(part, 'a.round-only'));
+  });
+});
+
+describe('the address of an area whose room is drawn', () => {
+  const areaRoom = room('study_area', false, { name: 'Study', area: 'study_area', sensors: [] });
+  const drawnRoom = room('01drawn', false, { name: 'Study', area: 'study_area' });
+  const before = [flat([areaRoom])];
+  const after = [flat([drawnRoom])];
+
+  const go = (path) => window.history.pushState({}, '', path);
+  const back = () =>
+    new Promise((resolve) => {
+      window.addEventListener('popstate', resolve, { once: true });
+      window.history.back();
+    });
+
+  function listen() {
+    const seen = [];
+    const handler = (event) => seen.push(event.detail);
+    window.addEventListener('location-changed', handler);
+    return { seen, stop: () => window.removeEventListener('location-changed', handler) };
+  }
+
+  it('opens that room, the address bar follows without a new entry, and Back leads to Today', async () => {
+    go('/silly_walks/today');
+    go('/silly_walks/today/study_area');
+    const part = open(contextOf(before, ['study_area']));
+    const length = window.history.length;
+    const changes = listen();
+    part.update(contextOf(after, ['study_area']));
+    changes.stop();
+    expect(window.location.pathname).toBe('/silly_walks/today/01drawn');
+    expect(window.history.length).toBe(length);
+    expect(changes.seen).toEqual([{ replace: true }]);
+    expect($(part, '.way-back h2').textContent).toBe('Study');
+    expect($(part, 'section.status')).not.toBeNull();
+    await back();
+    expect(window.location.pathname).toBe('/silly_walks/today');
+  });
+
+  it('works for a bookmark, and for the address of the setup', () => {
+    go('/silly_walks/today/study_area/setup');
+    const hass = { ...EN, user: { is_admin: false } };
+    const part = open(contextOf(after, ['study_area', 'setup'], { hass }));
+    expect(window.location.pathname).toBe('/silly_walks/today/01drawn/setup');
+    expect($(part, '.way-back h2').textContent).toBe('Study');
+  });
+
+  it('leaves the address of another page alone', () => {
+    go('/config/areas');
+    open(contextOf(after, ['study_area']));
+    expect(window.location.pathname).toBe('/config/areas');
+  });
+
+  it('stays as before without a match', () => {
+    go('/silly_walks/today/attic');
+    const part = open(contextOf(after, ['attic']));
+    expect(window.location.pathname).toBe('/silly_walks/today/attic');
+    expect(part.node.textContent).toContain('This room does not exist');
+    expect(drawnRoomOf(message({ floors: after }), '01drawn')).toBeNull();
+    expect(drawnRoomOf(message({ floors: before }), 'study_area')).toBeNull();
   });
 });

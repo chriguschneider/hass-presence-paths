@@ -4,7 +4,7 @@
 // such a page too, under the id of the floor. No count of people (ADR-0008),
 // never unknown shown as empty (ADR-0004). Names are written with `textContent`.
 import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPlan, roomHref, sinceText } from './house.js';
-import { symbol } from './icons.js';
+import { createSignalSymbol, symbol } from './icons.js';
 import { planHref } from './plan.js';
 import { createQuip, quipOf } from './quips.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -147,6 +147,21 @@ export function findRoom(overview, id) {
   return null;
 }
 
+/**
+ * The id of the drawn room of the area `id`, when no room or floor has this id
+ * any more: a room from signals has the id of its area until it is drawn. Else
+ * null.
+ */
+export function drawnRoomOf(overview, id) {
+  if (findRoom(overview, id) !== null) return null;
+  for (const floor of overview?.floors ?? []) {
+    if (!floor.loaded) continue;
+    const room = (floor.rooms ?? []).find((candidate) => candidate.area === id);
+    if (room) return room.id;
+  }
+  return null;
+}
+
 /** The second line of the status field, or null: why the room is as it is. */
 export function whyText(found, hass) {
   const texts = textsOf(TEXTS, hass);
@@ -206,7 +221,8 @@ function createSignalRow() {
   const node = element('div', 'row');
   const lead = element('span');
   lead.setAttribute('aria-hidden', 'true');
-  lead.appendChild(symbol('radar'));
+  const kind = createSignalSymbol();
+  lead.appendChild(kind.node);
   const text = element('div', 'text');
   const name = element('strong');
   text.appendChild(name);
@@ -216,6 +232,7 @@ function createSignalRow() {
     node,
     update(signal, hass) {
       const texts = textsOf(TEXTS, hass);
+      kind.set(signal);
       setText(name, signal.name ?? '');
       setText(value, texts[SIGNAL_WORDS[signal.state] ?? 'signal_missing']);
     },

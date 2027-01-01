@@ -6,7 +6,7 @@
 // list is not read again.
 import { findRoom } from './room.js';
 import { DEFAULT_PREFIX, roomHref } from './house.js';
-import { symbol } from './icons.js';
+import { createSignalSymbol, symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
 import { createSignalList, SIGNALS_MAX } from './signal-list.js';
 import { timeText } from './status.js';
@@ -171,7 +171,8 @@ function createRow(onChange, onRemove) {
   node.tabIndex = -1;
   const lead = element('span');
   lead.setAttribute('aria-hidden', 'true');
-  lead.appendChild(symbol('radar'));
+  const kind = createSignalSymbol();
+  lead.appendChild(kind.node);
   const text = element('div', 'text');
   const name = element('strong');
   const now = element('span', 'small');
@@ -237,6 +238,7 @@ function createRow(onChange, onRemove) {
     update(signal, hass, drawn) {
       current = signal;
       const texts = textsOf(TEXTS, hass);
+      kind.set(signal);
       setText(name, nameOf(hass, signal.entity_id));
       setText(now, texts.now.replace('{state}', stateOf(hass, signal.entity_id, texts)));
       setText(words.present, texts.present);
@@ -484,8 +486,8 @@ export function create(id) {
     if (!data || !context || data.signals.some((one) => one.entity_id === candidate.entity_id)) return;
     const found = findRoom(context.overview, id);
     if (!found?.area || data.signals.length >= SIGNALS_MAX) return;
-    const { entity_id, role, minutes, min_minutes, detector } = candidate;
-    data.signals = [...data.signals, { entity_id, role, minutes, min_minutes, detector }];
+    const { entity_id, role, minutes, min_minutes, detector, domain, device_class } = candidate;
+    data.signals = [...data.signals, { entity_id, role, minutes, min_minutes, detector, domain, device_class }];
     render();
     // The focus goes to the new row.
     rows.get(entity_id)?.node.focus();

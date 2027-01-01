@@ -64,7 +64,7 @@ from .const import (
     is_rooms_entry,
 )
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
-from .signal_rooms import RoomView, SignalView, rooms_of
+from .signal_rooms import RoomView, SignalView, rooms_of, signal_class
 from .websocket import may_read
 
 COMMAND_OVERVIEW = f"{DOMAIN}/overview"
@@ -221,6 +221,7 @@ def _signals(hass: HomeAssistant, view: RoomView | None) -> list[dict[str, Any]]
             "name": _friendly_name(hass, signal.entity_id),
             "state": _signal_state(signal),
             "since": signal.since,
+            **signal_class(hass, signal.entity_id),
         }
         for signal in view.signals
     ]
@@ -475,6 +476,15 @@ def _floor_key(
     if floor.level is None:
         return (1, 0, order.get(floor.floor_id, 0), title)
     return (0, -floor.level, order.get(floor.floor_id, 0), title)
+
+
+def ordered_registry_floors(hass: HomeAssistant) -> list[fr.FloorEntry]:
+    """The floors of Home Assistant in the order of *Today*: the one order for
+    the overview and for Setup."""
+    floors = fr.async_get(hass)
+    listed = floors.async_list_floors()
+    order = {floor.floor_id: i for i, floor in enumerate(listed)}
+    return sorted(listed, key=lambda floor: _floor_key(floor, order, floor.name))
 
 
 def _ordered(

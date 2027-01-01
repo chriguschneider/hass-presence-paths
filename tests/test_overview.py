@@ -1061,7 +1061,15 @@ async def test_a_whole_message(
         "reason": "signal",
         "sensors": [],
         "area": bedroom.id,
-        "signals": [{"name": "Bedroom motion", "state": "on", "since": since}],
+        "signals": [
+            {
+                "name": "Bedroom motion",
+                "state": "on",
+                "since": since,
+                "domain": "binary_sensor",
+                "device_class": "motion",
+            }
+        ],
     }
     kitchen_room = down["rooms"][0]
     assert down == {
@@ -1089,6 +1097,8 @@ async def test_a_whole_message(
                     {
                         "name": "Kitchen light",
                         "state": "on",
+                        "domain": "light",
+                        "device_class": None,
                         "since": kitchen_room["signals"][0]["since"],
                     }
                 ],

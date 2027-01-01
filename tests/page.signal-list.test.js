@@ -3,6 +3,7 @@
 // request everything, with a search. Invented room, invented entities.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { create } from '../custom_components/silly_walks/frontend/page/today.js';
+import { SYMBOLS, signalKind } from '../custom_components/silly_walks/frontend/page/icons.js';
 import { filterCandidates, ROWS_MAX } from '../custom_components/silly_walks/frontend/page/signal-list.js';
 import { floor, message, room } from './page.data.js';
 
@@ -186,5 +187,88 @@ describe('the list of signals to add', () => {
     expect($(part, '.signal-list h4').textContent).toBe('In diesem Raum');
     expect($(part, '.signal-list input').getAttribute('aria-label')).toBe('Suchen');
     expect(byText(part, 'Alles aus Home Assistant zeigen')).toBeTruthy();
+  });
+});
+
+describe('the list when every detector of the room is taken', () => {
+  const taken = () => loaded([candidate('binary_sensor.hall')], [candidate('binary_sensor.desk')]);
+  const nothingLine = (part) =>
+    $$(part, '.signal-list div.small').find((one) => one.textContent === 'Nothing found.');
+
+  it('shows no empty group and no "Nothing found" without a search', async () => {
+    const part = await open(hassOf({ states, answers: taken() }));
+    addButton(part).click();
+    expect($(part, '.signal-list h4').hidden).toBe(true);
+    expect($(part, '.candidates').hidden).toBe(true);
+    expect(nothingLine(part).hidden).toBe(true);
+    expect(byText(part, 'Show everything from Home Assistant').hidden).toBe(false);
+  });
+
+  it('says "Nothing found" for a search', async () => {
+    const part = await open(hassOf({ states, answers: taken() }));
+    addButton(part).click();
+    type(part, 'no such thing');
+    expect(nothingLine(part).hidden).toBe(false);
+    expect($(part, '.signal-list h4').hidden).toBe(false);
+  });
+});
+
+describe('the symbol of a signal', () => {
+  const table = [
+    ['binary_sensor', 'motion', 'motion'],
+    ['binary_sensor', 'presence', 'presence'],
+    ['binary_sensor', 'occupancy', 'presence'],
+    ['binary_sensor', 'door', 'door'],
+    ['binary_sensor', 'window', 'door'],
+    ['binary_sensor', 'garage_door', 'garage'],
+    ['binary_sensor', 'lock', 'lock'],
+    ['lock', null, 'lock'],
+    ['event', 'motion', 'tap'],
+    ['button', null, 'tap'],
+    ['input_button', null, 'tap'],
+    ['switch', 'outlet', 'lamp'],
+    ['light', null, 'lamp'],
+    ['media_player', 'tv', 'television'],
+    ['media_player', null, 'television'],
+    ['binary_sensor', 'moving', 'radar'],
+    ['binary_sensor', null, 'radar'],
+    ['input_boolean', null, 'radar'],
+    ['fan', null, 'radar'],
+    ['toString', 'constructor', 'radar'],
+    ['something_new', undefined, 'radar'],
+    [undefined, undefined, 'radar'],
+  ];
+
+  it.each(table)('%s of class %s is %s', (domain, deviceClass, kind) => {
+    expect(signalKind(domain, deviceClass)).toBe(kind);
+    expect(SYMBOLS[kind]).toMatch(/^M/);
+  });
+
+  it('is the same on the list, in the setup and on the page of the room', async () => {
+    const door = { domain: 'binary_sensor', device_class: 'door' };
+    const drawn = (node) => node.querySelector('[aria-hidden="true"] path').getAttribute('d');
+    const hass = hassOf({ states, answers: loaded([candidate('binary_sensor.hall', { here: true, ...door })]) });
+    const part = await open(hass);
+    addButton(part).click();
+    expect(drawn(candidateRows(part)[0])).toBe(SYMBOLS.door);
+    candidateRows(part)[0].click();
+    await flush();
+    expect(drawn($(part, '.row.signal'))).toBe(SYMBOLS.door);
+
+    const page = create();
+    mounted.push(page);
+    const signals = [{ name: 'Door', state: 'off', ...door }];
+    page.update({
+      hass: hassOf(),
+      overview: message({ floors: [floor('flat', { rooms: [room('study', false, { signals })] })] }),
+      data: { waiting: false },
+      path: ['study'],
+      prefix: '/silly_walks',
+      narrow: false,
+    });
+    const row = [...page.node.querySelectorAll('.row')].find(
+      (one) => one.querySelector('strong').textContent === 'Door',
+    );
+    expect(drawn(row)).toBe(SYMBOLS.door);
   });
 });

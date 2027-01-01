@@ -106,6 +106,7 @@ input.switch:checked::before { left: 20px; width: 18px; height: 18px; background
 /* Floors and rooms on the page: the areas of a floor stand in a grid, each with its two switches. */
 .areas { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); margin-top: var(--s3); }
 fieldset.area { display: grid; align-content: start; gap: var(--s1); border: 0; padding: 0; margin: 0; min-width: 0; }
+a.text-link { color: var(--accent-text); }
 fieldset.area > legend { padding: 0; font-weight: 600; }
 /* A signal of a room: its name, then role, minutes and remove, which wrap below it. */
 .row.signal { flex-wrap: wrap; align-items: flex-start; }
@@ -119,11 +120,12 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 .signal-list .candidates > .row { width: 100%; text-align: left; cursor: pointer; }
 .signal-list .candidates .small { overflow-wrap: anywhere; }
 /* The trial of the last 24 hours: certain is filled, unknown is hatched (ADR-0004). */
-.trial-bar { height: 24px; }
+/* .bar i of design.js has the specificity of 0,1,1: these stay above it, whatever the order of the sheets. */
+.trial-bar { height: 24px; margin-top: var(--s3); }
 .trial-bar i { flex: none; }
-.trial-present { background: var(--present); }
-.trial-empty { background: none; }
-.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px); }
+.trial-bar i.trial-present { background: var(--present); }
+.trial-bar i.trial-empty { background: var(--soft); }
+.trial-bar i.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, var(--soft) 2px 8px); }
 .legend i.trial-present { background: var(--present); }
 .legend i.trial-empty { background: var(--soft); }
 .legend i.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, var(--soft) 2px 8px); }
