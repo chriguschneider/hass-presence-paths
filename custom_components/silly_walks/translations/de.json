@@ -233,7 +233,8 @@
       "entry_type": "Raum",
       "initiate_flow": {
         "user": "Raum hinzufügen"
-      }
+      },
+      "step": {}
     }
   },
   "selector": {
