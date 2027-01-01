@@ -2,7 +2,9 @@
 // the way to the forms where floors are set up (ADR-0011). Home Assistant stores
 // the two settings; this tab sends a change at once and keeps nothing itself
 // except when it was saved.
+import { DEFAULT_PREFIX } from './house.js';
 import { symbol } from './icons.js';
+import * as areaSetup from './setup-areas.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** The panel settings are stored by Home Assistant under this address. */
@@ -16,6 +18,7 @@ export const TEXTS = {
   en: {
     areas: 'Areas',
     floors: 'Floors, rooms and sensors',
+    areas_row: 'Floors and rooms on the page',
     floor_one: '{count} floor',
     floor_many: '{count} floors',
     room_one: '{count} room',
@@ -40,6 +43,7 @@ export const TEXTS = {
   de: {
     areas: 'Bereiche',
     floors: 'Stockwerke, Räume und Sensoren',
+    areas_row: 'Stockwerke und Räume auf der Seite',
     floor_one: '{count} Stockwerk',
     floor_many: '{count} Stockwerke',
     room_one: '{count} Raum',
@@ -75,7 +79,8 @@ function plural(texts, name, count) {
  */
 export function counts(overview, texts) {
   if (!overview) return '';
-  const floors = overview.floors ?? [];
+  // Only an element with a plan is a floor; the others are groups of rooms.
+  const floors = (overview.floors ?? []).filter((floor) => floor.plan !== false);
   if (floors.length === 0) return texts.no_floor;
   const sum = (key) => floors.reduce((total, floor) => total + (floor[key]?.length ?? 0), 0);
   return [
@@ -100,6 +105,13 @@ export const AREAS = [
     title: (texts) => texts.floors,
     detail: (texts, overview) => counts(overview, texts),
   },
+  {
+    id: 'areas',
+    path: 'areas',
+    icon: 'plan',
+    title: (texts) => texts.areas_row,
+    detail: () => '',
+  },
 ];
 
 /** When the last change was saved. It outlives the element: Home Assistant rebuilds the page after a save. */
@@ -122,7 +134,7 @@ function createAreas() {
   const heading = element('h2');
   const rows = AREAS.map((area) => {
     const link = element('a', 'row');
-    link.setAttribute('href', area.href);
+    if (area.href) link.setAttribute('href', area.href);
     const round = element('span', 'round');
     round.appendChild(symbol(area.icon));
     const text = element('span', 'text');
@@ -142,6 +154,10 @@ function createAreas() {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.areas);
       for (const row of rows) {
+        if (row.area.path) {
+          const href = `${context.prefix || DEFAULT_PREFIX}/setup/${row.area.path}`;
+          if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
+        }
         setText(row.title, row.area.title(texts));
         setText(row.detail, row.area.detail(texts, context.overview));
       }
@@ -250,10 +266,19 @@ export function create() {
   let stopped = false;
 
   const page = createPage(() => ({ change }));
-  node.append(areas.node, page.node);
+  const sub = areaSetup.create();
+  node.append(areas.node, page.node, sub.node);
 
   function render() {
     if (!context) return;
+    const inAreas = context.path?.[0] === 'areas';
+    areas.node.hidden = inAreas;
+    page.node.hidden = inAreas;
+    sub.node.hidden = !inAreas;
+    if (inAreas) {
+      sub.update(context);
+      return;
+    }
     const panel = context.hass?.panels?.[PANEL];
     // Home Assistant has sent new panels: what it stored counts again.
     if (context.hass?.panels !== chosenPanels && !saving) chosen = {};
@@ -301,6 +326,7 @@ export function create() {
       // left while the page stays forgets the save.
       if (node.isConnected) savedAt = null;
       stopped = true;
+      sub.stop();
     },
   };
 }

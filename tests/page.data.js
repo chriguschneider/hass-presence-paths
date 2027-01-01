@@ -28,6 +28,7 @@ export function floor(
     name: id,
     icon,
     level,
+    plan: true,
     loaded: true,
     occupied,
     since,
