@@ -257,6 +257,131 @@ describe('this page', () => {
   });
 });
 
+describe('floors and rooms on the page', () => {
+  const AREAS = {
+    floors: [
+      {
+        id: 'up',
+        name: 'Upstairs',
+        level: 1,
+        has_plan: false,
+        hidden: false,
+        areas: [{ id: 'study', name: 'Study', hidden: false, outdoors: false, saved: true }],
+      },
+      { id: 'cellar', name: 'Cellar <b>', level: null, has_plan: true, hidden: false, areas: [] },
+    ],
+    other: [{ id: 'garden', name: 'Garden', hidden: true, outdoors: true, saved: false }],
+  };
+
+  function wsOf(extra = {}) {
+    return vi.fn((msg) => {
+      if (extra[msg.type]) return extra[msg.type](msg);
+      if (msg.type === 'silly_walks/areas') return Promise.resolve(AREAS);
+      return Promise.resolve({});
+    });
+  }
+
+  async function openAreas(callWS, language = 'en') {
+    const hass = hassOf({ callWS, language });
+    const tab = setup.create();
+    document.body.appendChild(tab.node);
+    tab.update({ hass, overview: FLAT, data: null, path: ['areas'], narrow: false, prefix: '/silly_walks' });
+    await flush();
+    return tab;
+  }
+
+  const scope = (tab) => tab.node.lastElementChild;
+  const toggle = (input, value) => {
+    input.checked = value;
+    input.dispatchEvent(new Event('change'));
+  };
+
+  it('has a row that leads to it, and counts only floors with a plan', () => {
+    const tab = open(hassOf(), message({ floors: [floor('a'), { ...floor('b'), plan: false }] }));
+    const rows = tab.node.querySelectorAll('a.row');
+    expect(rows[1].getAttribute('href')).toBe('/silly_walks/setup/areas');
+    expect(rows[1].textContent).toContain('Floors and rooms on the page');
+    expect(rows[0].querySelector('.small').textContent).toBe('1 floor, 1 sensor');
+  });
+
+  it('shows the boxes with switches, an arrow back and the level hint', async () => {
+    const tab = await openAreas(wsOf());
+    expect(scope(tab).querySelector('a.button').getAttribute('href')).toBe('/silly_walks/setup');
+    const text = scope(tab).textContent;
+    expect(text).toContain('Show floor');
+    expect(text).toContain('Outdoors');
+    expect(text).toContain('Areas without a floor');
+    expect(text).toContain('Cellar <b> has no level, so it stands after the others.');
+    expect(scope(tab).querySelector('b')).toBeNull();
+    const link = [...scope(tab).querySelectorAll('a')].find((a) => a.textContent === 'Set the level');
+    expect(link.getAttribute('href')).toBe('/config/areas/dashboard');
+    const [floorShow, studyShow, studyOut, gardenShow, gardenOut] = scope(tab).querySelectorAll('input.switch');
+    expect([floorShow, studyShow, studyOut, gardenShow, gardenOut].map((i) => i.checked)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it('sends the complete three lists at once and reloads', async () => {
+    const callWS = wsOf();
+    const tab = await openAreas(callWS);
+    const [, studyShow] = scope(tab).querySelectorAll('input.switch');
+    studyShow.focus();
+    toggle(studyShow, false);
+    expect(scope(tab).querySelector('[role="status"]').textContent).toBe('Saving');
+    await flush();
+    expect(callWS).toHaveBeenCalledWith({
+      type: 'silly_walks/areas/save',
+      hidden_floors: [],
+      hidden_areas: ['garden', 'study'].sort(),
+      outdoor_areas: ['garden'],
+    });
+    expect(scope(tab).querySelector('[role="status"]').textContent).toBe('Saved');
+    expect(document.activeElement).toBe(studyShow);
+  });
+
+  it('goes back and says why when saving fails', async () => {
+    const callWS = wsOf({ 'silly_walks/areas/save': () => Promise.reject({ message: 'No way' }) });
+    const tab = await openAreas(callWS);
+    const [, , studyOut] = scope(tab).querySelectorAll('input.switch');
+    toggle(studyOut, true);
+    await flush();
+    expect(studyOut.checked).toBe(false);
+    expect(scope(tab).querySelector('[role="status"]').textContent).toBe('Not saved. No way');
+  });
+
+  it('takes over the detectors and says how many rooms', async () => {
+    const callWS = wsOf({ 'silly_walks/areas/take_detectors': () => Promise.resolve({ rooms: 3 }) });
+    const tab = await openAreas(callWS);
+    expect(scope(tab).textContent).toContain('Every room that was never set up counts its motion and presence detectors.');
+    scope(tab).querySelector('button').click();
+    await flush();
+    expect(callWS).toHaveBeenCalledWith({ type: 'silly_walks/areas/take_detectors' });
+    expect(scope(tab).querySelector('[role="status"]').textContent).toBe('3 rooms set up');
+  });
+
+  it('speaks German', async () => {
+    const tab = await openAreas(wsOf(), 'de');
+    expect(scope(tab).textContent).toContain('Stockwerk zeigen');
+    expect(scope(tab).textContent).toContain('Draussen');
+    expect(scope(tab).textContent).toContain('Melder übernehmen');
+    expect(scope(tab).textContent).toContain('Ebene eintragen');
+  });
+
+  it('asks nothing of a user who is no admin', async () => {
+    const callWS = wsOf();
+    const hass = { ...hassOf({ callWS }), user: { is_admin: false } };
+    const tab = setup.create();
+    document.body.appendChild(tab.node);
+    tab.update({ hass, overview: FLAT, data: null, path: ['areas'], narrow: false });
+    await flush();
+    expect(callWS).not.toHaveBeenCalled();
+  });
+});
+
 describe('who sees the tab', () => {
   it('is in the tabs for admins only', () => {
     const entry = tabs.TABS.find((tab) => tab.id === 'setup');
