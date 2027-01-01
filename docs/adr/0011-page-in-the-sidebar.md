@@ -284,7 +284,7 @@ Written by Claude for the maintainer.
 ## Amendment 2027-01-01 (#193: the shared design as a file, the rooms on *Today*)
 
 **`design.css` goes in unchanged,** as the text of `frontend/page/design.js`. Its
-first line names the commit in repo-standard (0471c41 today), and a test compares
+first line names the commit in repo-standard (9a682d9 today), and a test compares
 the hash. Nobody edits it here: a newer state replaces the whole file. The page
 puts `page/style.js` after it, which holds only what the page needs on top or
 does differently. Where a value in the amendment above differs from the file, the
@@ -293,12 +293,10 @@ an element around `.frame`. The card does not use the file: on a dashboard it
 follows the same rules with the theme's primary colour.
 
 What the page does differently, and why:
-- Tabs and the choice of a floor are links, and the choices under *Setup* are
-  radio buttons and a check box. `design.css` styles buttons, so `style.js` gives
-  the links and fields the same look with the variables of the file.
-- Home Assistant pads the element around a page by the safe areas of a phone
-  (`ha-panel-custom`). The page is that much lower than `100dvh`, otherwise the
-  whole document scrolls.
+- The choices under *Setup* are radio buttons and a check box. `design.css` styles
+  buttons and links, so `style.js` gives the labels and fields the same look with
+  the variables of the file. Tabs and the choice of a floor are links and need
+  nothing of their own; the open floor has `aria-current="page"`.
 
 **Head and content are at most 1240 px wide on every tab,** also under *Plan*.
 With a plan over the whole width the head and the tabs jumped when one changed

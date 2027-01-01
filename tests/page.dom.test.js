@@ -526,11 +526,11 @@ describe('the look (ADR-0011, amendment)', () => {
   it('has only the agreed sizes and weights of text', () => {
     for (const size of values(/font(?:-size)?: (?:\d+ )?(\d+px)/g)) expect(['12px', '13px', '15px', '18px']).toContain(size);
     for (const weight of values(/font-weight: (\w+)/g)) expect(['400', '600']).toContain(weight);
-    // 12 px stands only under the symbols of the bar at the bottom.
+    // 12 px stands only under the symbols of the bar at the bottom, which design.css draws.
     const small = [...STYLE.matchAll(/([^{}]+)\{[^{}]*font-size: 12px/g)].map((match) =>
       match[1].replace(/\/\*[\s\S]*?\*\//g, '').trim(),
     );
-    expect(small).toEqual(['.narrow .tabs a']);
+    expect(small).toEqual([]);
   });
 
   it('keeps none of the names of an older state of the look', () => {
@@ -549,8 +549,6 @@ describe('the look (ADR-0011, amendment)', () => {
     expect(others).toEqual([
       '--card-background-color',
       '--divider-color',
-      '--safe-area-inset-bottom',
-      '--safe-area-inset-top',
       '--secondary-text-color',
     ]);
   });
