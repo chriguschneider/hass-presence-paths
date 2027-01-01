@@ -42,12 +42,12 @@ there until somebody is seen walking away.
 - **Never stuck.** If an exit was missed, a place frees itself after a time you
   set.
 - **Honest.** If no sensor of a place is available, it is *unknown*, not empty.
+- **Every room.** Rooms without a presence sensor work from signals.
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
 With the people who live on the floor named, a place also empties when nobody
-is home, or when everybody at home is seen elsewhere. Their phones say who is
-home, so guests or children without one are not counted: switch on the guest
-switch while they are here.
+is home, or everybody at home is seen elsewhere. Guests or children without a
+phone are not counted: switch on the guest switch while they are here.
 
 > **Status: beta, for testers.** Settings and names can still
 > change. Tell us what works or not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
@@ -85,10 +85,9 @@ Copy `custom_components/silly_walks/` into your Home Assistant
 
 ## Configuration
 
-Read the [setup guide](docs/setup.md) first: how to draw the plan and the
-rooms, measure where a sensor looks and check it with a test place.
-Each floor is one entry, set up in the UI in metres: pick a corner as zero,
-x to the right and y upwards.
+Read the [setup guide](docs/setup.md) first: draw the plan, measure where a
+sensor looks, check it with a test place.
+Each floor is one entry, set up in metres: a corner is zero, x goes right, y up.
 
 1. **Floor.** Adding it asks only for its name. *Reconfigure* adds a box
    around it, a *Door contact*, the *People who live here* (`person`
@@ -169,6 +168,8 @@ is 0.
 
 **Silly Walks** in the sidebar shows all floors, what needs you and each
 plan; admins see it first, and [can change that](docs/setup.md#11-the-page).
+Every area is a room there; admins choose its
+[signals](docs/setup.md#12-rooms-without-a-presence-sensor).
 The card shows a floor live on a dashboard: add a card, pick **Silly Walks**.
 Its [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 
