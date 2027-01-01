@@ -28,11 +28,21 @@ export const STYLE = `
     paint-order: stroke; stroke-linejoin: round;
     stroke: var(--ha-card-background, var(--card-background-color, #fff));
   }
-  .room path {
-    fill: none; stroke: var(--divider-color, #e0e0e0);
-    stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linecap: square;
+  /* The room's outline only carries its title; the walls draw the lines. */
+  .room path { fill: none; stroke: none; }
+  /* Walls around the floor and between the rooms, above the cells of every
+     view. Half of the outer wall lies outside the view box: the plan does not
+     cut it (overflow: visible). */
+  .wall {
+    fill: none; stroke: var(--secondary-text-color, #727272);
+    stroke-width: 3px; vector-effect: non-scaling-stroke; stroke-linecap: square;
+    pointer-events: none;
   }
-  .room text { fill: var(--secondary-text-color, #727272); }
+  .wall.outer { stroke-width: 5px; }
+  /* Names lie on top of everything and take no taps: a sensor below stays choosable. */
+  .names { pointer-events: none; }
+  .room-name { fill: var(--primary-text-color, #212121); font-weight: 600; }
+  .place-name { fill: var(--primary-text-color, #212121); font-weight: 400; }
   /* Much lighter than an occupied place: the room is the background. */
   .room-fill { fill: transparent; stroke: none; }
   .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.27; }
@@ -51,9 +61,14 @@ export const STYLE = `
     stroke-width: 1.5px; vector-effect: non-scaling-stroke;
   }
   .floor-unknown { pointer-events: none; }
-  .place text { fill: var(--primary-text-color, #212121); }
   .floor-mark { fill: var(--secondary-text-color, #727272); text-anchor: end; font-weight: bold; }
-  .sensor .dot { fill: var(--secondary-text-color, #727272); }
+  /* A line in the card's colour keeps a sensor visible on a wall. */
+  .sensor .dot {
+    fill: var(--secondary-text-color, #727272);
+    stroke: var(--ha-card-background, var(--card-background-color, #fff));
+    stroke-width: 1.5px; vector-effect: non-scaling-stroke;
+  }
+  .legend .sensor .dot { stroke: none; }
   .sensor .fan { fill: url(#sw-fan); }
   .legend .sensor .fan { fill: var(--secondary-text-color, #727272); fill-opacity: 0.25; }
   .fan-stop { stop-color: var(--secondary-text-color, #727272); }
@@ -115,7 +130,7 @@ export const STYLE = `
   .plan image.heat { image-rendering: pixelated; }
   /* People and occupancy are live; the heat map and coverage leave them out. */
   .plan.quiet .people, .plan.quiet .held-places, .plan.quiet .count { display: none; }
-  .plan.quiet .room .mark, .plan.quiet .room-fills { display: none; }
+  .plan.quiet .room-name .mark, .plan.quiet .room-fills { display: none; }
   .plan.quiet .place.occupied rect, .plan.quiet .place.unknown rect { fill: transparent; }
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }

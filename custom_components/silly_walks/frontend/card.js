@@ -25,8 +25,11 @@ export const RETRY_MS = 5000;
 /** How often an open heat map or coverage view asks again. */
 export const HEAT_REFRESH_MS = 5 * 60 * 1000;
 
-/** The smallest place to tap a sensor in the coverage view, at MIN_WIDTH_PX. */
+/** The smallest place to tap a sensor in the coverage view, on every screen. */
 export const TAP_PX = 44;
+
+/** A measured scale this much off the one drawn with draws the plan again. */
+export const RESCALE = 0.02;
 
 // --- The element ----------------------------------------------------------
 
@@ -66,6 +69,13 @@ export class SillyWalksCard extends Base {
     // The layout drawn: the floor's, or one room's (roomLayout).
     this._shown = null;
     this._roomKey = '';
+    // Pixels per metre of the plan on the screen, measured; null before.
+    this._scale = null;
+    // The view box and scale the plan was drawn with.
+    this._drawn = null;
+    this._resize = null;
+    this._frame = null;
+    this._rescaling = false;
     // Swapped in tests; Date.now follows vitest's fake timers anyway.
     this._now = () => Date.now();
   }
@@ -135,14 +145,61 @@ export class SillyWalksCard extends Base {
 
   connectedCallback() {
     this._connected = true;
+    this._observe();
     this._start();
     this._syncHeat();
   }
 
   disconnectedCallback() {
     this._connected = false;
+    this._resize?.disconnect();
+    this._resize = null;
+    if (this._frame !== null) globalThis.cancelAnimationFrame?.(this._frame);
+    this._frame = null;
     this._stop();
     this._stopHeat();
+  }
+
+  // --- The plan's size on the screen --------------------------------------
+  // Names are FONT_PX on every screen: the plan is drawn for the scale it is
+  // shown at, measured after every drawing and when the card's size changes.
+
+  /** Watches the card's body once it is connected and built. */
+  _observe() {
+    if (!this._connected || !this._body || this._resize) return;
+    if (typeof globalThis.ResizeObserver !== 'function') return;
+    this._resize = new ResizeObserver(() => this._measureLater());
+    this._resize.observe(this._body);
+  }
+
+  // Drawing inside the observer's callback would change what it observes
+  // and gives "ResizeObserver loop" errors: measure in the next frame.
+  _measureLater() {
+    if (this._frame !== null || typeof globalThis.requestAnimationFrame !== 'function') return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      this._measure();
+    });
+  }
+
+  /** Draws the plan again when it is shown at another scale than drawn with. */
+  _measure() {
+    if (!this._connected || !this._svg || !this._drawn || this._rescaling) return;
+    const { width, height } = this._svg.getBoundingClientRect();
+    // Not visible, or no layout engine (a test DOM): nothing to go by.
+    if (!(width > 0 && height > 0)) return;
+    const { view, scale } = this._drawn;
+    // The plan keeps its proportions inside the element.
+    const shown = Math.min(width / view.width, height / view.height);
+    if (Math.abs(shown / scale - 1) <= RESCALE) return;
+    this._scale = shown;
+    // Once: a plan drawn for its scale is shown at that scale.
+    this._rescaling = true;
+    try {
+      this._render();
+    } finally {
+      this._rescaling = false;
+    }
   }
 
   getCardSize() {
@@ -333,6 +390,7 @@ export class SillyWalksCard extends Base {
       this._content.appendChild(this._body);
       this._card.appendChild(this._content);
       root.replaceChildren(style, this._card);
+      this._observe();
     }
     const card = this._card;
     if (this._config.title) card.setAttribute('header', this._config.title);
@@ -340,6 +398,7 @@ export class SillyWalksCard extends Base {
     const body = this._body;
     body.replaceChildren();
     this._svg = null;
+    this._drawn = null;
     this._dots = new Map();
 
     this._roomKey = this._roomKeyOf(this._hass);
@@ -391,6 +450,7 @@ export class SillyWalksCard extends Base {
     body.appendChild(this._statusNode);
     this._setStatus(this._status);
     if (shown) this._draw();
+    this._measure();
     // A rebuilt control (a check box, a sensor) gets the focus back, once
     // ha-card has rendered what is new in it.
     if (focus && root.activeElement?.dataset?.focus !== focus) {
@@ -605,7 +665,10 @@ export class SillyWalksCard extends Base {
   /** The DOM of a layout, built once; a state only moves and recolours. */
   _buildPlan(layout, heat = null) {
     const view = viewBoxFor(layout);
-    const size = fontSizeFor(view);
+    // Pixels per metre: as measured last, or as if the plan were MIN_WIDTH_PX wide.
+    const scale = this._scale ?? MIN_WIDTH_PX / view.width;
+    this._drawn = { view, scale };
+    const size = fontSizeFor(view, scale);
     const names = labelLayout(layout, view, size, this._measurer(size));
     const classes = ['plan'];
     if (this._view !== 'live') classes.push('quiet');
@@ -632,29 +695,48 @@ export class SillyWalksCard extends Base {
     );
     defs.appendChild(fan);
 
-    // Every fill lies below every outline: a neighbour's fill does not cover
-    // the line between two rooms.
+    // Every name lies above everything else: no dot, wall or cell covers one.
+    // Its title stays on the room or place: the names take no taps.
+    const nameLayer = svg('g', { class: 'names' });
+    const nameText = (spot, kind, after) => {
+      const text = label('', spot.x, spot.y, size);
+      text.setAttribute('class', kind);
+      const name = svg('tspan', { class: 'name' });
+      name.textContent = spot.text;
+      const tail = svg('tspan', { class: after, dx: size * 0.4 });
+      text.append(name, tail);
+      nameLayer.appendChild(text);
+      return tail;
+    };
+
+    // Every fill lies below every wall: a neighbour's fill does not cover
+    // the wall between two rooms.
     this._rooms = new Map();
     const rooms = svg('g', { class: 'rooms' });
     const fills = svg('g', { class: 'room-fills' });
     rooms.appendChild(fills);
+    const walls = svg('g', { class: 'walls' });
     for (const room of layout.rooms ?? []) {
       const fill = svg('path', { class: 'room-fill', d: boxesPath(room.boxes) });
       fills.appendChild(fill);
+      const outline = outlinePath(roomOutline(room.boxes));
       const group = svg('g', { class: 'room' });
-      group.append(titled(room.name), svg('path', { d: outlinePath(roomOutline(room.boxes)) }));
-      const spot = names.rooms.get(room.id);
-      let mark = null;
-      if (spot) {
-        const text = label('', spot.x, spot.y, size);
-        const name = svg('tspan', { class: 'name' });
-        name.textContent = spot.text;
-        mark = svg('tspan', { class: 'mark', dx: size * 0.4 });
-        text.append(name, mark);
-        group.appendChild(text);
-      }
+      group.append(titled(room.name), svg('path', { d: outline }));
       rooms.appendChild(group);
+      walls.appendChild(svg('path', { class: 'wall', d: outline }));
+      const spot = names.rooms.get(room.id);
+      const mark = spot ? nameText(spot, 'room-name', 'mark') : null;
       this._rooms.set(room.id, { fill, mark });
+    }
+    // Around everything: the rooms together, without the walls between them,
+    // or the floor's box as long as there are no rooms.
+    const outer = layout.rooms?.length
+      ? layout.rooms.flatMap((room) => room.boxes ?? [])
+      : layout.floor?.box
+        ? [layout.floor.box]
+        : [];
+    if (outer.length) {
+      walls.appendChild(svg('path', { class: 'wall outer', d: outlinePath(roomOutline(outer)) }));
     }
 
     // Unknown floor: hatched under everything else, and a "?" in its corner.
@@ -677,13 +759,8 @@ export class SillyWalksCard extends Base {
       setRect(node, rect);
       // Name and count where labelLayout put them: clear of the held circle
       // and the dot in the middle, of other places and names.
-      const spot = names.places.get(place.id);
-      const text = label('', spot.x, spot.y, size);
-      const name = svg('tspan', { class: 'name' });
-      name.textContent = spot.text;
-      const count = svg('tspan', { class: 'count', dx: size * 0.4 });
-      text.append(name, count);
-      group.append(titled(place.name), node, text);
+      const count = nameText(names.places.get(place.id), 'place-name', 'count');
+      group.append(titled(place.name), node);
       places.appendChild(group);
       const radius = heldRadius(rect, size);
       const circle = svg('circle', { class: 'held', cx, cy, r: radius, visibility: 'hidden' });
@@ -693,12 +770,12 @@ export class SillyWalksCard extends Base {
 
     this._sensors = new Map();
     const sensors = svg('g', { class: 'sensors' });
-    const tap = ((TAP_PX / 2) * view.width) / MIN_WIDTH_PX;
+    const tap = TAP_PX / 2 / scale;
     for (const sensor of layout.sensors ?? []) {
       const group = svg('g', { class: 'sensor', transform: sensorTransform(sensor) });
       group.append(
         svg('path', { class: 'fan', d: fanPath() }),
-        svg('circle', { class: 'dot', cx: 0, cy: 0, r: round(size * 0.35) }),
+        svg('circle', { class: 'dot', cx: 0, cy: 0, r: round(size * 0.5) }),
       );
       if (this._view === 'coverage') {
         group.appendChild(svg('circle', { class: 'tap', cx: 0, cy: 0, r: round(tap) }));
@@ -713,8 +790,8 @@ export class SillyWalksCard extends Base {
 
     this._peopleLayer = svg('g', { class: 'people' });
     this._dotRadius = size * 0.8;
-    // Back to front: the cells, an unknown floor, rooms, places, sensors,
-    // people, then the held circles.
+    // Back to front: the cells, an unknown floor, rooms, places, walls,
+    // sensors, people, the held circles, then the names.
     // The defs draw nothing; they go last.
     const image = heat ? this._buildHeatImage(view, heat) : null;
     if (image) plan.appendChild(image);
@@ -722,10 +799,12 @@ export class SillyWalksCard extends Base {
       this._floorUnknown,
       rooms,
       places,
+      walls,
       sensors,
       this._peopleLayer,
       held,
       this._floorMark,
+      nameLayer,
       defs,
     );
     this._svg = plan;
@@ -748,8 +827,11 @@ export class SillyWalksCard extends Base {
     const style = globalThis.getComputedStyle?.(this);
     const family = style?.getPropertyValue('--ha-font-family-body')?.trim() || 'sans-serif';
     // Measured large and scaled: small canvas fonts are rounded to whole pixels.
-    context.font = `100px ${family}`;
-    return (text) => (context.measureText(text).width / 100) * size;
+    // A room's name is bold (weight 600, style.js).
+    return (text, bold = false) => {
+      context.font = `${bold ? 600 : 400} 100px ${family}`;
+      return (context.measureText(text).width / 100) * size;
+    };
   }
 
   /** In the coverage view a sensor is a toggle: only its cells, or all. */

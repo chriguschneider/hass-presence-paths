@@ -32,6 +32,7 @@ import {
   loadHaForm,
   fanPath,
   floorUnknown,
+  FONT_PX,
   fontSizeFor,
   heatAriaText,
   heatIsEmpty,
@@ -1076,10 +1077,19 @@ describe('viewBox', () => {
     expect(view.height).toBeGreaterThan(0);
   });
 
-  it('keeps text readable at 360 px', () => {
+  it('makes text 12 px high at 360 px without a scale', () => {
     const view = viewBoxFor(LAYOUT);
-    const pxPerMetre = 360 / view.width;
-    expect(fontSizeFor(view) * pxPerMetre).toBeGreaterThanOrEqual(11);
+    expect(FONT_PX).toBe(12);
+    expect(fontSizeFor(view) * (360 / view.width)).toBeCloseTo(12, 9);
+  });
+
+  it('makes text 12 px high at any scale', () => {
+    const view = viewBoxFor(LAYOUT);
+    for (const scale of [20, 45, 90, 196]) {
+      expect(fontSizeFor(view, scale) * scale).toBeCloseTo(12, 9);
+    }
+    // Twice the pixels per metre, half the metres.
+    expect(fontSizeFor(view, 90)).toBeCloseTo(fontSizeFor(view, 45) / 2, 9);
   });
 });
 
@@ -1253,16 +1263,21 @@ describe('names on the plan', () => {
       Math.max(r.y - c.y, 0, c.y - (r.y + r.height)),
     ) < c.r;
 
-  function layOut(layout) {
+  /** The names of a layout drawn on a plan `px` wide. */
+  function layOut(layout, px = 360) {
     const view = viewBoxFor(layout);
-    const size = fontSizeFor(view);
-    return { view, size, ...labelLayout(layout, view, size) };
+    const scale = px / view.width;
+    const size = fontSizeFor(view, scale);
+    return { view, size, scale, ...labelLayout(layout, view, size) };
   }
 
-  /** Every rule of issue #112 that holds whatever the layout. */
-  function expectReadable(layout) {
-    const result = layOut(layout);
-    const { view, size, rooms, places } = result;
+  // Half the outer wall (5 px) lies inside the room, with the outline of a text.
+  const WALL_PX = 2.5;
+
+  /** Every rule of issue #112 that holds whatever the layout, and clear of the walls. */
+  function expectReadable(layout, px = 360) {
+    const result = layOut(layout, px);
+    const { view, size, scale, rooms, places } = result;
     const all = [...rooms.values(), ...places.values()];
     for (const spot of all) expect(within(view, spot.box), spot.text).toBe(true);
     for (let i = 0; i < all.length; i += 1) {
@@ -1288,9 +1303,76 @@ describe('names on the plan', () => {
       if (spot.where === 'fallback') continue;
       expect(r.boxes.some((b) => within(boxToSvg(b), spot.box)), r.name).toBe(true);
       for (const p of layout.places) expect(touch(spot.box, boxToSvg(p.box)), r.name).toBe(false);
+      // The box it lies in, shrunk by the wall on every side, still holds it.
+      const wall = WALL_PX / scale;
+      const clear = r.boxes.map(boxToSvg).map((b) => ({
+        x: b.x + wall,
+        y: b.y + wall,
+        width: b.width - 2 * wall,
+        height: b.height - 2 * wall,
+      }));
+      expect(clear.some((b) => within(b, spot.box)), `${r.name} on the wall`).toBe(true);
     }
     return result;
   }
+
+  it('holds the rules on plans 262, 360 and 1170 px wide', () => {
+    const layouts = [
+      plan(
+        [room('study', 'Study', [box(0, 0, 4, 3)]), room('hall', 'Hall', [box(4, 0, 8, 3)])],
+        [place('desk', 'Desk', box(0, 2, 1.5, 3))],
+        [{ id: 's', name: 'Sensor', x: 4, y: 0, heading: 90 }],
+      ),
+      plan(
+        [room('bedroom', 'Bedroom', [box(0, 0, 4, 2), box(0, 2, 2, 5)])],
+        [place('wardrobe', 'Wardrobe', box(0, 4, 1.5, 5)), place('bed', 'Bed', box(2, 0, 4, 2))],
+      ),
+      plan(
+        [room('living', 'Living room', [box(0, 0, 8, 6)])],
+        [
+          place('left', 'Armchair left', box(2, 2, 3, 3)),
+          place('right', 'Armchair right', box(3, 2, 4, 3)),
+          place('table', 'Dining table', box(5, 1, 7.5, 3.5)),
+          place('shelf', 'Shelf by the window', box(7, 5, 8, 6)),
+        ],
+        [{ id: 's', name: 'Sensor', x: 0, y: 6, heading: 315 }],
+      ),
+    ];
+    for (const layout of layouts) {
+      for (const px of [262, 360, 1170]) expectReadable(layout, px);
+    }
+  });
+
+  it('keeps a room name clear of the wall', () => {
+    const layout = plan(
+      [room('study', 'Study', [box(0, 0, 8, 6)])],
+      [place('table', 'Dining table', box(2, 1, 5, 3.5))],
+    );
+    for (const px of [262, 360, 1170]) {
+      const { rooms, size } = expectReadable(layout, px);
+      const study = rooms.get('study');
+      // Top left: 0.6 font sizes from the side, the baseline 1.4 below the top.
+      expect(study.x).toBe(round(size * 0.6));
+      expect(study.y).toBe(round(-6 + size * 1.4));
+      // The wall (at most 2.5 px inside) and the text's box do not touch.
+      expect(study.box.x * (px / 8)).toBeGreaterThan(WALL_PX);
+      expect((study.box.y + 6) * (px / 8)).toBeGreaterThan(WALL_PX);
+    }
+  });
+
+  it('measures a room name bold, a little wider', () => {
+    expect(estimateWidth('Study', 1, true)).toBeCloseTo(estimateWidth('Study', 1) * 1.06, 9);
+    const seen = [];
+    const layout = plan([room('study', 'Study', [box(0, 0, 8, 6)])], [place('desk', 'Desk', box(2, 1, 5, 3.5))]);
+    const view = viewBoxFor(layout);
+    labelLayout(layout, view, fontSizeFor(view), (text, bold) => {
+      seen.push([text, Boolean(bold)]);
+      return text.length * 0.1;
+    });
+    expect(seen).toContainEqual(['Study', true]);
+    expect(seen).toContainEqual(['Desk', false]);
+    expect(seen).not.toContainEqual(['Study', false]);
+  });
 
   it('keeps names of 4, 10 and 24 letters on places of 1 x 1 m clear of everything', () => {
     const layout = plan(
@@ -1376,14 +1458,14 @@ describe('names on the plan', () => {
   it('keeps the name of a big place where it always was, with room for a count', () => {
     const layout = plan(
       [room('living', 'Living room', [box(0, 0, 8, 6)])],
-      [place('table', 'Dining table', box(2, 1, 5, 3))],
+      [place('table', 'Dining table', box(2, 1, 5, 3.5))],
     );
     const { places, size } = expectReadable(layout);
     const table = places.get('table');
     expect(table.where).toBe('inside');
     expect(table.text).toBe('Dining table');
     expect(table.x).toBe(round(2 + size * 0.4));
-    expect(table.y).toBe(round(-3 + size * 1.2));
+    expect(table.y).toBe(round(-3.5 + size * 1.2));
     // A "?" or a count after the name stays in the box.
     const end = table.x + estimateWidth(table.text, size) + size * 0.4 + estimateWidth('?', size);
     expect(end).toBeLessThanOrEqual(table.box.x + table.box.width);

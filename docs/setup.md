@@ -109,6 +109,9 @@ means that somebody is still in the place although no sensor sees them right
 now. A hatched area with "?" is unknown: no sensor is available, Silly Walks
 just started, or the place is new. A sensor is a grey dot with a fan in the
 direction it looks; one that is offline is a dashed ring without the fan.
+The thick grey line is the outer wall, the thin ones lie between the rooms;
+they are drawn from the boxes of the rooms, or from the floor's box as long as
+there are no rooms.
 
 ![The Live view of an invented flat: one person on the sofa, one in the living
 room, and a bed that stays occupied though nobody is seen in it.](images/card-live.png)

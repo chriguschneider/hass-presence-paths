@@ -93,7 +93,9 @@ and is not used. Places that existed before keep working.
   instead of the theme's green. The dashed circle *Not seen, still there* has
   the theme's colour. *Live*, *Heat map* and *Coverage* are one rounded group,
   and every button and check box takes taps on 44 px. In the card's form,
-  *View* now comes before *Title*; requires restart.
+  *View* now comes before *Title*. The plan has walls around the floor and
+  between the rooms, and names are small and the same size on every screen,
+  on top of everything, so no dot ever covers one; requires restart.
 
 ### Fixed
 

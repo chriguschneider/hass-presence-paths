@@ -1,10 +1,13 @@
 /** Margin around everything in the layout when the floor has no box. */
 export const MARGIN_M = 0.5;
 
-/** Card width at which text on the plan must still be readable. */
+/** Plan width the card draws for until it has measured its own. */
 export const MIN_WIDTH_PX = 360;
-/** Text height on the plan at MIN_WIDTH_PX; it grows with the card. */
-export const FONT_PX = 11;
+/**
+ * Text height on the plan in pixels, the same on every screen: 12 px is the
+ * size of what is written on a map (ADR-0011, amendment).
+ */
+export const FONT_PX = 12;
 
 // How a sensor is drawn (issue #70): a dot and a fan in its heading. Only a
 // hint of the direction; what a sensor really sees is the coverage view.
@@ -72,9 +75,12 @@ export function viewBoxFor(layout) {
   return { x: corner.x, y: corner.y, width: xMax - xMin, height: yMax - yMin };
 }
 
-/** Text height in metres: FONT_PX when the plan is MIN_WIDTH_PX wide. */
-export function fontSizeFor(viewBox) {
-  return (viewBox.width * FONT_PX) / MIN_WIDTH_PX;
+/**
+ * Text height in metres that is FONT_PX on the screen; `scale` is pixels per
+ * metre there. Without a measured scale the plan is taken as MIN_WIDTH_PX wide.
+ */
+export function fontSizeFor(viewBox, scale = MIN_WIDTH_PX / viewBox.width) {
+  return FONT_PX / scale;
 }
 
 /**
