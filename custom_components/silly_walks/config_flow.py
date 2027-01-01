@@ -1,11 +1,13 @@
 """Config flow for Silly Walks: one entry per floor (ADR-0005).
 
 Sensors and places are subentries of the floor. Exits (ADR-0005) are not
-built.
+built. Beside the floors there is at most one "Rooms" entry, made by code
+only (ADR-0012).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -13,6 +15,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
+    SOURCE_SYSTEM,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -54,6 +57,7 @@ from .const import (
     CONF_DY,
     CONF_ENTER_S,
     CONF_ENTER_WINDOW_S,
+    CONF_ENTRY_TYPE,
     CONF_EXIT_AFTER,
     CONF_EXIT_AFTER_S,
     CONF_FLOOR_BOX,
@@ -74,11 +78,15 @@ from .const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     DOMAIN,
+    ENTRY_ROOMS,
     PLACE_KIND_DEFAULTS,
+    ROOMS_TITLE,
+    ROOMS_UNIQUE_ID,
     SUBENTRY_PLACE,
     SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     WITNESS_DOMAINS,
+    is_rooms_entry,
 )
 from .model import (
     Room,
@@ -190,6 +198,32 @@ def _sensor_taken(hass: HomeAssistant, device_id: str) -> bool:
     )
 
 
+_ROOMS_LOCK = f"{DOMAIN}_rooms_lock"
+
+
+async def async_ensure_rooms_entry(hass: HomeAssistant) -> ConfigEntry:
+    """The "Rooms" entry, created by the first call (ADR-0012).
+
+    The lock keeps two saves at the same time from starting two flows: the
+    second would abort while the first is still in progress.
+    """
+    lock: asyncio.Lock = hass.data.setdefault(_ROOMS_LOCK, asyncio.Lock())
+    async with lock:
+        entry = hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, ROOMS_UNIQUE_ID
+        )
+        if entry is None:
+            await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_SYSTEM}
+            )
+            entry = hass.config_entries.async_entry_for_domain_unique_id(
+                DOMAIN, ROOMS_UNIQUE_ID
+            )
+        if entry is None:
+            raise RuntimeError("the Rooms entry could not be created")
+        return entry
+
+
 class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     """Create a floor, and change its optional parts later."""
 
@@ -204,6 +238,9 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
+        if is_rooms_entry(config_entry):
+            # Rooms from signals have no forms; the page sets them up (ADR-0012).
+            return {}
         # Home Assistant shows the buttons in this order (ADR-0008).
         return {
             SUBENTRY_ROOM: RoomSubentryFlow,
@@ -218,17 +255,35 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
             # The title, not data["name"]: a floor renamed in Home Assistant
             # keeps its old name in data.
             name = user_input[CONF_NAME]
-            if any(entry.title == name for entry in self._async_current_entries()):
+            if any(
+                entry.title == name and not is_rooms_entry(entry)
+                for entry in self._async_current_entries()
+            ):
                 return self.async_abort(reason="already_configured")
             return self.async_create_entry(title=name, data=user_input)
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema({vol.Required(CONF_NAME): str})
         )
 
+    async def async_step_system(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create the one "Rooms" entry; only code starts this (ADR-0012)."""
+        await self.async_set_unique_id(ROOMS_UNIQUE_ID)
+        if self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, ROOMS_UNIQUE_ID
+        ):
+            return self.async_abort(reason="rooms_exist")
+        return self.async_create_entry(
+            title=ROOMS_TITLE, data={CONF_ENTRY_TYPE: ENTRY_ROOMS}
+        )
+
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
+        if is_rooms_entry(entry):
+            return self.async_abort(reason="nothing_to_configure")
         errors: dict[str, str] = {}
         if user_input is not None:
             # Everything here is optional: a field the user emptied is simply

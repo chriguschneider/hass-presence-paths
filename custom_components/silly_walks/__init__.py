@@ -15,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
-from .const import CONF_HEAT_MAP, DOMAIN
+from .const import CONF_HEAT_MAP, DOMAIN, is_rooms_entry
 from .coordinator import (
     HEAT_MAP_STORAGE_VERSION,
     STORAGE_VERSION,
@@ -58,6 +58,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
     """Set up Silly Walks from a config entry."""
+    if is_rooms_entry(entry):
+        return await _async_setup_rooms_entry(hass, entry)
     # First, so the card and the page can say what is wrong when the setup
     # fails. async_on_unload also runs when setup is retried. The page is not
     # released at unload (see page.async_remove_page).
@@ -114,6 +116,9 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> bool:
     """Unload a config entry; stop every task and connection."""
+    if is_rooms_entry(entry):
+        # Nothing runs yet; the page stays (see page.async_remove_page).
+        return True
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.coordinator.async_stop()
@@ -122,13 +127,28 @@ async def async_unload_entry(
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the repair issues, the saved state and the heat map of a floor
-    that is gone; the page goes with the last floor."""
+    that is gone; the page goes with the last entry, floor or "Rooms"."""
     # The removed entry is not in the list any more; switched off ones are.
     if not hass.config_entries.async_entries(DOMAIN):
         page.async_remove_page(hass)
+    if is_rooms_entry(entry):
+        return
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
     await _heat_map_store(hass, entry).async_remove()
+
+
+async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """The "Rooms" entry (ADR-0012): the page, but no card, no coordinator and
+    no platforms yet."""
+    await page.async_register_page(hass)
+    entry.async_on_unload(entry.add_update_listener(_async_rooms_changed))
+    return True
+
+
+async def _async_rooms_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Changes of the "Rooms" entry apply in place: never a reload, neither of
+    it nor of a floor, so no sensor connection closes (ADR-0012)."""
 
 
 async def _async_register_card(hass: HomeAssistant, entry: ConfigEntry) -> None:

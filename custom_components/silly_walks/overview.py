@@ -35,7 +35,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, VERSION
+from .const import DOMAIN, VERSION, is_rooms_entry
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
 from .websocket import may_read
 
@@ -64,11 +64,16 @@ def async_setup_overview(hass: HomeAssistant) -> None:
 
 @callback
 def floor_entries(hass: HomeAssistant) -> list[ConfigEntry]:
-    """The entries that are floors: today every one that is not disabled.
+    """The entries that are floors: every one that is not disabled and not the
+    "Rooms" entry.
 
-    The one place that says so, because ADR-0010 adds an entry that is none.
+    The one place that says so (ADR-0012); ADR-0010 adds another that is none.
     """
-    return hass.config_entries.async_entries(DOMAIN, include_disabled=False)
+    return [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN, include_disabled=False)
+        if not is_rooms_entry(entry)
+    ]
 
 
 def _loaded(entry: ConfigEntry) -> bool:
