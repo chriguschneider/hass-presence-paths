@@ -186,24 +186,84 @@ least 44 px high; content at most 1240 px wide, a plan may take the whole width.
 ## Amendment 2027-01-01 (#158, #159)
 
 **The look has one source now:**
-[repo-standard, docs/design.md](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md),
-for all sibling integrations. The values above stay here because agents on GitHub
-cannot open the link. Where they differ from the following, this counts:
+[repo-standard, docs/home-assistant-design](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md),
+for the pages and cards of all sibling integrations. Its `design.css` is not
+taken over as a file yet; its values count. They stand here because agents on
+GitHub cannot open the link. Where "The look" above differs, this counts. The
+pictures there are mockups with invented contents: what the page can do is
+decided here. So no dot on the plan gets a name or a letter (ADR-0004), and
+only admins change something.
 
-- **Names of the variables:** `--page-accent` is
-  `var(--ha-family-accent, #44739e)`, `--page-accent-text` is
-  `var(--ha-family-accent-text, #44739e)`, in the dark with the fallback
-  `#84d1fd`. A theme sets the `--ha-family-…` ones, for all pages at once. They
-  replace `--silly-walks-accent`, `--sw-accent` and `--sw-accent-text`.
-- **Tabs are a `tablist`** with arrow keys, Home and End. Each tab stays a link,
-  so it has an address and Home Assistant routes it. The gear of *Setup* is
-  `mdi:cog`.
-- **Sizes:** text has only 13, 15 and 18 px, also under the symbols at the
-  bottom; weight 400 and 600. Nothing scrolls sideways at 320 px. Numbers that
-  change use `font-variant-numeric: tabular-nums`. Boxes have no shadow.
-- **Today, from top to bottom:** status field, *Needs you* (only when there is
-  something), people (later, ADR-0010), the house.
-- **Words:** the state between fine and problem is called *Notice* ("Hinweis").
+**Certain is filled, expected is pale or dashed, unknown is hatched.** Unknown
+is never drawn as empty. A colour never says something alone: a symbol or a word
+goes with it. **There is no green for "good".**
+
+| For | Light | Dark |
+|---|---|---|
+| Filled: open tab, main button, chosen one of a group; text white, weight 600 | `var(--ha-family-accent, #44739e)` | the same |
+| Blue text and lines, focus ring | `var(--ha-family-accent-text, #44739e)` | `var(--ha-family-accent-text, #84d1fd)` |
+| Behind the open symbol at the bottom | `rgba(68, 115, 158, 0.15)` | `rgba(132, 209, 253, 0.17)` |
+| Quiet surface: other button (text in the theme's colour), group | `rgba(0, 0, 0, 0.065)` | `rgba(255, 255, 255, 0.1)` |
+| Hatching: `repeating-linear-gradient(135deg, <this> 0 2px, transparent 2px 8px)` | `rgba(0, 0, 0, 0.13)` | `rgba(255, 255, 255, 0.2)` |
+| Line of a field and of a switch that is off | `rgba(0, 0, 0, 0.5)` | `rgba(255, 255, 255, 0.5)` |
+| Occupied room, state *fine* | `rgba(132, 209, 253, 0.27)` | the same |
+| Occupied place, on top of its room | `rgba(132, 209, 253, 0.55)` | `rgba(132, 209, 253, 0.4)` |
+| Place where nobody is seen, still held: dashed line | as blue text | as blue text |
+| State *unknown*, old data: field as quiet surface, sign `?` in the text's colour in a dashed ring | | |
+
+*Notice* ("Hinweis") and *problem* keep the values above. `--ha-family-accent`
+and `--ha-family-accent-text` are the names a theme sets, for all pages at once;
+they replace `--silly-walks-accent`. The other variables are internal.
+
+**Sizes**
+- Text 13, 15 and 18 px, weight 400 and 600. 12 px only for the words in the bar
+  at the bottom, number marks and the legend on a map.
+- Distances 4, 8, 16 and 24 px; 12 px inside a row and between boxes on a narrow
+  screen. Corners 16 px for a box and the status, 8 px for a part of a box (the
+  window of a room, a field), fully round for what one presses.
+- At least 44 px to tap, also where the thing looks smaller. The sign in the
+  status has 38 px, in a row 20 px.
+- No shadow on boxes. Nothing scrolls sideways at 320 px. Numbers that change use
+  `font-variant-numeric: tabular-nums`. No movement with `prefers-reduced-motion`.
+
+**Head.** Tabs are a `tablist` with arrow keys, Home and End. Each tab stays a
+link, so it has an address and Home Assistant routes it. Symbols:
+`mdi:calendar-today`, `mdi:floor-plan`, `mdi:cog`. A number on *Today* is the
+number of entries under *Needs you*. The menu button is our own and sends
+`hass-toggle-menu`.
+
+**Today.** Status field over the whole width. Below it, wide: at the left, one
+third, *Needs you* (only when there is something) and later the people
+(ADR-0010); at the right, two thirds, the house. Without anything at the left the
+house takes the whole width. Narrow: one below the other, in this order.
+
+**Setup.** At the left the areas, each a row that says in its second line what is
+set, with an arrow; at the right what concerns the page itself. Floors, rooms and
+sensors are one row, and it leads to the forms. *Who sees the page* stays the
+setting; who may change something is none.
+
+**Pressing**
+- Buttons: filled for the one most likely thing, at most one per box; quiet for
+  the others; only blue text for what leads on.
+- One of two to five: one rounded group, the chosen one filled. More: a list.
+- A switch works at once, without *Save*. If it fails it goes back and says why.
+- The answer stands where one pressed: *Saving*, then *Saved*. No message at the
+  edge of the screen. What cannot be undone asks first, with a sentence of its own.
+
+**States of every box**
+- Loading: nothing for the first second, then quiet grey shapes of what is coming.
+- Old data: stays visible, and the status says since when.
+- Error: one sentence on what does not work, one on why, and *Try again*, in the
+  box it belongs to. The rest goes on working.
+- Empty: the icon (72 px), one sentence, one button that leads on.
+- What somebody may not do is not shown.
+
+**Words:** short and factual, German with *du* and *ss*. No joke in a state, an
+error or a button.
+
+**The card.** On the page it shows these colours through variables of its own,
+which only the page sets (#162). On dashboards it follows the same rules in a
+slice of its own and keeps the theme's primary colour for what one presses.
 
 **A symbol of its own in the sidebar**, `silly-walks:walk` instead of `mdi:walk`:
 the figure of the icon in one colour, [`docs/images/sidebar.svg`](../images/sidebar.svg).
