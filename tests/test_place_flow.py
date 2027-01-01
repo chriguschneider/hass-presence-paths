@@ -404,6 +404,41 @@ async def test_box_outside_the_floor_warns(hass: HomeAssistant, mock_upstream) -
     assert created.data[CONF_BOX][CONF_X_TO] == 9.0
 
 
+@pytest.mark.parametrize(
+    ("changes", "asks"),
+    [
+        ({CONF_X_FROM: -1.0}, True),
+        ({CONF_X_TO: 9.0}, True),
+        ({CONF_Y_FROM: -1.0}, True),
+        ({CONF_Y_TO: 7.0}, True),
+        # Touching every edge is inside.
+        ({CONF_X_FROM: 0.0, CONF_X_TO: 8.0, CONF_Y_FROM: 0.0, CONF_Y_TO: 6.0}, False),
+    ],
+    ids=["left", "right", "top", "bottom", "touches_all_four"],
+)
+async def test_box_sticking_out_on_one_side_asks(
+    hass: HomeAssistant, mock_upstream, changes: dict[str, float], asks: bool
+) -> None:
+    entry = await _setup(
+        hass,
+        floor(
+            hass,
+            room("wide", "Study", [_box(-2.0, -2.0, 10.0, 8.0)]),
+            sensor("study", "Study"),
+            **{CONF_FLOOR_BOX: _box(0.0, 0.0, 8.0, 6.0)},
+        ),
+    )
+    result = await _start(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form(**changes)
+    )
+    if asks:
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "outside_floor"
+    else:
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 async def test_places_may_overlap(hass: HomeAssistant, mock_upstream) -> None:
     entry = await _setup(
         hass,

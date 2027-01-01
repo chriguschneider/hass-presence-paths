@@ -163,8 +163,8 @@ def test_seen_by_standing_still_counts_one_cell() -> None:
     assert seen(heat, "a") == {(10, 10): 3}
 
 
-def test_snapshot_from_before_the_lines_is_restored() -> None:
-    # Written by the version that counted single cells only: same format.
+def test_stored_snapshot_comes_back_unchanged() -> None:
+    # Whatever its seconds are, a stored snapshot is restored as it was.
     snapshot = {
         "cells": {"10,10": [7, 0], "11,10": [0, 2]},
         "seen": {

@@ -412,6 +412,55 @@ async def test_unreadable_for_a_minute_counts_as_offline(
         assert "moved" not in record.getMessage()
 
 
+async def test_two_stray_events_far_apart_are_not_a_stretch_of_unreadable_data(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shelly, "UNREADABLE_AFTER", 0.2)
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    broken = _frame(_track({**GOOD, "x": "moved"}))
+
+    await fake.send(broken)
+    await asyncio.sleep(0.3)  # longer than UNREADABLE_AFTER, with nothing between
+    await fake.send(broken)
+    await asyncio.sleep(0.05)
+
+    # Checked before any readable event could clear a wrongly set flag.
+    assert src.events_unreadable == 2
+    assert src.connected and not src.unreadable
+
+
+async def test_a_readable_event_starts_the_count_again(
+    fake: FakeShelly,
+    source: tuple[shelly.ShellySource, Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shelly, "UNREADABLE_AFTER", 0.4)
+    src, rec = source
+    await src.async_start()
+    assert await _get(rec.connection) is True
+    broken = _frame(_track({**GOOD, "x": "moved"}))
+
+    # Each stretch is shorter than UNREADABLE_AFTER, together they are longer.
+    await fake.send(broken)
+    await asyncio.sleep(0.15)
+    await fake.send(broken)
+    await asyncio.sleep(0.15)
+    await fake.send(POSITION)
+    await _get(rec.sightings)
+    await asyncio.sleep(0.15)
+    await fake.send(broken)
+    await asyncio.sleep(0.15)
+    await fake.send(broken)
+    await asyncio.sleep(0.05)
+
+    assert src.events_unreadable == 4
+    assert src.connected and not src.unreadable
+
+
 async def test_unreadable_stays_offline_over_a_reconnect(
     fake: FakeShelly,
     source: tuple[shelly.ShellySource, Recorder],

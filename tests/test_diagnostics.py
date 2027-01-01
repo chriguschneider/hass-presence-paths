@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.diagnostics import REDACTED
@@ -264,6 +265,99 @@ async def test_unknown_keys_are_redacted_and_named(
     ]
     dumped = _text(result)
     for word in ("kangaroo", "koala", "echidna", "wallaroo"):
+        assert word not in dumped
+
+
+async def test_diagnostics_do_not_fail_on_broken_data(hass: HomeAssistant) -> None:
+    """The file is what a user sends when something is broken."""
+    unknown = {
+        "data": {"note": "pangolin-data"},
+        "subentry_id": "odd-a",
+        "subentry_type": "burrow",
+        "title": "Pangolin title",
+        "unique_id": None,
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Floor",
+        data={
+            CONF_NAME: "Floor",
+            CONF_FLOOR_BOX: "stoat-box",
+            CONF_DOOR: "stoatdoor",
+            CONF_PEOPLE: ["stoatperson", 7],
+            CONF_GUESTS: ["stoat-guests"],
+        },
+        subentries_data=[
+            sensor("sensor-a", "Study", **{CONF_IGNORE: "stoat-ignore"}),
+            sensor("sensor-b", "Hall", **{CONF_IGNORE: ["stoat-box", 5]}),
+            place(
+                "place-a",
+                "Desk",
+                **{
+                    CONF_BOX: {"x_from": 0.0, "y_from": 0.0, "x_to": 1.0},
+                    CONF_WITNESSES: "stoat-witness",
+                },
+            ),
+            place(
+                "place-b",
+                "Bed",
+                **{
+                    CONF_BOX: {
+                        "x_from": "stoat-wide",
+                        "y_from": 0.0,
+                        "x_to": 1.0,
+                        "y_to": 1.0,
+                    },
+                    CONF_WITNESSES: ["stoatwitness", None, 3],
+                },
+            ),
+            place("place-c", "Sofa", **{CONF_BOX: None}),
+            # A number that is not there: float(None) is a TypeError.
+            place(
+                "place-d",
+                "Shelf",
+                **{CONF_BOX: {"x_from": 0.0, "y_from": 0.0, "x_to": None, "y_to": 1.0}},
+            ),
+            room("room-a", "Den", "stoat-boxes"),
+            unknown,
+        ],
+    )
+    entry.add_to_hass(hass)
+    # Set up would refuse such data; the file must still be made from it.
+    entry.runtime_data = SimpleNamespace(
+        coordinator=SimpleNamespace(
+            sources={},
+            heat_map=None,
+            last_update_success=False,
+            last_exception=None,
+            update_interval=None,
+            data=None,
+        )
+    )
+
+    result = json.loads(
+        json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry))
+    )
+
+    data = result["entry"]["data"]
+    assert data[CONF_FLOOR_BOX] is None
+    assert data[CONF_DOOR] is None
+    assert data[CONF_PEOPLE] == [None, None]
+    assert data[CONF_GUESTS] is None
+    by_id = {item["id"]: item for item in result["subentries"]}
+    assert by_id["sensor-a"]["data"][CONF_IGNORE] == []
+    assert by_id["sensor-b"]["data"][CONF_IGNORE] == [None, None]
+    assert by_id["place-a"]["data"][CONF_BOX] is None
+    assert by_id["place-a"]["data"][CONF_WITNESSES] == []
+    assert by_id["place-b"]["data"][CONF_BOX] is None
+    assert by_id["place-b"]["data"][CONF_WITNESSES] == [None, None, None]
+    assert by_id["place-c"]["data"][CONF_BOX] is None
+    assert by_id["place-d"]["data"][CONF_BOX] is None
+    assert by_id["room-a"]["data"][CONF_BOXES] == []
+    assert by_id["odd-a"] == {"type": "burrow", "id": "odd-a", "title": REDACTED}
+    assert result["unlisted_keys"] == ["subentry type burrow"]
+    dumped = _text(result)
+    for word in ("stoat", "pangolin"):
         assert word not in dumped
 
 

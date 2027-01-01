@@ -38,7 +38,7 @@ UP = {CONF_HEADING: 90.0}
 
 
 def _without_sensors(subentry: dict[str, Any]) -> dict[str, Any]:
-    """A place as the forms of rooms will store it: no `sensors` key."""
+    """A place as the forms of rooms store it: no `sensors` key."""
     data = {k: v for k, v in subentry["data"].items() if k != CONF_SENSORS}
     return {**subentry, "data": data}
 

@@ -91,7 +91,7 @@ async def test_off_by_default_and_nothing_written(
     await hass.async_block_till_done()
 
     assert heat_map_storage_key(entry) not in hass_storage
-    # The floor's own snapshot is written as before.
+    # The floor's own snapshot is still written.
     assert storage_key(entry) in hass_storage
 
 
