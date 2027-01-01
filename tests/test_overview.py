@@ -35,12 +35,19 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.silly_walks.const import (
     CONF_BOX,
+    CONF_ENTRY_TYPE,
     CONF_HEADING,
+    CONF_HIDDEN_AREAS,
+    CONF_HIDDEN_FLOORS,
+    CONF_OUTDOOR_AREAS,
     CONF_ROOMS,
     CONF_SENSORS,
     CONF_X,
     CONF_Y,
     DOMAIN,
+    ENTRY_ROOMS,
+    ROOMS_TITLE,
+    ROOMS_UNIQUE_ID,
     VERSION,
 )
 from custom_components.silly_walks.coordinator import IntegrationCoordinator
@@ -54,6 +61,8 @@ from custom_components.silly_walks.overview import (
 from .conftest import FakeUpstream
 from .test_coordinator import _setup
 from .test_model import _box, place, room, sensor
+from .test_signal_rooms import _room as signal_room
+from .test_signal_rooms import _signal, _start
 
 HOST = "192.0.2.10"  # of every sensor, see tests/test_model.py
 # Alex in the study sensor's coordinates; on the plan (2.5, 2.4): in the study.
@@ -198,6 +207,8 @@ async def test_two_floors(
         "name": "Top floor",
         "icon": None,
         "level": None,
+        "plan": True,
+        "group": None,
         "loaded": True,
         "occupied": False,
         "since": started,
@@ -211,6 +222,8 @@ async def test_two_floors(
                 "since": top_first["rooms"][0]["since"],
                 "reason": top_first["rooms"][0]["reason"],
                 "sensors": ["study"],
+                "area": None,
+                "signals": [],
             },
             {
                 "id": "hall",
@@ -220,6 +233,8 @@ async def test_two_floors(
                 "since": top_first["rooms"][1]["since"],
                 "reason": top_first["rooms"][1]["reason"],
                 "sensors": ["study"],
+                "area": None,
+                "signals": [],
             },
             # No sensor sees it.
             {
@@ -230,6 +245,8 @@ async def test_two_floors(
                 "since": top_first["rooms"][2]["since"],
                 "reason": "unknown",
                 "sensors": [],
+                "area": None,
+                "signals": [],
             },
         ],
         "places": [
@@ -339,6 +356,8 @@ async def test_reload(
         "name": "Top floor",
         "icon": None,
         "level": None,
+        "plan": True,
+        "group": None,
         "loaded": False,
         "occupied": None,
         "since": None,
@@ -740,14 +759,12 @@ async def test_no_position_host_or_entity_id(
     values: list[Any] = []
     _walk(message, keys, values)
     assert not {"x", "y", "box", "boxes", "host", "people", "count"} & keys
-    assert not {"area", "area_id", "last_seen"} & keys
+    assert not {"area_id", "last_seen", "entity_id"} & keys
     entity_ids = set(hass.states.async_entity_ids())
     assert entity_ids
-    area_ids = {area.id for area in ar.async_get(hass).async_list_areas()}
     for value in values:
         assert value != HOST
         assert value not in entity_ids
-        assert value not in area_ids
         if isinstance(value, str):
             assert HOST not in value
             assert not any(entity_id in value for entity_id in entity_ids)
@@ -912,3 +929,397 @@ async def test_closing_removes_every_listener(
         e: hass.bus.async_listeners().get(e, 0) for e in _REGISTRY_EVENTS
     } == listeners
     assert len(hass.data[DATA_DISPATCHER][SIGNAL_CONFIG_ENTRY_CHANGED]) == dispatchers
+
+
+# -- rooms from signals (ADR-0012) ---------------------------------------------
+
+MOTION = "binary_sensor.bedroom_motion"
+LIGHT = "light.kitchen_ceiling"
+DOOR = "binary_sensor.shed_door"
+
+
+@pytest.fixture(autouse=True)
+def config_dir(hass: HomeAssistant, tmp_path: Any) -> Any:
+    hass.config.config_dir = str(tmp_path)
+    return tmp_path
+
+
+def _rooms_entry(
+    hass: HomeAssistant, *rooms: dict[str, Any], **data: Any
+) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=ROOMS_TITLE,
+        unique_id=ROOMS_UNIQUE_ID,
+        data={CONF_ENTRY_TYPE: ENTRY_ROOMS, **data},
+        subentries_data=list(rooms),
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+def _motion(hass: HomeAssistant, entity_id: str, value: str, name: str) -> None:
+    hass.states.async_set(
+        entity_id, value, {"device_class": "motion", "friendly_name": name}
+    )
+
+
+def _summary(message: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    return [(f["name"], [r["name"] for r in f["rooms"]]) for f in message["floors"]]
+
+
+async def test_a_whole_message(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    upstairs = floors.async_create("Upstairs", level=1, icon="mdi:stairs-up")
+    downstairs = floors.async_create("Downstairs", level=0)
+    annex = floors.async_create("Annex")
+    floors.async_create("Empty floor", level=5)
+    study = areas.async_create("Study", floor_id=upstairs.floor_id)
+    bedroom = areas.async_create("Bedroom", floor_id=upstairs.floor_id, icon="mdi:bed")
+    garden = areas.async_create("Garden", floor_id=upstairs.floor_id)
+    kitchen = areas.async_create("Kitchen", floor_id=downstairs.floor_id)
+    hall = areas.async_create("Hall", floor_id=downstairs.floor_id)
+    areas.async_create("Shed", floor_id=annex.floor_id)
+    areas.async_create("Porch")
+
+    _motion(hass, MOTION, "on", "Bedroom motion")
+    hass.states.async_set(LIGHT, "on", {"friendly_name": "Kitchen light"})
+    rooms = _rooms_entry(
+        hass,
+        signal_room(bedroom.id, "Bedroom", _signal(MOTION)),
+        signal_room(kitchen.id, "Kitchen", _signal(LIGHT)),
+        **{CONF_OUTDOOR_AREAS: [garden.id]},
+    )
+    await _start(hass, rooms)
+    # The study is drawn: it claims the area of that name.
+    await _setup(
+        hass,
+        _entry(
+            hass,
+            "Upstairs",
+            sensor("s", "Study sensor", **{CONF_ROOMS: ["study"]}),
+            room("study", "Study", [_box(0.0, 0.0, 4.0, 6.0)]),
+        ),
+    )
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    message = await _event(client, msg_id)
+
+    assert _summary(message) == [
+        ("Upstairs", ["Study", "Bedroom"]),
+        ("Downstairs", ["Kitchen", "Hall"]),
+        ("Annex", ["Shed"]),
+        ("Other rooms", ["Porch"]),
+        ("Outdoors", ["Garden"]),
+    ]
+    up, down, annex_el, other, outdoors = message["floors"]
+    assert [(f["id"], f["plan"], f["group"]) for f in message["floors"]] == [
+        (up["id"], True, None),
+        (f"floor_{downstairs.floor_id}", False, None),
+        (f"floor_{annex.floor_id}", False, None),
+        ("other", False, "other"),
+        ("outdoors", False, "outdoors"),
+    ]
+    assert (up["icon"], up["level"]) == ("mdi:stairs-up", 1)
+    study_room, bedroom_room = up["rooms"]
+    assert study_room["id"] == "study"
+    assert (study_room["area"], study_room["sensors"]) == (study.id, ["s"])
+    since = bedroom_room["signals"][0]["since"]
+    assert isinstance(since, float)
+    assert bedroom_room == {
+        "id": bedroom.id,
+        "name": "Bedroom",
+        "icon": "mdi:bed",
+        "occupied": True,
+        "since": bedroom_room["since"],
+        "reason": "signal",
+        "sensors": [],
+        "area": bedroom.id,
+        "signals": [{"name": "Bedroom motion", "state": "on", "since": since}],
+    }
+    kitchen_room = down["rooms"][0]
+    assert down == {
+        "id": f"floor_{downstairs.floor_id}",
+        "name": "Downstairs",
+        "icon": None,
+        "level": 0,
+        "plan": False,
+        "group": None,
+        "loaded": True,
+        "occupied": kitchen_room["occupied"],
+        "since": kitchen_room["since"],
+        "reason": None,
+        "rooms": [
+            {
+                "id": kitchen.id,
+                "name": "Kitchen",
+                "icon": None,
+                "occupied": kitchen_room["occupied"],
+                "since": kitchen_room["since"],
+                "reason": kitchen_room["reason"],
+                "sensors": [],
+                "area": kitchen.id,
+                "signals": [
+                    {
+                        "name": "Kitchen light",
+                        "state": "on",
+                        "since": kitchen_room["signals"][0]["since"],
+                    }
+                ],
+            },
+            {
+                "id": hall.id,
+                "name": "Hall",
+                "icon": None,
+                "occupied": None,
+                "since": None,
+                "reason": None,
+                "sensors": [],
+                "area": hall.id,
+                "signals": [],
+            },
+        ],
+        "places": [],
+        "sensors": [],
+    }
+    # A light alone never starts occupancy: unknown, not occupied.
+    assert kitchen_room["occupied"] is None
+    assert annex_el["occupied"] is None
+    assert other["rooms"][0]["area"] == other["rooms"][0]["id"]
+    assert other["level"] is None
+    assert outdoors["occupied"] is None
+    assert outdoors["rooms"][0]["id"] == garden.id
+    # The floor of Home Assistant without areas is left out.
+    assert "Empty floor" not in [f["name"] for f in message["floors"]]
+
+
+async def test_an_outdoor_area_of_a_floor_with_a_plan(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    ground = floors.async_create("Ground", level=0)
+    areas.async_create("Terrace", floor_id=ground.floor_id)
+    garden = areas.async_create("Garden", floor_id=ground.floor_id)
+    _rooms_entry(hass, **{CONF_OUTDOOR_AREAS: [garden.id]})
+    await _setup(hass, _entry(hass, "Ground"))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [
+        ("Ground", ["Terrace"]),
+        ("Outdoors", ["Garden"]),
+    ]
+
+
+async def test_the_first_entry_of_a_floor_takes_the_areas(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    upstairs = floors.async_create("Upstairs", level=1, aliases={"B wing", "A wing"})
+    ar.async_get(hass).async_create("Bedroom", floor_id=upstairs.floor_id)
+    await _setup(hass, _entry(hass, "B wing"))
+    await _setup(hass, _entry(hass, "A wing"))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [
+        ("A wing", ["Bedroom"]),
+        ("B wing", []),
+    ]
+
+
+async def test_ranks_stay_whatever_the_states_are(
+    hass: HomeAssistant, hass_ws_client, mock_upstream: FakeUpstream
+) -> None:
+    areas = ar.async_get(hass)
+    floor = fr.async_get(hass).async_create("Only", level=0)
+    names = ["Nothing", "Other", "Detector", "Seen", "Nothing too", "Door"]
+    made = {n: areas.async_create(n, floor_id=floor.floor_id) for n in names}
+    _motion(hass, MOTION, "off", "Motion")
+    hass.states.async_set(LIGHT, "off", {"friendly_name": "Light"})
+    hass.states.async_set(DOOR, "off", {"device_class": "door"})
+    rooms = _rooms_entry(
+        hass,
+        signal_room(made["Other"].id, "Other", _signal(LIGHT)),
+        signal_room(made["Detector"].id, "Detector", _signal(MOTION)),
+        signal_room(made["Door"].id, "Door", _signal(DOOR)),
+    )
+    await _start(hass, rooms)
+    await _setup(
+        hass,
+        _entry(
+            hass,
+            "Only",
+            sensor("s", "Sensor", **{CONF_ROOMS: ["seen"]}),
+            room("seen", "Seen", [_box(0.0, 0.0, 4.0, 6.0)]),
+        ),
+    )
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    first = await _event(client, msg_id)
+    # 1 a sensor, 2 a detector, 3 any other signal (a door is no detector),
+    # 4 none; equal ones in the order of the areas.
+    assert _summary(first) == [
+        ("Only", ["Seen", "Detector", "Other", "Door", "Nothing", "Nothing too"])
+    ]
+
+    # The states change, the order does not.
+    _motion(hass, MOTION, "on", "Motion")
+    hass.states.async_set(LIGHT, "on", {"friendly_name": "Light"})
+    events = await _quiet(hass, client, msg_id)
+    assert events
+    for event in events:
+        assert _summary(event) == _summary(first)
+
+    areas.async_reorder([made[n].id for n in reversed(names)])
+    events = await _quiet(hass, client, msg_id)
+    assert _summary(events[-1]) == [
+        ("Only", ["Seen", "Detector", "Door", "Other", "Nothing too", "Nothing"])
+    ]
+
+
+async def test_hidden_areas_and_floors(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    up = floors.async_create("Up", level=1)
+    down = floors.async_create("Down", level=0)
+    areas.async_create("Bedroom", floor_id=up.floor_id)
+    areas.async_create("Attic", floor_id=up.floor_id)
+    areas.async_create("Cellar", floor_id=down.floor_id)
+    areas.async_create("Pantry", floor_id=down.floor_id)
+    attic = areas.async_get_area_by_name("Attic")
+    assert attic is not None
+    # No "Rooms" entry: nothing is hidden.
+    await _setup(hass, _entry(hass, "Plan"))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [
+        ("Up", ["Bedroom", "Attic"]),
+        ("Down", ["Cellar", "Pantry"]),
+        ("Plan", []),
+    ]
+
+    rooms = _rooms_entry(
+        hass,
+        **{CONF_HIDDEN_AREAS: [attic.id], CONF_HIDDEN_FLOORS: [down.floor_id]},
+    )
+    await _start(hass, rooms)
+    events = await _quiet(hass, client, msg_id)
+    assert _summary(events[-1]) == [("Up", ["Bedroom"]), ("Plan", [])]
+
+
+async def test_a_floor_with_a_plan_and_a_hidden_floor_gives_no_area_rooms(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    up = floors.async_create("Up", level=1)
+    ar.async_get(hass).async_create("Bedroom", floor_id=up.floor_id)
+    _rooms_entry(hass, **{CONF_HIDDEN_FLOORS: [up.floor_id]})
+    await _setup(hass, _entry(hass, "Up"))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [("Up", [])]
+
+
+async def test_a_signal_sends_one_message_and_a_quiet_minute_none(
+    hass: HomeAssistant,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+) -> None:
+    bedroom = ar.async_get(hass).async_create("Bedroom")
+    _motion(hass, MOTION, "off", "Bedroom motion")
+    rooms = _rooms_entry(hass, signal_room(bedroom.id, "Bedroom", _signal(MOTION)))
+    await _start(hass, rooms)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    first = await _event(client, msg_id)
+    assert first["floors"][0]["rooms"][0]["signals"][0]["state"] == "off"
+
+    _motion(hass, MOTION, "on", "Bedroom motion")
+    events = await _quiet(hass, client, msg_id)
+    assert len(events) == 1
+    room_ = events[0]["floors"][0]["rooms"][0]
+    assert room_["signals"][0]["state"] == "on"
+    assert (room_["occupied"], room_["reason"]) == (True, "signal")
+
+    # Nothing changes for a minute.
+    freezer.tick(timedelta(seconds=30))
+    async_fire_time_changed(hass)
+    freezer.tick(timedelta(seconds=30))
+    async_fire_time_changed(hass)
+    assert await _quiet(hass, client, msg_id) == []
+
+    # The "Rooms" entry is gone: the listener goes with it.
+    assert await hass.config_entries.async_remove(rooms.entry_id)
+    events = await _quiet(hass, client, msg_id)
+    assert _summary(events[-1]) == [("Other rooms", ["Bedroom"])]
+    assert events[-1]["floors"][0]["rooms"][0]["signals"] == []
+
+
+async def test_a_user_who_may_not_read_a_room_does_not_see_it(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    bedroom = areas.async_create("Bedroom")
+    areas.async_create("Hall")
+    _motion(hass, MOTION, "on", "Bedroom motion")
+    rooms = _rooms_entry(hass, signal_room(bedroom.id, "Bedroom", _signal(MOTION)))
+    await _start(hass, rooms)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [
+        ("Other rooms", ["Bedroom", "Hall"])
+    ]
+
+    # Only the Hall has no signal: everybody sees it.
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {}}})
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _summary(await _event(client, msg_id)) == [("Other rooms", ["Hall"])]
+
+
+async def test_rooms_from_signals_leak_no_entity_id(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    up = floors.async_create("Up", level=1)
+    bedroom = ar.async_get(hass).async_create("Bedroom", floor_id=up.floor_id)
+    _motion(hass, MOTION, "on", "Bedroom motion")
+    rooms = _rooms_entry(hass, signal_room(bedroom.id, "Bedroom", _signal(MOTION)))
+    await _start(hass, rooms)
+    await _setup(hass, _top(hass))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    message = await _event(client, msg_id)
+    keys: set[str] = set()
+    values: list[Any] = []
+    _walk(message, keys, values)
+    assert "entity_id" not in keys
+    assert "area" in keys
+    entity_ids = set(hass.states.async_entity_ids())
+    assert MOTION in entity_ids
+    for value in values:
+        assert value != HOST
+        assert value not in entity_ids
+        if isinstance(value, str):
+            assert not any(entity_id in value for entity_id in entity_ids)
