@@ -103,3 +103,13 @@ once, no module has a version of its own.
 
 `panel_custom` joins `frontend` and `http` as a dependency (ADR-0011).
 Decided by: owner.
+
+## Amendment 2027-01-02 (#254: a picture behind the plan)
+
+A floor may have a picture of the home for the day and one for the night. The
+card draws it behind the plan, only as an image (an SVG `<image>`), never inline.
+It comes from the view `/api/silly_walks/picture/{entry_id}/{day|night}` with
+the same right as the live positions, the floor's *Occupied*; it is no entity and
+no part of the live messages. Without a picture the card is as before.
+
+Decided by: ADR-0013.

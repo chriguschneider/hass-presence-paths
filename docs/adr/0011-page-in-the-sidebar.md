@@ -368,3 +368,18 @@ of humour". One setting for the whole installation, `plain` in the data of the
 "Rooms" entry, off from the start. The command `silly_walks/page/save` is for
 admins only, creates the entry like the other saving commands and reloads
 nothing. The overview carries `plain` for every user.
+
+## Amendment 2027-01-02 (#254: a picture behind the plan)
+
+**A picture of the home lies behind the plan** of a floor, on the page and on
+the card (ADR-0013). Admins upload and remove it with `POST` and `DELETE` on
+`/api/silly_walks/picture/…`, a view of the integration that checks the rights
+itself like every command: reading needs the right to read the floor's
+*Occupied*, changing needs an admin. Neither the overview nor a log carries a
+picture or its address.
+
+**An exception to "the plan on the page is the card":** the step that fits the
+picture with two known points draws its own outline of the rooms, for tapping.
+Everywhere else the plan on the page stays the element `silly-walks-card`.
+
+Decided by: ADR-0013.
