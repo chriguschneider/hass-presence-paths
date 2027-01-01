@@ -48,14 +48,16 @@ export const STYLE = `
   .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.27; }
   .room-fill.unknown { fill: url(#sw-hatch); }
   .legend .room-fill.occupied { stroke: var(--divider-color, #e0e0e0); stroke-width: 1px; }
-  .place rect {
-    fill: transparent; stroke: var(--primary-text-color, #212121);
+  /* A place is two paths: the fill, and the line without what a wall draws. */
+  .place .fill { fill: transparent; stroke: none; }
+  .place .line {
+    fill: none; stroke: var(--primary-text-color, #212121);
     stroke-width: 1px; vector-effect: non-scaling-stroke;
   }
-  .place.occupied rect { fill: #84d1fd; fill-opacity: 0.55; }
-  :host(.dark) .place.occupied rect { fill-opacity: 0.4; }
-  .place.unknown rect, .floor-unknown { fill: url(#sw-hatch); }
-  .legend .place.unknown rect { fill: url(#sw-hatch-legend); }
+  .place.occupied .fill { fill: #84d1fd; fill-opacity: 0.55; }
+  :host(.dark) .place.occupied .fill { fill-opacity: 0.4; }
+  .place.unknown .fill, .floor-unknown { fill: url(#sw-hatch); }
+  .legend .place.unknown .fill { fill: url(#sw-hatch-legend); }
   .hatch line {
     stroke: var(--secondary-text-color, #727272); stroke-opacity: 0.6;
     stroke-width: 1.5px; vector-effect: non-scaling-stroke;
@@ -136,7 +138,7 @@ export const STYLE = `
   /* People and occupancy are live; the heat map and coverage leave them out. */
   .plan.quiet .people, .plan.quiet .held-places, .plan.quiet .count { display: none; }
   .plan.quiet .room-name .mark, .plan.quiet .room-fills { display: none; }
-  .plan.quiet .place.occupied rect, .plan.quiet .place.unknown rect { fill: transparent; }
+  .plan.quiet .place.occupied .fill, .plan.quiet .place.unknown .fill { fill: transparent; }
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }
   .plan.coverage .sensor.dimmed { opacity: 0.35; }

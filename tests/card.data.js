@@ -208,3 +208,23 @@ export function stateWith(people) {
     offline: [],
   };
 }
+
+/**
+ * The flat with places set larger than their room, as they are on purpose:
+ * the desk sticks out over two walls of the study, the bed over the wall to
+ * the study and across both boxes of the L-shaped bedroom, the shelf has no
+ * room at all (issue #226).
+ */
+export const LAYOUT_OVERHANG = {
+  ...LAYOUT,
+  places: [
+    { ...LAYOUT.places[0], box: { x_from: -0.5, y_from: 3.5, x_to: 2, y_to: 5.5 } },
+    { ...LAYOUT.places[1], box: { x_from: 3, y_from: 0.5, x_to: 7, y_to: 4 } },
+    {
+      id: 'place_shelf',
+      name: 'Shelf',
+      kind: 'other',
+      box: { x_from: 6.5, y_from: 3.5, x_to: 7.5, y_to: 4.5 },
+    },
+  ],
+};

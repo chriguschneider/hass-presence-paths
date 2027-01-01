@@ -51,9 +51,10 @@ export function viewBoxFor(layout) {
   if (layout?.floor?.box) return boxToSvg(layout.floor.box);
   const xs = [];
   const ys = [];
+  // A place is what is drawn of it: a hidden overhang adds no margin.
   const boxes = [
     ...(layout?.rooms ?? []).flatMap((room) => room.boxes ?? []),
-    ...(layout?.places ?? []).map((place) => place.box),
+    ...(layout?.places ?? []).flatMap((place) => placePieces(place, layout.rooms) ?? [place.box]),
   ];
   for (const box of boxes) {
     xs.push(box.x_from, box.x_to);
@@ -197,3 +198,171 @@ export function sensorsOfRoom(layout, room) {
 
 // Cells are floor(x / cell_m); a box edge at 8 m must not become cell 80.
 export const EPS = 1e-6;
+
+// --- Places drawn inside their room (issue #226) ----------------------------
+// Display only: a place is set larger than its room on purpose, but drawn it
+// never sticks out over a wall. The engine keeps using the whole box.
+
+function normBox(b) {
+  return {
+    x0: Math.min(b.x_from, b.x_to),
+    x1: Math.max(b.x_from, b.x_to),
+    y0: Math.min(b.y_from, b.y_to),
+    y1: Math.max(b.y_from, b.y_to),
+  };
+}
+
+/**
+ * The intersections of a place's box with each box of its room, as layout
+ * boxes; null when the place has no room (or none that is known) or lies
+ * wholly outside it, and it is drawn as its box.
+ */
+export function placePieces(place, rooms) {
+  if (!place?.room || !place.box) return null;
+  const room = (rooms ?? []).find((r) => r.id === place.room);
+  if (!room?.boxes?.length) return null;
+  const a = normBox(place.box);
+  const pieces = [];
+  for (const b of room.boxes.map(normBox)) {
+    const x0 = Math.max(a.x0, b.x0);
+    const x1 = Math.min(a.x1, b.x1);
+    const y0 = Math.max(a.y0, b.y0);
+    const y1 = Math.min(a.y1, b.y1);
+    if (x1 - x0 > EPS && y1 - y0 > EPS) pieces.push({ x_from: x0, x_to: x1, y_from: y0, y_to: y1 });
+  }
+  return pieces.length ? pieces : null;
+}
+
+/** The parts of axis-aligned `segments` that no segment of `cuts` lies on. */
+function minusSegments(segments, cuts) {
+  const result = [];
+  for (const [x1, y1, x2, y2] of segments) {
+    const horizontal = Math.abs(y1 - y2) <= EPS;
+    const at = horizontal ? y1 : x1;
+    const from = horizontal ? x1 : y1;
+    const to = horizontal ? x2 : y2;
+    const holes = cuts
+      .filter(([a, b, c, d]) =>
+        horizontal
+          ? Math.abs(b - d) <= EPS && Math.abs(b - at) <= EPS
+          : Math.abs(a - c) <= EPS && Math.abs(a - at) <= EPS,
+      )
+      .map(([a, b, c, d]) => (horizontal ? [a, c] : [b, d]))
+      .sort((p, q) => p[0] - q[0]);
+    let start = from;
+    for (const [lo, hi] of holes) {
+      if (hi <= start + EPS) continue;
+      if (lo > start + EPS) {
+        const end = Math.min(lo, to);
+        result.push(horizontal ? [start, at, end, at] : [at, start, at, end]);
+      }
+      start = Math.max(start, hi);
+      if (start >= to - EPS) break;
+    }
+    if (start < to - EPS) result.push(horizontal ? [start, at, to, at] : [at, start, at, to]);
+  }
+  return result;
+}
+
+/**
+ * How a place is drawn: `{ pieces, rects, main, bbox, fill, line }`. `pieces`
+ * are layout boxes (the place's box when it has no room), `rects` and `main`
+ * (the largest) and `bbox` SVG rectangles, `fill` the boxes as one path and
+ * `line` its outline as one path: without the segments that lie on a wall of
+ * the room, which draws them, and without a seam inside an L-shaped room.
+ */
+export function placeShape(place, rooms) {
+  const clipped = placePieces(place, rooms);
+  const pieces = clipped ?? [place.box];
+  const rects = pieces.map(boxToSvg);
+  const main = rects.reduce((best, r) =>
+    r.width * r.height > best.width * best.height + EPS ? r : best,
+  );
+  const x0 = Math.min(...rects.map((r) => r.x));
+  const y0 = Math.min(...rects.map((r) => r.y));
+  const bbox = {
+    x: x0,
+    y: y0,
+    width: Math.max(...rects.map((r) => r.x + r.width)) - x0,
+    height: Math.max(...rects.map((r) => r.y + r.height)) - y0,
+  };
+  let outline = roomOutline(pieces);
+  if (clipped) {
+    const room = rooms.find((r) => r.id === place.room);
+    outline = minusSegments(outline, roomOutline(room.boxes));
+  }
+  return { pieces, rects, main, bbox, fill: boxesPath(pieces), line: outlinePath(outline) };
+}
+
+// --- People drawn inside their room ---------------------------------------
+
+function distanceToSegment(x, y, [x1, y1, x2, y2]) {
+  const dx = Math.max(Math.min(x1, x2) - x, 0, x - Math.max(x1, x2));
+  const dy = Math.max(Math.min(y1, y2) - y, 0, y - Math.max(y1, y2));
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * The plan position (y up) a person is drawn at, for `radius` metres of dot.
+ * The room to draw in is `person.room`; without one the room of a place whose
+ * box holds the point, if the point lies in no room. A dot outside that room,
+ * or closer to a wall than its radius, moves to the nearest point where it is
+ * wholly inside; the seam between two boxes of a room is no wall. In a box
+ * narrower than the dot it sits in the middle. Display only: the reported
+ * position stays what state, held circles and the spoken text go by.
+ */
+export function dotPosition(person, layout, radius) {
+  const here = { x: person.x, y: person.y };
+  const rooms = layout?.rooms ?? [];
+  const inRooms = (x, y) => rooms.some((r) => (r.boxes ?? []).some((b) => inBox(b, x, y)));
+  let room = person.room ? rooms.find((r) => r.id === person.room) : null;
+  if (!person.room && !inRooms(person.x, person.y)) {
+    const place = (layout?.places ?? []).find((p) => p.room && inBox(p.box, person.x, person.y));
+    room = place ? rooms.find((r) => r.id === place.room) : null;
+  }
+  if (!room?.boxes?.length) return here;
+  const boxes = room.boxes.map(normBox);
+  const walls = roomOutline(room.boxes);
+  const valid = (x, y) =>
+    boxes.some((b) => x >= b.x0 - EPS && x <= b.x1 + EPS && y >= b.y0 - EPS && y <= b.y1 + EPS) &&
+    walls.every((w) => distanceToSegment(x, y, w) >= radius - EPS);
+  if (valid(here.x, here.y)) return here;
+
+  // Clamp into a range kept clear at both ends; in the middle when too narrow.
+  const clamp = (v, lo, hi, padLo, padHi) => {
+    const a = lo + padLo;
+    const b = hi - padHi;
+    return a > b ? (lo + hi) / 2 : Math.min(Math.max(v, a), b);
+  };
+  // A side of a box has a wall when some of it lies on the room's outline.
+  const wall = (side, b) => {
+    const [at, lo, hi, horizontal] = {
+      top: [b.y1, b.x0, b.x1, true],
+      bottom: [b.y0, b.x0, b.x1, true],
+      left: [b.x0, b.y0, b.y1, false],
+      right: [b.x1, b.y0, b.y1, false],
+    }[side];
+    return walls.some(([x1, y1, x2, y2]) =>
+      horizontal
+        ? Math.abs(y1 - at) <= EPS && Math.abs(y2 - at) <= EPS && Math.min(x2, hi) - Math.max(x1, lo) > EPS
+        : Math.abs(x1 - at) <= EPS && Math.abs(x2 - at) <= EPS && Math.min(y2, hi) - Math.max(y1, lo) > EPS,
+    );
+  };
+  const candidates = [];
+  for (const b of boxes) {
+    const pad = (side) => (wall(side, b) ? radius : 0);
+    // Kept clear only of the sides with a wall: across a seam nothing moves.
+    candidates.push({
+      x: clamp(here.x, b.x0, b.x1, pad('left'), pad('right')),
+      y: clamp(here.y, b.y0, b.y1, pad('bottom'), pad('top')),
+    });
+    candidates.push({
+      x: clamp(here.x, b.x0, b.x1, radius, radius),
+      y: clamp(here.y, b.y0, b.y1, radius, radius),
+    });
+  }
+  const good = candidates.filter((c) => valid(c.x, c.y));
+  const pool = good.length ? good : candidates;
+  const distance = (c) => Math.hypot(c.x - here.x, c.y - here.y);
+  return pool.reduce((best, c) => (distance(c) < distance(best) - EPS ? c : best));
+}

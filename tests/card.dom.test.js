@@ -319,8 +319,8 @@ describe('drawing', () => {
     const flat = $(card, 'style').textContent.replace(/\s+/g, ' ');
     for (const rule of [
       /\.room-fill\.occupied \{ fill: #84d1fd; fill-opacity: 0\.27; \}/,
-      /\.place\.occupied rect \{ fill: #84d1fd; fill-opacity: 0\.55; \}/,
-      /:host\(\.dark\) \.place\.occupied rect \{ fill-opacity: 0\.4; \}/,
+      /\.place\.occupied \.fill \{ fill: #84d1fd; fill-opacity: 0\.55; \}/,
+      /:host\(\.dark\) \.place\.occupied \.fill \{ fill-opacity: 0\.4; \}/,
       /\.held \{ fill: none; stroke: var\(--silly-walks-held, var\(--primary-color, #03a9f4\)\);/,
       /\.views \{[^}]*gap: 2px; padding: 4px;[^}]*border-radius: 99px; background: rgba\(0, 0, 0, 0\.065\);/,
       /:host\(\.dark\) \.views \{ background: rgba\(255, 255, 255, 0\.1\); \}/,
@@ -683,7 +683,7 @@ describe('rooms', () => {
     // Lighter than an occupied place.
     const style = $(card, 'style').textContent;
     const roomOpacity = Number(/\.room-fill\.occupied \{[^}]*fill-opacity: (?:var\(--[\w-]+, )?([0-9.]+)/.exec(style)[1]);
-    const placeOpacity = Number(/\.place\.occupied rect \{[^}]*fill-opacity: (?:var\(--[\w-]+, )?([0-9.]+)/.exec(style)[1]);
+    const placeOpacity = Number(/\.place\.occupied \.fill \{[^}]*fill-opacity: (?:var\(--[\w-]+, )?([0-9.]+)/.exec(style)[1]);
     expect(roomOpacity).toBeLessThan(placeOpacity / 2);
   });
 
@@ -838,7 +838,7 @@ describe('one room', () => {
         { id: 2, x: 6, y: 1 },
         // Of the bedroom, 0.2 m beside the study: within its margin, not its.
         { id: 3, x: 4.2, y: 2, room: 'room_bedroom' },
-        // Of the study, 0.4 m beside it in the bedroom: the plan has the margin.
+        // Of the study, 0.4 m beside it in the bedroom: drawn inside, a dot's radius from the wall.
         { id: 4, x: 4.4, y: 1, room: 'room_study' },
         // In no room, beside the floor.
         { id: 5, x: -0.3, y: 1, room: null },
@@ -846,7 +846,7 @@ describe('one room', () => {
     );
     expect(live(card).map((dot) => dot.style.transform)).toEqual([
       'translate(1px, -1px)',
-      'translate(4.4px, -1px)',
+      'translate(3.86667px, -1px)',
     ]);
     // The spoken text counts the people drawn.
     expect(aria(card)).toMatch(/^Plan of Study\. 2 people seen\./);
@@ -870,14 +870,14 @@ describe('one room', () => {
         { id: 4, x: 4.4, y: 1, room: 'room_study' },
       ]),
     );
-    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(4.4px, -1px)']);
+    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(3.86667px, -1px)']);
     expect(walker.classList.contains('gone')).toBe(true);
     expect(aria(card)).toMatch(/^Plan of Study\. 1 person seen\./);
 
     // Missing from a message, person 4 keeps the study and its dot.
     vi.advanceTimersByTime(1000);
     connection.last.callback(stateWith([{ id: 1, x: 4.1, y: 1, room: 'room_bedroom' }]));
-    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(4.4px, -1px)']);
+    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(3.86667px, -1px)']);
   });
 
   it('draws a person in no room only on the card of the floor', async () => {

@@ -1,8 +1,8 @@
 import { CARD_VERSION } from './version.js';
 import { format, languageOf, textsFor } from './texts.js';
 import {
-  boxesPath, boxToSvg, FAN_M, fanPath, fontSizeFor, heldRadius, MIN_WIDTH_PX, outlinePath,
-  roomOutline, round, sensorTransform, toSvg, viewBoxFor,
+  boxesPath, boxToSvg, dotPosition, FAN_M, fanPath, fontSizeFor, heldRadius, MIN_WIDTH_PX,
+  outlinePath, placeShape, roomOutline, round, sensorTransform, toSvg, viewBoxFor,
 } from './geometry.js';
 import { labelLayout } from './names.js';
 import { roomLayout, roomOfDevice } from './rooms.js';
@@ -766,16 +766,21 @@ export class SillyWalksCard extends Base {
     const places = svg('g', { class: 'places' });
     const held = svg('g', { class: 'held-places' });
     for (const place of layout.places ?? []) {
-      const rect = boxToSvg(place.box);
+      // Drawn where the box lies in its room; the whole box without one.
+      const shape = placeShape(place, layout.rooms);
+      const rect = shape.main;
       const cx = rect.x + rect.width / 2;
       const cy = rect.y + rect.height / 2;
       const group = svg('g', { class: 'place' });
-      const node = svg('rect');
-      setRect(node, rect);
+      // The line leaves out what a wall draws already.
+      group.append(
+        titled(place.name),
+        svg('path', { class: 'fill', d: shape.fill }),
+        svg('path', { class: 'line', d: shape.line }),
+      );
       // Name and count where labelLayout put them: clear of the held circle
       // and the dot in the middle, of other places and names.
       const count = nameText(names.places.get(place.id), 'place-name', 'count');
-      group.append(titled(place.name), node);
       places.appendChild(group);
       const radius = heldRadius(rect, size);
       const circle = svg('circle', { class: 'held', cx, cy, r: radius, visibility: 'hidden' });
@@ -809,7 +814,17 @@ export class SillyWalksCard extends Base {
     // sensors, people, the held circles, then the names.
     // The defs draw nothing; they go last.
     const image = heat ? this._buildHeatImage(view, heat) : null;
-    if (image) plan.appendChild(image);
+    if (image) {
+      // On a floor with rooms nothing is drawn beyond an outer wall.
+      const roomBoxes = (layout.rooms ?? []).flatMap((r) => r.boxes ?? []);
+      if (roomBoxes.length) {
+        const clip = svg('clipPath', { id: 'sw-rooms-clip' });
+        clip.appendChild(svg('path', { d: boxesPath(roomBoxes) }));
+        defs.appendChild(clip);
+        image.setAttribute('clip-path', 'url(#sw-rooms-clip)');
+      }
+      plan.appendChild(image);
+    }
     plan.append(
       this._floorUnknown,
       rooms,
@@ -882,7 +897,7 @@ export class SillyWalksCard extends Base {
     item(svg('circle', { class: 'person', cx: 7, cy: 7, r: 5 }), texts.legend_person);
     item(svg('circle', { class: 'held', cx: 7, cy: 7, r: 5 }), texts.legend_held);
     const fill = svg('g', { class: 'place occupied' });
-    fill.appendChild(svg('rect', { x: 1, y: 1, width: 12, height: 12 }));
+    fill.append(...swatchPaths());
     item(fill, texts.legend_occupied);
     if (this._shown?.rooms?.length) {
       const room = svg('path', { class: 'room-fill occupied', d: 'M1 1h12v12h-12Z' });
@@ -893,7 +908,7 @@ export class SillyWalksCard extends Base {
     defs.appendChild(hatchPattern('sw-hatch-legend', 4));
     const mark = svg('text', { x: 7, y: 10.5, 'font-size': 10, 'text-anchor': 'middle' });
     mark.textContent = '?';
-    unknown.append(defs, svg('rect', { x: 1, y: 1, width: 12, height: 12 }), mark);
+    unknown.append(defs, ...swatchPaths(), mark);
     item(unknown, texts.legend_unknown);
     const sensor = svg('g', { class: 'sensor', transform: 'translate(2 7)' });
     sensor.append(
@@ -958,7 +973,9 @@ export class SillyWalksCard extends Base {
         this._dots.set(person.id, dot);
         this._peopleLayer.appendChild(dot);
       }
-      const p = toSvg(person.x, person.y);
+      // Drawn inside its room; the reported position stays what rules use.
+      const at = dotPosition(person, layout, this._dotRadius);
+      const p = toSvg(at.x, at.y);
       // A CSS transform, not cx/cy: only it glides in every browser.
       dot.style.transform = `translate(${p.x}px, ${p.y}px)`;
     }
@@ -986,6 +1003,12 @@ export class SillyWalksCard extends Base {
     this._people = new Map();
     if (this._svg) this._draw();
   }
+}
+
+/** A place in the legend: its fill and its line, as on the plan. */
+function swatchPaths() {
+  const d = 'M1 1h12v12h-12Z';
+  return [svg('path', { class: 'fill', d }), svg('path', { class: 'line', d })];
 }
 
 function callUnsub(unsub) {
