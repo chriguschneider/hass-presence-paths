@@ -60,6 +60,20 @@ export function create() {
     }
   }
 
+  /**
+   * Puts the address of the drawn room in place of the one of its area, without
+   * a new entry in the history, and tells Home Assistant. Only while the
+   * address bar still shows the old one: a page that was left stays left.
+   */
+  function replaceAddress(context, from, to) {
+    const base = `${context.prefix || house.DEFAULT_PREFIX}/today/`;
+    const setup = context.path?.[1] === 'setup' ? '/setup' : '';
+    const here = window.location.pathname;
+    if (here !== `${base}${encodeURIComponent(from)}${setup}`) return;
+    window.history.replaceState(window.history.state, '', `${base}${encodeURIComponent(to)}${setup}`);
+    window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: true } }));
+  }
+
   /** The setup of a room is for admins; anybody else gets the page of the room. */
   function wantsSetup(context) {
     return context.path?.[1] === 'setup' && context.hass?.user?.is_admin === true;
@@ -102,8 +116,13 @@ export function create() {
       waiting.update(context);
       return;
     }
-    const id = roomId(context);
+    let id = roomId(context);
     if (id !== null) {
+      const drawn = room.drawnRoomOf(context.overview, id);
+      if (drawn !== null) {
+        replaceAddress(context, id, drawn);
+        id = drawn;
+      }
       showRoom(context, id);
       moveFocus(context, id);
       return;

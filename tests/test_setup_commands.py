@@ -509,6 +509,28 @@ async def test_areas_answer(hass: HomeAssistant, hass_ws_client, home) -> None:
     assert [(a["name"], a["outdoors"]) for a in result["other"]] == [("Garden", True)]
 
 
+async def test_floors_stand_in_the_same_order_on_both_pages(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """*Today* (the overview) and Setup use one order: highest level first, then
+    floors without a level, not the order of the registry."""
+    floors = fr.async_get(hass)
+    areas = ar.async_get(hass)
+    for name, level in (("Cellar", -1), ("Shed", None), ("Attic", 2), ("Ground", 0)):
+        created = floors.async_create(name, level=level)
+        areas.async_create(f"{name} room", floor_id=created.floor_id)
+    client = await hass_ws_client(hass)
+
+    setup = await _call(client, {"type": AREAS})
+    await client.send_json_auto_id({"type": "silly_walks/overview"})
+    assert (await client.receive_json())["success"]
+    overview = (await client.receive_json())["event"]
+
+    expected = ["Attic", "Ground", "Cellar", "Shed"]
+    assert [f["name"] for f in setup["result"]["floors"]] == expected
+    assert [f["name"] for f in overview["floors"]] == expected
+
+
 async def test_areas_without_the_entry(
     hass: HomeAssistant, hass_ws_client, home
 ) -> None:

@@ -129,6 +129,71 @@ SYMBOLS['floor-1'] = 'M12,3L2,12H5V20H19V12H22L12,3M11,15H7V13H11V15M15,18H13V10
 /** The floor plan is the symbol of the tab Plan. */
 SYMBOLS.floor = SYMBOLS.plan;
 
+// The kinds of a signal.
+SYMBOLS.motion =
+  'M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z';
+SYMBOLS.presence =
+  'M12,3L2,12H5V20H19V12H22L12,3M12,8.75A2.25,2.25 0 0,1 14.25,11A2.25,2.25 0 0,1 12,13.25A2.25,2.25 0 0,1 9.75,11A2.25,2.25 0 0,1 12,8.75M12,15C13.5,15 16.5,15.75 16.5,17.25V18H7.5V17.25C7.5,15.75 10.5,15 12,15Z';
+SYMBOLS.door =
+  'M8,3C6.89,3 6,3.89 6,5V21H18V5C18,3.89 17.11,3 16,3H8M8,5H16V19H8V5M13,11V13H15V11H13Z';
+SYMBOLS.garage =
+  'M19,20H17V11H7V20H5V9L12,5L19,9V20M8,12H16V14H8V12M8,15H16V17H8V15M16,18V20H8V18H16Z';
+SYMBOLS.tap =
+  'M13 5C15.21 5 17 6.79 17 9C17 10.5 16.2 11.77 15 12.46V11.24C15.61 10.69 16 9.89 16 9C16 7.34 14.66 6 13 6S10 7.34 10 9C10 9.89 10.39 10.69 11 11.24V12.46C9.8 11.77 9 10.5 9 9C9 6.79 10.79 5 13 5M20 20.5C19.97 21.32 19.32 21.97 18.5 22H13C12.62 22 12.26 21.85 12 21.57L8 17.37L8.74 16.6C8.93 16.39 9.2 16.28 9.5 16.28H9.7L12 18V9C12 8.45 12.45 8 13 8S14 8.45 14 9V13.47L15.21 13.6L19.15 15.79C19.68 16.03 20 16.56 20 17.14V20.5M20 2H4C2.9 2 2 2.9 2 4V12C2 13.11 2.9 14 4 14H8V12L4 12L4 4H20L20 12H18V14H20V13.96L20.04 14C21.13 14 22 13.09 22 12V4C22 2.9 21.11 2 20 2Z';
+SYMBOLS.lamp =
+  'M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z';
+SYMBOLS.television =
+  'M21,17H3V5H21M21,3H3A2,2 0 0,0 1,5V17A2,2 0 0,0 3,19H8V21H16V19H21A2,2 0 0,0 23,17V5A2,2 0 0,0 21,3Z';
+SYMBOLS.lock =
+  'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z';
+
+/** The symbol of a binary sensor by its device class. */
+const CLASS_SYMBOLS = {
+  motion: 'motion',
+  presence: 'presence',
+  occupancy: 'presence',
+  door: 'door',
+  window: 'door',
+  garage_door: 'garage',
+  lock: 'lock',
+};
+/** The symbol of a signal whose domain says what it is. */
+const DOMAIN_SYMBOLS = {
+  event: 'tap',
+  button: 'tap',
+  input_button: 'tap',
+  switch: 'lamp',
+  light: 'lamp',
+  media_player: 'television',
+  lock: 'lock',
+};
+
+/** The name in SYMBOLS for a signal of this domain and `device_class`. */
+export function signalKind(domain, deviceClass) {
+  if (Object.hasOwn(DOMAIN_SYMBOLS, domain)) return DOMAIN_SYMBOLS[domain];
+  if (domain === 'binary_sensor' && Object.hasOwn(CLASS_SYMBOLS, deviceClass)) return CLASS_SYMBOLS[deviceClass];
+  return 'radar';
+}
+
+/**
+ * The symbol in front of a signal, the same on every list of signals.
+ * `set(signal)` takes what has `domain` and `device_class`.
+ */
+export function createSignalSymbol() {
+  const node = symbol('radar');
+  const path = node.firstElementChild;
+  let kind = 'radar';
+  return {
+    node,
+    set(signal) {
+      const next = signalKind(signal?.domain, signal?.device_class);
+      if (next === kind) return;
+      kind = next;
+      path.setAttribute('d', SYMBOLS[kind]);
+    },
+  };
+}
+
 /** A symbol of SYMBOLS in the colour of its text. */
 export function symbol(name) {
   return drawing('0 0 24 24', [['path', { d: SYMBOLS[name] }]], { class: 'symbol' });

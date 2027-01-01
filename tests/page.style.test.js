@@ -329,3 +329,24 @@ describe('the frame', () => {
     expect(STYLE).not.toMatch(/grid-column: span|--page-width|\.full\b/);
   });
 });
+
+describe('the bar of the trial', () => {
+  /** Ids, classes and elements of a plain selector, as one number. */
+  const specificity = (selector) => {
+    const ids = selector.match(/#[\w-]+/g)?.length ?? 0;
+    const classes = selector.match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0;
+    const elements = selector.match(/(^|[\s>+~])[a-z][\w-]*/gi)?.length ?? 0;
+    return ids * 10000 + classes * 100 + elements;
+  };
+
+  it('has three rules that beat `.bar i` of the shared design, in any order of the sheets', () => {
+    expect(DESIGN).toMatch(/^\.bar i \{[^}]*background/m);
+    for (const state of ['present', 'empty', 'unknown']) {
+      const selectors = [...STYLE.matchAll(/^([^{}\n]+?) *\{[^}]*background[^}]*\}/gm)]
+        .map((match) => match[1])
+        .filter((selector) => selector.endsWith(`.trial-${state}`) && !selector.startsWith('.legend'));
+      expect(selectors).toEqual([`.trial-bar i.trial-${state}`]);
+      expect(specificity(selectors[0])).toBeGreaterThan(specificity('.bar i'));
+    }
+  });
+});
