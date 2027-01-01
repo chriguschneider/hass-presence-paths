@@ -226,10 +226,11 @@ an `event` platform and fixture files under `tests/fixtures/`.
   protects nothing. Whatever changes something is for admins only. Overview
   messages and logs hold no position, host, entity id or person.
 - **The page's look is shared with the sibling integrations:**
-  [design.md in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md).
-  Who cannot open the link finds the values in ADR-0011, "The look" and its
-  amendment. Colours and sizes stand once in `frontend/page/style.js`; none is
-  invented for one section.
+  [home-assistant-design in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md).
+  Who cannot open the link finds the values in the amendment of ADR-0011; it
+  counts before the section "The look". Colours and sizes stand once in
+  `frontend/page/style.js`; none is invented for one section. Certain is filled,
+  unknown is hatched, and there is no green for "good".
 
 ### The bundled frontend: card and page
 
