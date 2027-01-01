@@ -21,6 +21,7 @@ from custom_components.silly_walks.const import (
     CONF_FLOOR_BOX,
     CONF_HEADING,
     CONF_KIND,
+    CONF_ROOMS,
     CONF_X,
     CONF_Y,
 )
@@ -100,17 +101,26 @@ async def test_layout_then_state(
                 "name": "Desk",
                 "kind": "desk",
                 "box": {"x_from": 2.0, "y_from": 2.0, "x_to": 3.0, "y_to": 3.0},
+                "room": "room",
             },
             {
                 "id": "bed",
                 "name": "Bed",
                 "kind": "other",
                 "box": {"x_from": 5.0, "y_from": 4.0, "x_to": 7.0, "y_to": 6.0},
+                "room": None,
             },
         ],
         # Where it hangs, without the correction dx.
         "sensors": [
-            {"id": "study", "name": "Study", "x": 2.0, "y": 1.0, "heading": 90.0}
+            {
+                "id": "study",
+                "name": "Study",
+                "x": 2.0,
+                "y": 1.0,
+                "heading": 90.0,
+                "rooms": [],
+            }
         ],
     }
 
@@ -119,6 +129,7 @@ async def test_layout_then_state(
     assert state["people"] == []
     assert set(state["floor"]) == {"count", "occupied"}
     assert set(state["places"]) == {"desk", "bed"}
+    assert state["rooms"] == {"room": {"count": None, "occupied": None}}
     assert state["offline"] == []
 
     # A state after every step, also when nothing changed.
@@ -130,6 +141,110 @@ async def test_layout_then_state(
     assert state["people"] == [
         {"id": 1, "x": ON_PLAN[0], "y": ON_PLAN[1], "sensors": ["study"]}
     ]
+
+
+def _two_rooms(hass: HomeAssistant) -> MockConfigEntry:
+    return floor(
+        hass,
+        sensor(
+            "study",
+            "Study",
+            **{
+                CONF_X: 2.0,
+                CONF_Y: 1.0,
+                CONF_HEADING: 90.0,
+                CONF_DX: 0.13,
+                # "gone" no longer exists and is left out.
+                CONF_ROOMS: ["hall", "room", "gone"],
+            },
+        ),
+        sensor("free", "Free", **{CONF_X: 6.0, CONF_Y: 1.0}),
+        place("desk", "Desk", **{CONF_BOX: _box(2.0, 2.0, 3.0, 3.0)}),
+        place("bed", "Bed", **{CONF_BOX: _box(5.0, 4.0, 7.0, 6.0)}),
+        place("yard", "Yard", **{CONF_BOX: _box(20.0, 20.0, 21.0, 21.0)}),
+        room("room", "Study", [_box(0.0, 0.0, 4.0, 6.0)]),
+        room("hall", "Hall", [_box(4.0, 0.0, 8.0, 6.0)]),
+        **{CONF_FLOOR_BOX: _box(0.0, 0.0, 8.0, 6.0)},
+    )
+
+
+async def test_layout_names_rooms_of_places_and_sensors(
+    hass: HomeAssistant, hass_ws_client, mock_upstream: FakeUpstream
+) -> None:
+    entry = _two_rooms(hass)
+    await _setup(hass, entry)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, entry.entry_id)
+
+    layout = await _event(client, msg_id)
+    assert {p["id"]: p["room"] for p in layout["places"]} == {
+        "desk": "room",
+        "bed": "hall",
+        "yard": None,
+    }
+    assert {s["id"]: s["rooms"] for s in layout["sensors"]} == {
+        "study": ["hall", "room"],
+        "free": [],
+    }
+
+
+async def test_state_rooms_while_alex_is_in_the_study(
+    hass: HomeAssistant,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _two_rooms(hass)
+    await _setup(hass, entry)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, entry.entry_id)
+    await _event(client, msg_id)
+    await _event(client, msg_id)
+
+    await _run(hass, freezer, 8, mock_upstream, SEEN)
+    state = {}
+    for _ in range(8):
+        state = await _event(client, msg_id)
+    assert state["rooms"]["room"] == {"count": 1, "occupied": True}
+    assert set(state["rooms"]) == {"room", "hall"}
+
+
+async def test_state_rooms_are_null_while_the_only_sensor_is_offline(
+    hass: HomeAssistant,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _flat(hass)
+    await _setup(hass, entry)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, entry.entry_id)
+    await _event(client, msg_id)
+    await _event(client, msg_id)
+
+    mock_upstream["Study"].set_unreadable(True)
+    await _run(hass, freezer, 1)
+    state = await _event(client, msg_id)
+    assert state["offline"] == ["study"]
+    assert state["rooms"] == {"room": {"count": None, "occupied": None}}
+
+
+async def test_floor_without_rooms(
+    hass: HomeAssistant, hass_ws_client, mock_upstream: FakeUpstream
+) -> None:
+    entry = floor(
+        hass,
+        sensor("study", "Study", **{CONF_X: 2.0, CONF_Y: 1.0, CONF_HEADING: 90.0}),
+        place("desk", "Desk", **{CONF_BOX: _box(2.0, 2.0, 3.0, 3.0)}),
+    )
+    await _setup(hass, entry)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client, entry.entry_id)
+    layout = await _event(client, msg_id)
+    assert layout["rooms"] == []
+    assert layout["places"][0]["room"] is None
+    assert layout["sensors"][0]["rooms"] == []
+    assert (await _event(client, msg_id))["rooms"] == {}
 
 
 async def test_positions_are_rounded_to_1_cm(

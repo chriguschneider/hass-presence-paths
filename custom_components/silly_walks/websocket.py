@@ -83,6 +83,7 @@ def layout_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
                 "name": model.names.get(place.id, place.id),
                 "kind": _kind(entry, place.id),
                 "box": _box(place.box),
+                "room": place.room,
             }
             for place in config.places
         ],
@@ -94,6 +95,8 @@ def layout_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
                 "x": sensor.pose.x,
                 "y": sensor.pose.y,
                 "heading": sensor.pose.heading,
+                # Ids of rooms that exist; [] means it sees everywhere.
+                "rooms": sorted(sensor.rooms),
             }
             for sensor_id, sensor in config.sensors.items()
         ],
@@ -118,6 +121,11 @@ def state_message(live: LiveState) -> dict[str, Any]:
         "places": {
             place_id: {"count": place.count, "occupied": place.occupied}
             for place_id, place in state.places.items()
+        },
+        # {} on a floor without rooms; null while a room is unknown.
+        "rooms": {
+            room_id: {"count": room.count, "occupied": room.occupied}
+            for room_id, room in state.rooms.items()
         },
         "offline": sorted(live.offline),
     }
