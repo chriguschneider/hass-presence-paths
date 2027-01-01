@@ -566,6 +566,54 @@ def test_published_and_changes_know_rooms_only_when_there_are_some() -> None:
     assert changes(first, other) == {"rooms": other["rooms"]}
 
 
+def test_a_recording_with_rooms_replays_without_a_difference(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The model passes no rooms yet, so the file is written from the engine."""
+    config = FloorConfig(
+        sensors={"a": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"study", "hall"}))},
+        places=(
+            PlaceConfig(
+                id="desk", box=Box(0.0, 0.0, 2.0, 2.0), exit_after_s=900.0, room="study"
+            ),
+        ),
+        rooms=(
+            RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),), frozenset({"a"})),
+            RoomConfig("hall", (Box(4.0, 0.0, 8.0, 4.0),), frozenset({"a"})),
+        ),
+    )
+    # Alex sits at the desk, walks into the hall and is gone.
+    path_x = [1.0] * 30 + [2.0, 3.0, 4.0, 5.0] + [6.0] * 20 + [None] * 330
+    engine = Engine(config)
+    header = {
+        "format": 1,
+        "config": config_to_json(config),
+        "snapshot": engine.snapshot(),
+        "state": None,
+    }
+    lines, last = [header], None
+    for t, x in enumerate(path_x):
+        seen = () if x is None else (Sighting("a", x, 1.0),)
+        step = Step(1767225600.0 + t, seen)
+        now = published(engine.step(step.now, step.sightings))
+        line = step_to_json(step)
+        if diff := changes(last, now):
+            line["changes"] = diff
+        lines.append(line)
+        last = now
+    path = tmp_path / "rooms.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    assert replay.main([str(path), "--compare"]) == 0
+    assert capsys.readouterr().out.strip() == "no difference"
+    assert replay.main([str(path)]) == 0
+    printed = capsys.readouterr().out
+    assert "study: occupied, 1 people, place" in printed
+    assert "study: empty, 0 people" in printed
+    assert "hall: occupied, 1 people, recent" in printed
+    assert "hall: empty, 0 people, timeout" in printed
+
+
 def test_config_and_steps_round_trip() -> None:
     config = FloorConfig(
         box=Box(0.0, 0.0, 10.0, 6.0),
