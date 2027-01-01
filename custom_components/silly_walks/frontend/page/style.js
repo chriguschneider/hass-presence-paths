@@ -34,6 +34,7 @@ export const STYLE = `
   --box: 16px;
   --part: 8px;
   --tap: 44px;
+  --page-width: 1240px;
 
   /* The card on the page takes these over without knowing about the page. */
   --primary-color: var(--accent);
@@ -101,11 +102,20 @@ button, .button {
 
 /* ---------- Frame: only the middle scrolls, nothing is position: fixed ---------- */
 
+/* Head and content stand in the middle, at most --page-width wide. The middle
+   still spans the window, so its scrollbar stays at the window's edge. The
+   percentage is resolved only as a grid column. A plan takes the whole width,
+   and the head goes along. */
 .frame {
+  --edge: max(0px, (100% - var(--page-width)) / 2);
   display: grid;
   height: 100%;
-  grid-template: 'brand tabs' auto 'middle middle' minmax(0, 1fr) / auto minmax(0, 1fr);
+  grid-template:
+    '. brand tabs .' auto
+    'middle middle middle middle' minmax(0, 1fr)
+    / var(--edge) auto minmax(0, 1fr) var(--edge);
 }
+.frame:has(.content.full) { --page-width: 100%; }
 .brand {
   grid-area: brand;
   display: flex;
@@ -138,10 +148,10 @@ button, .button {
   align-items: start;
   gap: var(--s3);
   width: 100%;
-  max-width: 1240px;
+  max-width: var(--page-width);
+  margin: 0 auto;
   padding: 4px 16px 24px;
 }
-.content.full { max-width: none; }
 .content > * { grid-column: span 6; }
 .content > .wide, .content > .empty { grid-column: 1 / -1; }
 .content > .third { grid-column: span 4; }
