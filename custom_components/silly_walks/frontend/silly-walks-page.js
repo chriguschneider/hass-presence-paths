@@ -135,8 +135,6 @@ export class SillyWalksPage extends Base {
     this._tab?.node.remove();
     this._tab = null;
     this._tabId = null;
-    /** Shown instead of every tab when the integration has another version. */
-    this._version = null;
   }
 
   _build() {

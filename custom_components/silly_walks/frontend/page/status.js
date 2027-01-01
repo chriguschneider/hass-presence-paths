@@ -192,7 +192,8 @@ export function create() {
       if (sign) path.setAttribute('d', SYMBOLS[sign]);
     }
     setText(first, status.headline);
-    setText(second, status.text ?? '');
+    // Without a second line the old text stays hidden, so no node goes.
+    if (status.text !== null) setText(second, status.text);
     if (second.hidden !== (status.text === null)) second.hidden = status.text === null;
   }
 
