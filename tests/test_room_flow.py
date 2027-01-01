@@ -9,7 +9,6 @@ from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -118,7 +117,7 @@ async def test_change_a_room(hass: HomeAssistant) -> None:
     assert subentry.data[CONF_BOXES] == [LIVING, NOOK]
 
 
-async def test_a_room_creates_no_entity_and_no_device(
+async def test_a_room_creates_occupied_and_people(
     hass: HomeAssistant, mock_upstream
 ) -> None:
     entry = floor(
@@ -130,10 +129,6 @@ async def test_a_room_creates_no_entity_and_no_device(
     await hass.async_block_till_done()
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert not [e for e in entities if "living" in e.unique_id]
-    assert not [d for d in devices if "living" in str(d.identifiers)]
-    assert (
-        "living room"
-        not in " ".join(e.entity_id + (e.original_name or "") for e in entities).lower()
-    )
+    unique_ids = {e.unique_id for e in entities if "living" in e.unique_id}
+    assert unique_ids == {"living_occupied", "living_people"}
+    assert "binary_sensor.living_room_occupied" in {e.entity_id for e in entities}

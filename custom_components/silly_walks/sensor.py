@@ -14,10 +14,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_PLACE
+from .const import SUBENTRY_PLACE, SUBENTRY_ROOM
 from .coordinator import IntegrationConfigEntry
 from .engine.places import Reason
-from .entity import SECTION_FLOOR, SECTION_PLACES, PresenceEntity
+from .entity import SECTION_FLOOR, SECTION_PLACES, SECTION_ROOMS, PresenceEntity
 
 # The coordinator publishes; entities never poll.
 PARALLEL_UPDATES = 0
@@ -51,6 +51,13 @@ async def async_setup_entry(
                     ),
                     ReasonSensor(coordinator, subentry_id, subentry.title),
                 ],
+                config_subentry_id=subentry_id,
+            )
+        elif subentry.subentry_type == SUBENTRY_ROOM and any(
+            room.id == subentry_id for room in model.config.rooms
+        ):
+            async_add_entities(
+                [PeopleSensor(coordinator, subentry_id, subentry.title, SECTION_ROOMS)],
                 config_subentry_id=subentry_id,
             )
 

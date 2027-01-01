@@ -13,6 +13,7 @@ from .coordinator import IntegrationCoordinator
 
 SECTION_FLOOR = "floor"
 SECTION_PLACES = "places"
+SECTION_ROOMS = "rooms"
 SECTION_CONNECTIONS = "connections"
 
 

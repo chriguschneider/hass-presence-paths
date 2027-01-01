@@ -13,12 +13,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_PLACE, SUBENTRY_SENSOR
+from .const import SUBENTRY_PLACE, SUBENTRY_ROOM, SUBENTRY_SENSOR
 from .coordinator import IntegrationConfigEntry
 from .entity import (
     SECTION_CONNECTIONS,
     SECTION_FLOOR,
     SECTION_PLACES,
+    SECTION_ROOMS,
     PresenceEntity,
 )
 
@@ -44,6 +45,17 @@ async def async_setup_entry(
                 [
                     OccupiedBinarySensor(
                         coordinator, subentry_id, subentry.title, SECTION_PLACES
+                    )
+                ],
+                config_subentry_id=subentry_id,
+            )
+        elif subentry.subentry_type == SUBENTRY_ROOM and any(
+            room.id == subentry_id for room in model.config.rooms
+        ):
+            async_add_entities(
+                [
+                    OccupiedBinarySensor(
+                        coordinator, subentry_id, subentry.title, SECTION_ROOMS
                     )
                 ],
                 config_subentry_id=subentry_id,

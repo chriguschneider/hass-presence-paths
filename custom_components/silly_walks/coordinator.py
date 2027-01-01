@@ -574,6 +574,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         floor = state.floor
         missing = offline | waiting
         places = {place.id: place for place in self.model.config.places}
+        room_sensors = {room.id: room.sensors for room in self.model.config.rooms}
         return {
             "floor": {
                 "count": floor.count,
@@ -597,6 +598,22 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ),
                 }
                 for place_id, place in state.places.items()
+            },
+            # Only the rooms the model could read; none on a floor without rooms.
+            "rooms": {
+                room_id: {
+                    "count": room.count,
+                    "occupied": room.occupied,
+                    "reason": room.reason.value,
+                    "since": room.since,
+                    "last_seen": room.last_seen,
+                    # Only the sensors that see the room, none when none does.
+                    "sensors_missing": len(
+                        frozenset(room_sensors.get(room_id, ())) & missing
+                    ),
+                }
+                for room_id, room in state.rooms.items()
+                if room_id in room_sensors
             },
             "connections": {
                 sensor_id: {
@@ -656,6 +673,7 @@ def _without_last_seen(data: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "floor": strip(data["floor"]),
         "places": {pid: strip(place) for pid, place in data["places"].items()},
+        "rooms": {rid: strip(room) for rid, room in data["rooms"].items()},
         "connections": data["connections"],
     }
 
