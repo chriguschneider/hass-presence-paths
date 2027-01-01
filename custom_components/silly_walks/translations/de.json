@@ -90,7 +90,14 @@
             "heading": "Grad, im Gegenuhrzeigersinn: 0 schaut nach rechts, 90 nach oben.",
             "dx": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
             "dy": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
-            "ignore": "Sichtungen dieses Sensors in diesen Rechtecken werden verworfen, zum Beispiel Spiegelungen hinter einer Wand."
+            "ignore": "Sichtungen dieses Sensors in diesen Rechtecken werden verworfen: Spiegelungen und Dinge, die mitten in einem Raum wie eine Person aussehen. Was hinter einer Wand liegt, lassen die Räume weg."
+          }
+        },
+        "rooms": {
+          "title": "Räume, in die er sieht",
+          "description": "Personen zählen in diesen Räumen und bis 0,5 m um sie herum, nie in einem anderen Raum. Wähle jeden Raum, in den der Sensor sieht, auch durch eine Öffnung. Ohne Auswahl zählt alles, was er sieht. Räume können auch später gezeichnet werden.",
+          "data": {
+            "rooms": "Räume, in die er sieht"
           }
         }
       },
@@ -187,7 +194,7 @@
       "step": {
         "user": {
           "title": "Raum hinzufügen",
-          "description": "Meter wie auf einem Plan von oben. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Räume werden nur auf der Karte gezeichnet; sie ändern nichts daran, wer wo ist.",
+          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke.",
           "data": {
             "name": "Name",
             "boxes": "Rechtecke"
@@ -195,11 +202,15 @@
         },
         "reconfigure": {
           "title": "Raum ändern",
-          "description": "Meter wie auf einem Plan von oben. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Räume werden nur auf der Karte gezeichnet; sie ändern nichts daran, wer wo ist.",
+          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke.",
           "data": {
             "name": "Name",
             "boxes": "Rechtecke"
           }
+        },
+        "room_overlaps": {
+          "title": "Räume überlappen sich",
+          "description": "{room} überlappt {rooms}. Wo sich Räume überlappen, zählt eine Sichtung für beide, und es ist unklar, in welchem Raum ein Ort liegt. Räume sollen ohne Lücken aneinandergrenzen, und eine Wand gehört zu einem von ihnen. Senden speichert den Raum trotzdem, oder schliesse diesen Dialog, um nichts zu speichern."
         }
       },
       "error": {

@@ -118,6 +118,66 @@ async def test_change_a_room(hass: HomeAssistant) -> None:
     assert subentry.data[CONF_BOXES] == [LIVING, NOOK]
 
 
+async def _reconfigure(hass: HomeAssistant, entry, subentry_id: str):
+    return await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_ROOM),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry_id},
+    )
+
+
+async def test_overlapping_rooms_ask_first(hass: HomeAssistant) -> None:
+    entry = floor(hass, room("living", "Living room", [_box(0.0, 0.0, 4.0, 3.0)]))
+    result = await _start(
+        hass, entry, {CONF_NAME: "Study", CONF_BOXES: [_box(3.0, 0.0, 6.0, 3.0)]}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "room_overlaps"
+    assert result["description_placeholders"]["rooms"] == "Living room"
+    assert len(entry.subentries) == 1
+
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(entry.subentries) == 2
+
+
+async def test_touching_rooms_do_not_overlap(hass: HomeAssistant) -> None:
+    entry = floor(hass, room("living", "Living room", [_box(0.0, 0.0, 4.0, 3.0)]))
+    result = await _start(hass, entry, {CONF_NAME: "Study", CONF_BOXES: [NOOK]})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_a_room_does_not_overlap_itself_when_changed(
+    hass: HomeAssistant,
+) -> None:
+    entry = floor(hass, room("living", "Living room", [_box(0.0, 0.0, 4.0, 3.0)]))
+    result = await _reconfigure(hass, entry, "living")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Lounge", CONF_BOXES: [_box(0.0, 0.0, 5.0, 3.0)]},
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["living"].title == "Lounge"
+
+
+async def test_changing_a_room_into_another_asks_first(hass: HomeAssistant) -> None:
+    entry = floor(
+        hass,
+        room("living", "Living room", [_box(0.0, 0.0, 4.0, 3.0)]),
+        room("study", "Study", [_box(4.0, 0.0, 6.0, 3.0)]),
+    )
+    result = await _reconfigure(hass, entry, "study")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NAME: "Study", CONF_BOXES: [_box(3.0, 0.0, 6.0, 3.0)]},
+    )
+    assert result["step_id"] == "room_overlaps"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["study"].data[CONF_BOXES] == [_box(3.0, 0.0, 6.0, 3.0)]
+
+
 async def test_a_room_creates_no_entity_and_no_device(
     hass: HomeAssistant, mock_upstream
 ) -> None:

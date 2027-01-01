@@ -64,6 +64,7 @@ from .const import (
     CONF_KIND,
     CONF_PEOPLE,
     CONF_RELEASE_DELAY_S,
+    CONF_ROOMS,
     CONF_SENSORS,
     CONF_WITNESSES,
     CONF_X,
@@ -280,6 +281,7 @@ class SensorSubentryFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         self._host: str | None = None
         self._device: DeviceInfo | None = None
+        self._pending: tuple[str, dict[str, Any]] | None = None
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -341,17 +343,10 @@ class SensorSubentryFlow(ConfigSubentryFlow):
                     CONF_DY: float(user_input.get(CONF_DY, 0.0)),
                     CONF_IGNORE: ignore,
                 }
-                title = user_input[CONF_NAME]
-                if self.source == SOURCE_RECONFIGURE:
-                    return self.async_update_and_abort(
-                        self._get_entry(),
-                        self._get_reconfigure_subentry(),
-                        title=title,
-                        data=data,
-                    )
-                return self.async_create_entry(
-                    title=title, data=data, unique_id=self._device.id
-                )
+                self._pending = (user_input[CONF_NAME], data)
+                if self._room_options():
+                    return await self.async_step_rooms()
+                return self._async_save()
 
         if user_input is not None:
             suggested: dict[str, Any] = user_input
@@ -376,6 +371,67 @@ class SensorSubentryFlow(ConfigSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
             errors=errors,
             description_placeholders={"setup_url": _SETUP_URL},
+        )
+
+    def _room_options(self) -> list[SelectOptionDict]:
+        return [
+            SelectOptionDict(value=subentry.subentry_id, label=subentry.title)
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_type == SUBENTRY_ROOM
+        ]
+
+    async def async_step_rooms(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The rooms the sensor sees; optional, and only on a floor with rooms."""
+        assert self._pending is not None
+        options = self._room_options()
+        existing = [option["value"] for option in options]
+        if user_input is not None:
+            chosen = [r for r in user_input.get(CONF_ROOMS) or [] if r in existing]
+            title, data = self._pending
+            data = {k: v for k, v in data.items() if k != CONF_ROOMS}
+            if chosen:
+                data[CONF_ROOMS] = chosen
+            self._pending = (title, data)
+            return self._async_save()
+        if self.source == SOURCE_RECONFIGURE:
+            stored = self._get_reconfigure_subentry().data.get(CONF_ROOMS) or []
+            # A room that is gone is not offered and drops out at this save.
+            suggested = [r for r in stored if r in existing]
+        else:
+            # Exactly one room is suggested; with several, the user chooses.
+            suggested = existing if len(existing) == 1 else []
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_ROOMS): SelectSelector(
+                    SelectSelectorConfig(
+                        options=options,
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="rooms",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {CONF_ROOMS: suggested}
+            ),
+        )
+
+    def _async_save(self) -> SubentryFlowResult:
+        assert self._pending is not None and self._device is not None
+        title, data = self._pending
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(
+            title=title, data=data, unique_id=self._device.id
         )
 
 
@@ -434,6 +490,30 @@ def _place_boxes(entry: ConfigEntry) -> list[tuple[str, Mapping[str, Any]]]:
         except BoxError, KeyError, TypeError:
             continue  # model.py reports it as a repair already.
     return boxes
+
+
+def _boxes_overlap(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether two boxes share area; touching edges share none."""
+    return min(a[CONF_X_TO], b[CONF_X_TO]) > max(
+        a[CONF_X_FROM], b[CONF_X_FROM]
+    ) and min(a[CONF_Y_TO], b[CONF_Y_TO]) > max(a[CONF_Y_FROM], b[CONF_Y_FROM])
+
+
+def rooms_overlapping(
+    boxes: Iterable[Mapping[str, Any]],
+    others: Iterable[tuple[str, Iterable[Mapping[str, Any]]]],
+) -> list[str]:
+    """The names of the rooms that share area with `boxes`."""
+    boxes = list(boxes)
+    found: list[str] = []
+    for name, other_boxes in others:
+        try:
+            parsed = [parse_box(box) for box in other_boxes]
+        except BoxError:
+            continue  # model.py reports it as a repair already.
+        if any(_boxes_overlap(a, b) for a in boxes for b in parsed):
+            found.append(name)
+    return found
 
 
 class PlaceSubentryFlow(ConfigSubentryFlow):
@@ -622,9 +702,49 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
 class RoomSubentryFlow(ConfigSubentryFlow):
     """Add or change one room of a floor: a name and its boxes.
 
-    Rooms are for the map card only (ADR-0007); nothing in the engine reads
-    them, so one form serves adding and changing.
+    Rooms decide what counts for a sensor (ADR-0008), so one that overlaps
+    another asks before it is saved; one form serves adding and changing.
     """
+
+    def __init__(self) -> None:
+        self._pending: tuple[str, dict[str, Any]] | None = None
+        self._overlapping: list[str] = []
+
+    def _other_rooms(self, own_id: str | None) -> list[tuple[str, list[dict]]]:
+        """The name and stored boxes of every room but the one being changed."""
+        return [
+            (subentry.title, list(subentry.data.get(CONF_BOXES) or []))
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_type == SUBENTRY_ROOM
+            and subentry.subentry_id != own_id
+        ]
+
+    async def async_step_room_overlaps(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Warn that the room overlaps others; saving is allowed."""
+        if user_input is not None:
+            return self._async_save()
+        return self.async_show_form(
+            step_id="room_overlaps",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "room": self._pending[0] if self._pending else "",
+                "rooms": ", ".join(self._overlapping),
+            },
+        )
+
+    def _async_save(self) -> SubentryFlowResult:
+        assert self._pending is not None
+        title, data = self._pending
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=data,
+            )
+        return self.async_create_entry(title=title, data=data)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -650,16 +770,16 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 if not boxes:
                     errors[CONF_BOXES] = "no_box"
             if not errors:
-                title = user_input[CONF_NAME]
-                data = {CONF_BOXES: boxes}
-                if self.source == SOURCE_RECONFIGURE:
-                    return self.async_update_and_abort(
-                        self._get_entry(),
-                        self._get_reconfigure_subentry(),
-                        title=title,
-                        data=data,
-                    )
-                return self.async_create_entry(title=title, data=data)
+                self._pending = (user_input[CONF_NAME], {CONF_BOXES: boxes})
+                own = (
+                    self._get_reconfigure_subentry().subentry_id
+                    if self.source == SOURCE_RECONFIGURE
+                    else None
+                )
+                self._overlapping = rooms_overlapping(boxes, self._other_rooms(own))
+                if self._overlapping:
+                    return await self.async_step_room_overlaps()
+                return self._async_save()
         if user_input is not None:
             suggested: dict[str, Any] = user_input
         elif self.source == SOURCE_RECONFIGURE:
