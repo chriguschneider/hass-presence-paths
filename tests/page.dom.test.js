@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FLAT, fakeConnection } from './page.data.js';
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '../custom_components/silly_walks/frontend');
 const PAGE_DIR = join(FRONTEND, 'page');
@@ -36,8 +37,11 @@ function hassOf({
   docked = 'docked',
   kiosk = false,
   external = false,
+  connection = fakeConnection(FLAT),
 } = {}) {
   return {
+    connection,
+    connected: true,
     language,
     locale: { language },
     user: { is_admin: admin },
@@ -124,7 +128,7 @@ describe('the address', () => {
     restores.push(spy.restore);
     mount({ path: '/plan/abc' });
     expect(spy.updates.at(-1).path).toEqual(['abc']);
-    expect(spy.updates.at(-1).overview).toBeNull();
+    expect(spy.updates.at(-1).overview).toEqual(FLAT);
   });
 
   it('shows Setup to an admin only, and opens Today for somebody else', () => {
@@ -194,7 +198,7 @@ describe('the frame', () => {
     expect(empty.querySelector('p').textContent).toBe('Nothing here yet.');
   });
 
-  it.each(['/today', '/plan', '/setup'])('%s is empty for now', (path) => {
+  it.each(['/plan', '/setup'])('%s is empty for now', (path) => {
     const page = mount({ path });
     expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
   });
@@ -204,7 +208,7 @@ describe('the frame', () => {
     expect(links(page).map((link) => link.textContent)).toEqual(['Heute', 'Plan', 'Einrichten']);
     expect($(page, '[role="tablist"]').getAttribute('aria-label')).toBe('Register');
     expect($(page, '.menu').getAttribute('aria-label')).toBe('Menü');
-    expect($(page, '.empty p').textContent).toBe('Hier gibt es noch nichts.');
+    expect($(page, '.status strong').textContent).toBe('Kein Raum belegt');
     expect($(page, '.frame').lang).toBe('de-CH');
   });
 
@@ -212,7 +216,7 @@ describe('the frame', () => {
     const page = mount();
     page.hass = hassOf({ language: 'de' });
     expect(current(page).textContent).toBe('Heute');
-    expect($(page, '.empty p').textContent).toBe('Hier gibt es noch nichts.');
+    expect($(page, '.status strong').textContent).toBe('Kein Raum belegt');
     page.hass = hassOf({ language: 'fr' });
     expect(current(page).textContent).toBe('Today');
   });
@@ -356,6 +360,7 @@ describe('a new hass', () => {
     const spy = watchTab('today');
     restores.push(spy.restore);
     const page = mount();
+    const before = spy.updates.length;
     const labels = TABS.map((tab) => vi.spyOn(tab, 'label'));
     const observer = new MutationObserver(() => {});
     observer.observe(page.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -368,12 +373,12 @@ describe('a new hass', () => {
     host.disconnect();
     expect(spy.created).toBe(1);
     expect(spy.stops).toBe(0);
-    expect(spy.updates).toHaveLength(101);
+    expect(spy.updates).toHaveLength(before + 100);
     for (const label of labels) expect(label).not.toHaveBeenCalled();
     for (const label of labels) label.mockRestore();
   });
 
-  it('changes nothing in the real empty tab either', () => {
+  it('changes nothing in the real Today either', () => {
     const page = mount();
     const observer = new MutationObserver(() => {});
     observer.observe(page.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -428,8 +433,8 @@ describe('lists that later slices add to', () => {
       },
       visible: () => wanted,
     };
-    SECTIONS.push(section);
-    restores.push(() => SECTIONS.splice(SECTIONS.indexOf(section), 1));
+    const real = SECTIONS.splice(0, SECTIONS.length, section);
+    restores.push(() => SECTIONS.splice(0, SECTIONS.length, ...real));
 
     const page = mount();
     expect($(page, '.panel .empty')).not.toBeNull();
@@ -485,9 +490,11 @@ describe('the look (ADR-0011, amendment)', () => {
   it('has only the agreed sizes and weights of text', () => {
     expect(values(/font(?:-size)?: (?:\d+ )?(\d+px)/g)).toEqual(['12px', '13px', '15px', '18px']);
     expect(values(/font-weight: (\w+)/g)).toEqual(['400', '600']);
-    // 12 px stands only under the symbols of the bar at the bottom.
-    const small = [...STYLE.matchAll(/([^{}]+)\{[^{}]*font-size: 12px/g)].map((match) => match[1].trim());
-    expect(small).toEqual([':host(.narrow) .tab']);
+    // 12 px stands only under the symbols of the bar at the bottom and in number marks.
+    const small = [...STYLE.matchAll(/([^{}]+)\{[^{}]*font-size: 12px/g)].map((match) =>
+      match[1].replace(/\/\*[\s\S]*?\*\//g, '').trim(),
+    );
+    expect(small).toEqual(['.count', ':host(.narrow) .tab']);
   });
 
   it('has no shadow, nothing fixed, and no green of the theme', () => {
@@ -526,7 +533,19 @@ describe('the modules of the page', () => {
 
   it('has the same keys in both languages and no ß', async () => {
     expect(files).toEqual(
-      expect.arrayContaining(['icons.js', 'plan.js', 'setup.js', 'style.js', 'tabs.js', 'texts.js', 'today.js']),
+      expect.arrayContaining([
+        'data.js',
+        'house.js',
+        'icons.js',
+        'needs.js',
+        'plan.js',
+        'setup.js',
+        'status.js',
+        'style.js',
+        'tabs.js',
+        'texts.js',
+        'today.js',
+      ]),
     );
     for (const name of files) {
       const module = await import(join(PAGE_DIR, name));
