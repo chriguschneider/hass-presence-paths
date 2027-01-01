@@ -12,6 +12,7 @@ from .places import PlaceState
 from .places import Reason as PlaceReason
 from .saved import is_time
 from .seen import HOLD_S, Seen
+from .signals import HOLD_CAP_S
 from .tracks import CONTINUE_S, Track
 
 # A track stays in its room while it is at most this far from it (metres), so
@@ -54,6 +55,7 @@ class RoomReason(StrEnum):
     SEEN = "seen"
     PLACE = "place"
     RECENT = "recent"
+    WITNESS = "witness"
     PATH_OUT = "path_out"
     TIMEOUT = "timeout"
     UNKNOWN = "unknown"
@@ -171,12 +173,15 @@ class Rooms:
         home: int | None = None,
         offline: Collection[str] = (),
         waiting: Collection[str] = (),
+        held: Collection[str] = (),
     ) -> dict[str, RoomState]:
         """Update with the tracks of one step and the place states per room id.
 
         `offline` and `waiting` are sensor ids as for the floor; a sensor in
-        both is offline.
+        both is offline. `held` are the ids of rooms a signal holds: one that
+        was occupied stays so up to HOLD_CAP_S after the last steady sighting.
         """
+        held = frozenset(held)
         offline = frozenset(offline)
         waiting = frozenset(waiting) - offline
         in_room: dict[str, list[Track]] = {room_id: [] for room_id in self._rooms}
@@ -222,6 +227,7 @@ class Rooms:
                 offline,
                 waiting,
                 ended=room_id in ended,
+                held=room_id in held,
             )
             for room_id, room in self._rooms.items()
         }
@@ -266,6 +272,7 @@ class Rooms:
         offline: frozenset[str],
         waiting: frozenset[str],
         ended: bool,
+        held: bool = False,
     ) -> RoomState:
         cfg = room.config
         sensors = cfg.sensors
@@ -279,6 +286,15 @@ class Rooms:
             reason = RoomReason.PLACE
         elif recent:
             reason = RoomReason.RECENT
+        elif (
+            room.active
+            and held
+            and room.seen.last_steady is not None
+            and now < room.seen.last_steady + HOLD_CAP_S
+        ):
+            # A signal holds the room; it never starts one. A path out forgot
+            # `last_steady`, so it ends this hold too.
+            reason = RoomReason.WITNESS
         elif room.active and all_offline:
             # The hold ran out while nobody could see: not forgotten.
             return room.state(now, None, None, RoomReason.UNKNOWN)

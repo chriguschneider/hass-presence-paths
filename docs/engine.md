@@ -524,7 +524,15 @@ A room is occupied, the first match gives the reason:
 - `place`: a place in it is occupied;
 - `recent`: it was occupied, and someone was last seen steadily in it (15 of
   the last 20 s) less than `hold_s` ago;
+- `witness`: it was occupied, a signal holds it (the engine takes the ids of
+  such rooms as `held` with every step) and someone was last seen steadily in
+  it less than `HOLD_CAP_S` (4 h) ago;
 - otherwise it is empty, with `path_out` or `timeout`.
+
+`held` never starts a room: without an earlier occupancy it does nothing. A
+path into another room ends this hold like every other, in the same step, as it
+forgets the last steady sighting. A recording writes `held` only when it is not
+empty, so older recordings replay unchanged.
 
 As for the floor, a reflection of a few seconds makes a room occupied while it
 is there, but holds nothing.
@@ -552,6 +560,8 @@ As for the floor (ADR-0004 with its amendment of 2026-12-31):
 - While one of its sensors is missing (offline or waiting), a path into another
   room does not end the hold: the missing one may be the only one that sees who
   stayed. The hold then ends by time.
+- While all its sensors are offline, a held room that was occupied stays
+  occupied (`witness`) until `HOLD_CAP_S` after the last steady sighting.
 - While all its sensors are offline, the room does not forget that it was
   occupied: a hold that runs out meanwhile is unknown, and when the first
   sensor is back, the hold starts again.

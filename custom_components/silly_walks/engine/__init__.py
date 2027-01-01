@@ -45,6 +45,7 @@ class Step:
     offline: frozenset[str] = frozenset()
     door_closed: bool | None = None
     waiting: frozenset[str] = frozenset()
+    held: frozenset[str] = frozenset()
 
 
 class Engine:
@@ -119,8 +120,9 @@ class Engine:
         offline: Collection[str] = (),
         door_closed: bool | None = None,
         waiting: Collection[str] = (),
+        held: Collection[str] = (),
     ) -> EngineState:
-        """Run one step.
+        """Run one step. `held` are the ids of rooms a signal holds.
 
         `sightings` are in sensor coordinates, `witnesses` the ids of the
         places whose witness is on, `offline` the ids of the sensors that
@@ -156,7 +158,7 @@ class Engine:
             if place_cfg.room is not None:
                 in_room.setdefault(place_cfg.room, []).append(places[place_cfg.id])
         room_states = self._rooms.step(
-            now, tracks, in_room, home=home, offline=offline, waiting=waiting
+            now, tracks, in_room, home=home, offline=offline, waiting=waiting, held=held
         )
         floor = self._floor.step(
             now,
@@ -231,4 +233,5 @@ def replay(engine: Engine, steps: Iterable[Step]) -> Iterator[EngineState]:
             offline=step.offline,
             door_closed=step.door_closed,
             waiting=step.waiting,
+            held=step.held,
         )
