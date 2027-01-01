@@ -209,3 +209,70 @@ async def test_the_address_and_the_files_are_served(
         response = await client.get(page.frontend_url(hass, name))
         assert response.status == HTTPStatus.OK, name
         assert "javascript" in response.content_type, name
+
+
+async def test_the_messages_of_the_setup_tab_change_get_panels(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+) -> None:
+    # `frontend/update_panel` is not documented Home Assistant API. The setup tab
+    # (frontend/page/setup.js) sends exactly these messages; this test notices
+    # when the pinned Home Assistant changes what they do.
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    admin = await hass_ws_client(hass)
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+
+    async def stored() -> dict:
+        await admin.send_json_auto_id({"type": "get_panels"})
+        message = await admin.receive_json()
+        assert message["success"]
+        return message["result"][DOMAIN]
+
+    async def send(message: dict) -> dict:
+        await admin.send_json_auto_id(message)
+        return await admin.receive_json()
+
+    before = await stored()
+    assert before["require_admin"] is True
+    assert before["show_in_sidebar"] is True
+
+    assert (
+        await send(
+            {
+                "type": "frontend/update_panel",
+                "url_path": "silly_walks",
+                "show_in_sidebar": False,
+            }
+        )
+    )["success"]
+    after = await stored()
+    assert after["show_in_sidebar"] is False
+    assert after["require_admin"] is True
+
+    assert (
+        await send(
+            {
+                "type": "frontend/update_panel",
+                "url_path": "silly_walks",
+                "require_admin": False,
+            }
+        )
+    )["success"]
+    after = await stored()
+    assert after["require_admin"] is False
+    assert after["show_in_sidebar"] is False
+
+    # Somebody who is no admin may not change it.
+    await other.send_json_auto_id(
+        {
+            "type": "frontend/update_panel",
+            "url_path": "silly_walks",
+            "require_admin": True,
+        }
+    )
+    refused = await other.receive_json()
+    assert not refused["success"]
+    assert refused["error"]["code"] == "unauthorized"

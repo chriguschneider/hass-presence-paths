@@ -198,8 +198,8 @@ describe('the frame', () => {
     expect(empty.querySelector('p').textContent).toBe('Nothing here yet.');
   });
 
-  it.each(['/plan', '/setup'])('%s is empty for now', (path) => {
-    const page = mount({ path });
+  it('/plan is empty for now', () => {
+    const page = mount({ path: '/plan' });
     expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
   });
 
