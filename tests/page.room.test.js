@@ -53,7 +53,7 @@ describe('the status field of a room', () => {
     ['empty', room('study', false, { since: at(9, 30), reason: 'timeout' }), 'status wide', 'Empty since 09:30', 'Nobody has been seen since', 'Leer seit 09:30', 'Seither wurde niemand gesehen', false],
     ['silent', room('study', null, { sensors: ['s2'] }), 'status wide notice', 'Unknown since 16:40', 'Its sensor is silent', 'Unbekannt seit 16:40', 'Der Sensor meldet sich nicht', true],
     ['unknown', room('study', null, { sensors: ['s1'] }), 'status wide', 'Unknown', 'No sensor can say it right now', 'Unbekannt', 'Im Moment kann es kein Sensor sagen', false],
-    ['none', room('study', null, { sensors: [] }), 'status wide', 'No sensor', 'No sensor sees this room', 'Kein Sensor', 'Kein Sensor sieht diesen Raum', false],
+    ['none', room('study', null, { sensors: [] }), 'status wide', 'No sensor', 'Nothing here recognises anybody.', 'Kein Sensor', 'Hier gibt es nichts, das jemanden erkennt.', false],
   ];
 
   it.each(cases)('%s, in both languages', (state, current, className, en1, en2, de1, de2, marked) => {
@@ -167,8 +167,66 @@ describe('what counts now', () => {
     expect($$(part, '.box .row')).toHaveLength(0);
     const sentence = $(part, '.box > p');
     expect(sentence.hidden).toBe(false);
-    expect(sentence.textContent).toBe('No sensor sees this room');
+    expect(sentence.textContent).toBe('Nothing here recognises anybody.');
     expect($(part, '.box .actions a.button')).not.toBeNull();
+  });
+
+  describe('with signals (ADR-0012)', () => {
+    const signal = (name, state) => ({ name, state, since: null });
+    const signals = [signal('Motion', 'on'), signal('Lamp', 'off'), signal('Door', 'missing'), signal('Old', 'stuck')];
+    const withSignals = (extra = {}) =>
+      flat([room('hall', true, { sensors: ['s1'], signals, reason: 'signal', ...extra })]);
+
+    it('shows one row per signal after the sensors, in all four states and both languages', () => {
+      const part = open(contextOf([withSignals()], ['hall']));
+      const rows = $$(part, '.box .row');
+      expect(rows.map((r) => r.querySelector('strong').textContent)).toEqual(['Sensor s1', 'Motion', 'Lamp', 'Door', 'Old']);
+      expect(rows.slice(1).map((r) => r.querySelector('.value').textContent)).toEqual(['On', 'Quiet', 'Not available', 'Stuck']);
+      part.update(contextOf([withSignals()], ['hall'], { hass: DE }));
+      expect($$(part, '.box .row').slice(1).map((r) => r.querySelector('.value').textContent)).toEqual([
+        'An',
+        'Ruhig',
+        'Nicht verfügbar',
+        'Hängt',
+      ]);
+    });
+
+    it('is not "no sensor" for a room with signals only', () => {
+      const part = open(contextOf([withSignals({ sensors: [], occupied: null, reason: null })], ['hall']));
+      expect($(part, 'section.status strong').textContent).toBe('Unknown');
+      expect($(part, '.box > p').hidden).toBe(true);
+    });
+
+    it('has a sentence for every new reason, in both languages', () => {
+      const expected = {
+        signal: ['A signal reports somebody', 'Ein Signal meldet jemanden'],
+        signal_recent: ['A signal reported somebody a moment ago', 'Eben hat ein Signal jemanden gemeldet'],
+        signal_held: ['Nothing reports somebody, but something holds the room', 'Nichts meldet jemanden, aber etwas hält den Raum'],
+        quiet: ['No signal since', 'Seither kein Signal'],
+      };
+      for (const [reason, [en, de]] of Object.entries(expected)) {
+        expect(REASONS).toContain(reason);
+        const part = open(contextOf([withSignals({ reason })], ['hall']));
+        expect($(part, 'section.status p').textContent).toBe(en);
+        part.update(contextOf([withSignals({ reason })], ['hall'], { hass: DE }));
+        expect($(part, 'section.status p').textContent).toBe(de);
+      }
+    });
+
+    it('has no "On the plan" for a room of a group', () => {
+      const group = { ...floor('other', { rooms: [] }), plan: false, group: 'other', name: 'Other rooms' };
+      group.rooms = [room('hall', true, { sensors: [], signals, reason: 'signal' })];
+      const part = open(contextOf([group], ['hall']));
+      expect($(part, '.box .actions').hidden).toBe(true);
+      const drawn = open(contextOf([withSignals()], ['hall']));
+      expect($(drawn, '.box .actions').hidden).toBe(false);
+    });
+
+    it('has no page for a group without rooms under its own id', () => {
+      const group = { ...floor('other', { rooms: [] }), plan: false, group: 'other' };
+      const part = open(contextOf([group], ['other']));
+      expect($(part, 'section.status')).toBeNull();
+    });
   });
 
   it('shows no count of people', () => {

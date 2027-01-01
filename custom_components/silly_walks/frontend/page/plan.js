@@ -4,7 +4,7 @@
 // card's. The floor is in the address, `/silly_walks/plan/<floor id>`.
 import { CARD_TAG } from '../silly-walks-card.js';
 import { blocker, createBlocker } from './data.js';
-import { TEXTS as HOUSE_TEXTS, cardsOf, roomHref } from './house.js';
+import { TEXTS as HOUSE_TEXTS, cardsOf, hasPlan, roomHref } from './house.js';
 import { symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
@@ -193,7 +193,8 @@ export function create() {
       waiting.update(context);
       return;
     }
-    const floors = context.overview.floors;
+    // Groups of areas have no plan to draw.
+    const floors = context.overview.floors.filter(hasPlan);
     const open = floorOf(floors, context.path);
     // One floor has nothing to choose; an unknown one still shows the others.
     const choose = floors.length >= 2 || (open === null && floors.length > 0);

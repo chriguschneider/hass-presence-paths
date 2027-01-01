@@ -1,6 +1,7 @@
 // The tabs of the page, in their order (ADR-0011). Later slices add to this
 // list; nothing else knows the names of the tabs. Setup with the gear stays
 // the last one.
+import { hasPlan } from './house.js';
 import { symbol } from './icons.js';
 import * as plan from './plan.js';
 import * as setup from './setup.js';
@@ -54,7 +55,7 @@ export const TABS = [
     label: (hass) => textsOf(TEXTS, hass).plan,
     icon: () => symbol('plan'),
     create: () => plan.create(),
-    visible: (context) => (context.overview?.floors?.length ?? 0) > 0,
+    visible: (context) => (context.overview?.floors ?? []).some(hasPlan),
   },
   {
     id: 'setup',
