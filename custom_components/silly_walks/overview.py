@@ -64,6 +64,8 @@ from .const import (
     is_rooms_entry,
 )
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
+from .pictures import overview_picture
+from .pictures import signal as picture_signal
 from .signal_rooms import RoomView, SignalView, rooms_of, signal_class
 from .websocket import may_read
 
@@ -341,6 +343,7 @@ def _plan_element(
     entry: IntegrationConfigEntry,
     registry_floor: fr.FloorEntry | None,
     rooms: list[dict[str, Any]],
+    picture: dict[str, bool] | None,
 ) -> dict[str, Any]:
     icon = registry_floor.icon if registry_floor is not None else None
     level = registry_floor.level if registry_floor is not None else None
@@ -351,6 +354,8 @@ def _plan_element(
         "level": level,
         "plan": True,
         "group": None,
+        # Only what the page needs to offer the next step (ADR-0013).
+        "picture": picture,
     }
     if not _loaded(entry):
         return {
@@ -633,7 +638,12 @@ def overview_message(
         elements.append(
             (
                 (*_floor_key(registry_floor, order, entry.title), entry.entry_id),
-                _plan_element(entry, registry_floor, [item.room for item in found]),
+                _plan_element(
+                    entry,
+                    registry_floor,
+                    [item.room for item in found],
+                    overview_picture(hass, entry.entry_id),
+                ),
             )
         )
     with_entry = {
@@ -701,6 +711,8 @@ class _Subscription:
         self._coordinators: dict[
             str, tuple[DataUpdateCoordinator[Any], Callable[[], None]]
         ] = {}
+        # Per floor entry: its picture signal and how to stop listening.
+        self._pictures: dict[str, Callable[[], None]] = {}
         self._unsubs: list[Callable[[], None]] = [
             async_dispatcher_connect(
                 hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_changed
@@ -751,11 +763,24 @@ class _Subscription:
                 )
 
     @callback
+    def _follow_pictures(self) -> None:
+        """Send again after a picture of a floor changed."""
+        current = {entry.entry_id for entry in floor_entries(self._hass)}
+        for entry_id in list(self._pictures):
+            if entry_id not in current:
+                self._pictures.pop(entry_id)()
+        for entry_id in current - self._pictures.keys():
+            self._pictures[entry_id] = async_dispatcher_connect(
+                self._hass, picture_signal(entry_id), self.schedule
+            )
+
+    @callback
     def _send(self) -> None:
         self._due = None
         if self._closed:
             return
         self._follow_coordinators()
+        self._follow_pictures()
         message = overview_message(self._hass, self._connection)
         if message == self._last:
             return
@@ -779,6 +804,9 @@ class _Subscription:
         unsubs, self._unsubs = self._unsubs, []
         for unsub in unsubs:
             unsub()
+        pictures, self._pictures = self._pictures, {}
+        for remove_picture in pictures.values():
+            remove_picture()
         coordinators, self._coordinators = self._coordinators, {}
         for _coordinator, remove in coordinators.values():
             remove()
