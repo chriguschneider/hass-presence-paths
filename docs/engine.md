@@ -16,7 +16,9 @@ engine never reads a clock, never sleeps and never logs a position.
 - **Durations** (how long ago) use the `now` that is passed in, in seconds.
 - **"n of the last m seconds"** counts steps.
 
-Order within a step: geometry, fusion, tracks, places, rooms, floor.
+Order within a step: geometry, coverage of the places, fusion, tracks, places,
+rooms, floor. The coverage counts the sightings on the plan after the room
+rule and before the fusion (section 4, "Which sensors cover a place").
 
 The step returns the state of every room by id (`EngineState.rooms`, empty
 for a floor without rooms). A place names its room with `room`; a place that
@@ -156,9 +158,12 @@ a phone are in the house. Then 4 and 5 do not apply.
   on, and a track seen only by offline sensors is ignored. Quiet times are not
   cut short: they run from the last sighting, as for somebody who sits still.
 - A place is **unknown** while **all** sensors that cover it are offline,
-  unless a witness is on for a place that was occupied. Counting stops during
-  that time and goes on with the old `count` when the first sensor is back;
-  the quiet times (rules 3 to 6) start again then.
+  unless a witness is on for a place that was occupied, or another sensor
+  sees someone inside right now. Counting stops during that time and goes on
+  with the old `count` when the first covering sensor is back; the quiet times
+  (rules 3 to 6) start again then. Wherever this section speaks of the
+  sensors of a place (all offline, waiting, missing, a new place), it means
+  those that cover it.
 - `maybe` is published with every place state: true when the place is unknown
   and its own `count` is not 0, so somebody may be in it. That is a place that
   was occupied when its last sensor failed, or whose state was lost.
@@ -179,9 +184,10 @@ a phone are in the house. Then 4 and 5 do not apply.
   `START_WAIT_S = 90` s (one that lost its connection after 60 s), so the others
   go on without it; with only that sensor the place stays unknown. The *Occupied*
   entity of a place and of the floor says in `sensors_missing` how many of the
-  sensors that cover it are offline or waiting (the floor's sensors for a place
-  without its own). Recordings keep `waiting`, so a replay that starts
-  right after a reload gives the same result.
+  sensors that cover it are offline or waiting (`Engine.covering(place_id)`
+  for a place; all of the floor's sensors for the floor). Recordings keep
+  `waiting`, so a replay that starts right after a reload gives the same
+  result.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying
   still must not be reported as an empty bed after a restart. This holds when
@@ -196,6 +202,49 @@ a phone are in the house. Then 4 and 5 do not apply.
   12 h. Its snapshot says it is new until it has a state, so a restart within
   those minutes does not make it known. Changing a place keeps its id, so it
   is not new.
+
+### Which sensors cover a place (`coverage.py`)
+
+The sensors of a place are its own `sensors`, or all of the floor's when it
+has none. Not all of them really see it: a sensor may only look into the room
+of a desk. The engine notices by itself which ones do (ADR-0004, amendment of
+2026-12-31). It is no setting and changes none (ADR-0005).
+
+Once per step and place, from the sightings on the plan after the room rule
+and before the fusion:
+
+- A sensor of the place *sees* it in this step when at least one of its
+  sightings lies in the box, edges included.
+- When at least one does, `total` grows by 1, and so does the sum of every
+  sensor that does.
+- Nothing grows while a sensor of the place is offline or waiting; otherwise
+  the sums would forget exactly the one that failed.
+- When `total` reaches `COVER_FULL_S = 72000`, all sums of the place are
+  halved. Old values fade with use, not with time: a place that is rarely used
+  forgets nothing.
+
+The sensors that **cover** a place:
+
+- with `total` below `COVER_MIN_S = 600`: all its sensors;
+- otherwise those with at least `COVER_SHARE = 0.05` of `total`; if there is
+  none, all.
+
+On recordings the sensor that sees a place best was among them in every
+window of 600 s. The numbers are those of ADR-0004.
+
+If all covering sensors are offline, the place is unknown as above, also when
+another of its sensors is online: a desk that only one sensor sees is not
+judged by one that only looks into the room. Rooms and the floor go on asking
+all of their own sensors.
+
+The place's snapshot has `cover`: `total`, the sums per sensor id and `setup`,
+a SHA-256 of what the sums depend on: the box, for each sensor of the place
+its id, pose, ignore boxes and rooms, and the boxes of the place's room. If
+`setup` differs, or `cover` is missing or broken, counting starts again from
+nothing. A new name changes nothing. No coordinate and no time is stored; a
+snapshot too old to restore (12 h) loses the sums too. Recordings hold the
+snapshot at their start, so a replay has the sums; one without `cover`
+replays with all sensors covering.
 
 ### Kinds
 

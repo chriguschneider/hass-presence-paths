@@ -100,3 +100,15 @@ each 4 x 4 m, and a bed whose state the test sets:
 | `test_the_only_sensor_offline_*` | The study's only sensor is offline for 10 min | Occupied, unknown, then `recent` for 5 min; never empty before |
 | `test_two_rooms_can_count_*`, `test_count_*` | Alex changes rooms; two in bed, `home` 1, two seen | Both rooms count one for a moment; count as for the floor |
 | `test_the_snapshot_*`, `test_a_broken_part_*`, `test_a_room_without_*` | Restart during a hold; broken or missing snapshots | The hold goes on; no position or track; broken parts are ignored |
+
+The scenes of `test_engine_coverage.py` use an invented study (6 x 5 m) seen by
+sensors `a` and `b`, with a desk of 1 x 1 m. Each person says which sensors see
+them; the `Coverage` tests feed sightings straight in:
+
+| Scene | What happens | What it proves |
+|---|---|---|
+| `test_the_only_sensor_that_sees_the_desk_fails` | Alex sits at the desk for 700 s, seen by `a` only; `a` fails for 1300 s | Only `a` covers; the desk is unknown with `maybe`, also after its exit time, the floor too; back with the old count |
+| `test_the_other_sensor_fails_*`, `test_both_see_*`, `test_before_600_s_*` | `b` fails; both see Alex; `a` fails after 500 s | The desk goes on; with both or before 600 s both cover |
+| `test_a_share_of_5_percent_*`, `test_no_sensor_*_missing`, `test_halving_*`, `test_a_blocked_view_*` | Shares of 4 and 5 %; `a` offline for hours; 72 000 steps and more | 5 % covers; sums stand still; halving keeps shares, a blocked view drops out, a new one comes in |
+| `test_a_restart_*`, `test_a_changed_setup_*`, `test_a_missing_or_broken_*`, `test_the_snapshot_holds_*` | Restarts with the same, a changed or a broken setup | The sums go on or start again; no coordinate, no time |
+| `test_the_same_states_as_before` | A floor with one sensor and an outage; two without | The same states as with every sensor covering |

@@ -528,3 +528,30 @@ async def test_sensors_missing_without_own_sensors_and_with_a_removed_one(
     await _run(hass, freezer, 100)
     assert _missing(hass, DESK) == 1
     assert _missing(hass, "binary_sensor.bed_occupied") == 1
+
+
+# --- only the sensors that cover a place count (issue #79) ------------------
+
+
+@pytest.mark.parametrize(
+    ("fails", "desk_state", "desk_missing"),
+    [("Hall", STATE_ON, 0), ("Study", STATE_UNKNOWN, 1)],
+)
+async def test_sensors_missing_counts_the_covering_sensors(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    fails: str,
+    desk_state: str,
+    desk_missing: int,
+) -> None:
+    """After 600 s only Study saw Alex at the desk: Hall does not cover it."""
+    coordinator = await _setup(hass, _two_sensors(hass))
+    await _run(hass, freezer, 610, mock_upstream, AT_DESK)
+    assert coordinator.engine.covering("desk") == frozenset({"study"})
+    mock_upstream[fails].set_connected(False)
+    await _run(hass, freezer, 70)
+    assert _state(hass, DESK) == desk_state
+    assert _missing(hass, DESK) == desk_missing
+    # The floor counts all of its sensors.
+    assert _missing(hass, FLOOR) == 1
