@@ -115,6 +115,7 @@ export const AREAS = [
     icon: 'floor',
     title: (texts) => texts.floors,
     detail: (texts, overview) => counts(overview, texts),
+    help: (texts) => texts.areas_help,
   },
   {
     id: 'areas',
@@ -122,6 +123,7 @@ export const AREAS = [
     icon: 'plan',
     title: (texts) => texts.areas_row,
     detail: () => '',
+    help: () => '',
   },
 ];
 
@@ -151,14 +153,14 @@ function createAreas() {
     const text = element('span', 'text');
     const title = element('strong');
     const detail = element('span', 'small');
-    text.append(title, detail);
+    const note = element('span', 'small');
+    text.append(title, detail, note);
     const arrow = element('span', 'arrow');
     arrow.appendChild(symbol('arrow'));
     link.append(round, text, arrow);
-    return { area, link, title, detail };
+    return { area, link, title, detail, note };
   });
-  const help = element('p', 'small');
-  node.append(heading, ...rows.map((row) => row.link), help);
+  node.append(heading, ...rows.map((row) => row.link));
   return {
     node,
     update(context) {
@@ -171,8 +173,10 @@ function createAreas() {
         }
         setText(row.title, row.area.title(texts));
         setText(row.detail, row.area.detail(texts, context.overview));
+        const help = row.area.help?.(texts) ?? '';
+        setText(row.note, help);
+        row.note.hidden = help === '';
       }
-      setText(help, texts.areas_help);
     },
   };
 }
@@ -321,15 +325,19 @@ export function create() {
   let stopped = false;
 
   const page = createPage(() => ({ change }));
-  const sub = areaSetup.create();
-  node.append(areas.node, page.node, sub.node);
+  let inAreas = false;
+  // The boxes of the sub page stand directly in this .content, so the width
+  // rules of the shared design reach them; the sub page says when they change.
+  const sub = areaSetup.create(place);
+  function place() {
+    setChildren(node, inAreas ? sub.nodes : [areas.node, page.node]);
+  }
+  place();
 
   function render() {
     if (!context) return;
-    const inAreas = context.path?.[0] === 'areas';
-    areas.node.hidden = inAreas;
-    page.node.hidden = inAreas;
-    sub.node.hidden = !inAreas;
+    inAreas = context.path?.[0] === 'areas';
+    place();
     if (inAreas) {
       sub.update(context);
       return;

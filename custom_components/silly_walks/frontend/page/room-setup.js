@@ -279,7 +279,7 @@ export function create(id) {
   line.setAttribute('role', 'status');
   const mark = element('span');
   const lineText = element('span');
-  const trialBox = element('section', 'box two-thirds');
+  const trialBox = element('section', 'box third');
   const trialTitle = element('h3');
   const trialBar = element('div', 'bar trial-bar');
   trialBar.setAttribute('role', 'img');
@@ -312,8 +312,13 @@ export function create(id) {
   waiting.appendChild(waitingText);
 
   // What the page shows changes when an answer comes, after the host has set the nodes.
-  const stage = element('div', 'stage');
-  const result = { nodes: [back, stage], heading, back: arrow, update, stop };
+  // The boxes are direct children of the tab's .content, so the width rules of
+  // the shared design reach them; the part sets them itself when an answer comes.
+  const result = { nodes: [back], heading, back: arrow, update, stop };
+  function show(boxes) {
+    result.nodes = [back, ...boxes];
+    if (back.parentNode) setChildren(back.parentNode, result.nodes);
+  }
   let context = null;
   let stopped = false;
   let asked = null;
@@ -504,19 +509,19 @@ export function create(id) {
     const found = findRoom(context.overview, id);
     if (!found?.card || !found.area) {
       setText(missingText, texts.not_found);
-      setChildren(stage, [missing]);
+      show([missing]);
       setText(heading, '');
       return;
     }
     setText(heading, found.card.name);
     if (!data) {
       setText(waitingText, texts.loading);
-      setChildren(stage, [waiting]);
+      show([waiting]);
       return;
     }
     // No box for a drawn room, for no signals, or before the first answer.
     const showTrial = wantsTrial() && trial !== null;
-    setChildren(stage, showTrial ? [box, trialBox] : [box]);
+    show(showTrial ? [box, trialBox] : [box]);
     setText(title, texts.title);
     const area = found.area;
     const signals = data.signals;

@@ -103,8 +103,10 @@ input.switch { appearance: none; margin: 0; cursor: pointer; }
 input.switch:checked { border-color: var(--accent); background: var(--accent); }
 input.switch:checked::before { left: 20px; width: 18px; height: 18px; background: var(--on-accent); }
 
-/* The part of the setup that changes when an answer comes takes no place of its own. */
-.stage { display: contents; }
+/* Floors and rooms on the page: the areas of a floor stand in a grid, each with its two switches. */
+.areas { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); margin-top: var(--s3); }
+fieldset.area { display: grid; align-content: start; gap: var(--s1); border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.area > legend { padding: 0; font-weight: 600; }
 /* A signal of a room: its name, then role, minutes and remove, which wrap below it. */
 .row.signal { flex-wrap: wrap; align-items: flex-start; }
 .row.signal > .actions { margin-top: 0; flex-basis: 100%; align-items: center; }

@@ -338,6 +338,14 @@ describe('the trial of the last 24 hours', () => {
     'silly_walks/room/preview': extra.preview ?? answer(SEGMENTS),
   });
 
+  it('puts signals and trial straight into the .content of the page, two thirds and one third', async () => {
+    const part = await open(hassOf({ answers: withTrial() }));
+    const kids = [...part.node.children].map((one) => one.className);
+    expect(kids).toEqual(['wide way-back', 'box two-thirds', 'box third']);
+    expect(part.node.querySelector('.stage')).toBeNull();
+    expect(part.node.querySelector('.content')).toBeNull();
+  });
+
   it('asks when the page opens and draws the segments by duration, in both languages', async () => {
     const hass = hassOf({ answers: withTrial() });
     const part = await open(hass);

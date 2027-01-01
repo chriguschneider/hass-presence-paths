@@ -290,7 +290,7 @@ describe('floors and rooms on the page', () => {
     return tab;
   }
 
-  const scope = (tab) => tab.node.lastElementChild;
+  const scope = (tab) => tab.node;
   const toggle = (input, value) => {
     input.checked = value;
     input.dispatchEvent(new Event('change'));
@@ -323,6 +323,43 @@ describe('floors and rooms on the page', () => {
       false,
       true,
     ]);
+  });
+
+  it('lays its boxes out by the one .content of the page', async () => {
+    const tab = await openAreas(wsOf());
+    expect(tab.node.className).toBe('content');
+    expect(tab.node.querySelector('.content')).toBeNull();
+    const kids = [...tab.node.children];
+    expect(kids.every((one) => one.classList.contains('wide'))).toBe(true);
+    // Take over detectors first, then every floor as a box over the whole width.
+    expect(kids.map((one) => one.querySelector('h3')?.textContent ?? one.tagName)).toEqual([
+      'DIV',
+      'P',
+      'SECTION',
+      'Upstairs',
+      'Cellar <b>',
+      'Areas without a floor',
+    ]);
+    expect(kids[2].querySelector('button')).not.toBeNull();
+  });
+
+  it('draws areas without a border and names the group by the area; an empty floor says so', async () => {
+    const tab = await openAreas(wsOf());
+    const set = tab.node.querySelector('fieldset.area');
+    expect(set.className).toBe('area');
+    expect(set.querySelector('legend').textContent).toBe('Study');
+    expect(set.closest('.areas')).not.toBeNull();
+    const cellar = [...tab.node.querySelectorAll('section')].find((one) => one.querySelector('h3')?.textContent === 'Cellar <b>');
+    expect(cellar.textContent).toContain('All rooms of this floor are on the plan.');
+    const de = await openAreas(wsOf(), 'de');
+    expect(de.node.textContent).toContain('Alle Räume dieses Stockwerks sind auf dem Plan.');
+  });
+
+  it('puts the sentence of the forms at the row of the floors', () => {
+    const tab = open(hassOf(), message({ floors: [floor('a')] }));
+    const rows = tab.node.querySelectorAll('a.row');
+    expect(rows[0].textContent).toContain('They are set up in the forms of the integration.');
+    expect(rows[1].textContent).not.toContain('forms of the integration');
   });
 
   it('sends the complete three lists at once and reloads', async () => {
