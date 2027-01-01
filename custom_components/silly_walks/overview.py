@@ -139,7 +139,9 @@ def _registry_floor(
         return by_name
     by_alias = floors.async_get_floors_by_alias(entry.title)
     if by_alias:
-        order = {floor.floor_id: i for i, floor in enumerate(floors.async_list_floors())}
+        order = {
+            floor.floor_id: i for i, floor in enumerate(floors.async_list_floors())
+        }
         return min(by_alias, key=lambda floor: order.get(floor.floor_id, len(order)))
     areas = ar.async_get(hass)
     counts: Counter[str] = Counter()
@@ -239,7 +241,10 @@ class _Subscription:
             async_dispatcher_connect(
                 hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_changed
             ),
-            *(hass.bus.async_listen(event, self._on_event) for event in _REGISTRY_EVENTS),
+            *(
+                hass.bus.async_listen(event, self._on_event)
+                for event in _REGISTRY_EVENTS
+            ),
         ]
 
     @callback
