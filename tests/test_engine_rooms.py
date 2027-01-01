@@ -506,3 +506,69 @@ def test_a_place_naming_a_missing_room_is_refused() -> None:
         FloorConfig(places=(replace(DESK, room="nowhere"),), rooms=(STUDY,))
     with pytest.raises(ValueError, match="room"):
         FloorConfig(places=(replace(DESK, room="study"),))
+
+
+# The room of each track, for the card (issue #127).
+
+
+def _track_rooms(rooms: Rooms, now: float, *positions: Pos) -> dict[int, str]:
+    tracks = [Track(i, x, y, frozenset({"s1"})) for i, (x, y) in enumerate(positions)]
+    rooms.step(now, tracks, {})
+    return rooms.track_rooms
+
+
+def test_the_room_of_each_track() -> None:
+    rooms = Rooms(ROOMS)
+    assert _track_rooms(
+        rooms,
+        0.0,
+        IN_STUDY,
+        # 0.4 m left of the study, within ROOM_MARGIN_M.
+        (-0.4, 2.0),
+        # 0.4 m right of the bedroom.
+        (12.4, 2.0),
+        # Far from every room.
+        (20.0, 2.0),
+    ) == {0: "study", 1: "study", 2: "bedroom"}
+
+
+def test_a_track_on_the_edge_keeps_its_room() -> None:
+    rooms = Rooms(ROOMS)
+    assert _track_rooms(rooms, 0.0, IN_STUDY) == {0: "study"}
+    # Inside the hall, but only 0.2 m from the study: still the study.
+    assert _track_rooms(rooms, 1.0, (4.2, 2.0)) == {0: "study"}
+    # 0.4 m from the study, more than ROOM_KEEP_M: now the hall.
+    assert _track_rooms(rooms, 2.0, (4.4, 2.0)) == {0: "hall"}
+    # A new track at the same spot goes to the nearest room.
+    assert _track_rooms(Rooms(ROOMS), 0.0, (4.2, 2.0)) == {0: "hall"}
+    # A step without tracks has no rooms of tracks.
+    assert _track_rooms(rooms, 3.0) == {}
+
+
+def test_engine_state_has_the_room_of_each_track() -> None:
+    engine = Engine(FloorConfig(sensors={"s1": SENSOR}, rooms=ROOMS))
+    state = engine.step(0.0, (Sighting("s1", *IN_STUDY), Sighting("s1", 20.0, 2.0)))
+    by_x = {round(t.x, 2): state.track_rooms.get(t.id) for t in state.tracks}
+    assert by_x == {2.0: "study", 20.0: None}
+    assert set(state.track_rooms) <= {t.id for t in state.tracks}
+
+
+def test_a_floor_without_rooms_has_no_room_of_a_track() -> None:
+    engine = Engine(FloorConfig(sensors={"s1": SENSOR}, places=(DESK,)))
+    state = engine.step(0.0, (Sighting("s1", *IN_STUDY),))
+    assert state.tracks
+    assert state.track_rooms == {}
+
+
+def test_the_room_of_a_track_is_in_no_snapshot_and_no_recording() -> None:
+    from custom_components.silly_walks.engine.recording import published
+
+    cfg = FloorConfig(sensors={"s1": SENSOR}, places=(DESK,), rooms=ROOMS)
+    engine = Engine(cfg)
+    state = engine.step(0.0, (Sighting("s1", *IN_STUDY),))
+    assert state.track_rooms
+    assert set(published(state)) == {"floor", "places", "rooms"}
+    assert "track_rooms" not in json.dumps(published(state))
+    snapshot = engine.snapshot()
+    assert set(snapshot) == {"floor", "places", "rooms"}
+    assert "track" not in json.dumps(snapshot)

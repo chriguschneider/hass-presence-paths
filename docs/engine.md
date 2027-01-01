@@ -482,6 +482,10 @@ Once per step, for every track:
 
 A track's room is forgotten after `CONTINUE_S` (8 s) without a sighting.
 
+The step also returns this room for every track of the step (`track_rooms`,
+by track id; a track in no room is left out). It is for the card only: no rule
+reads it, and it is neither in a snapshot nor in a recording.
+
 ### Occupied or empty
 
 A room is occupied, the first match gives the reason:

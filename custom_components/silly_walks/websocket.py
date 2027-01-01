@@ -22,7 +22,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_KIND, DOMAIN
+from .const import CONF_KIND, DOMAIN, VERSION
 from .coordinator import IntegrationConfigEntry, LiveState
 from .engine.geometry import Box
 
@@ -63,8 +63,12 @@ def layout_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
     """The floor as configured: what the card draws under the people."""
     model = entry.runtime_data.model
     config = model.config
+    # `model.rooms` has no sensors; the engine's rooms have them resolved,
+    # including the sensors without rooms for a room that nobody names.
+    room_sensors = {room.id: room.sensors for room in config.rooms}
     return {
         "type": "layout",
+        "version": VERSION,
         "floor": {
             "name": entry.title,
             "box": None if config.box is None else _box(config.box),
@@ -74,6 +78,8 @@ def layout_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
                 "id": room.id,
                 "name": room.name,
                 "boxes": [_box(box) for box in room.boxes],
+                # [] when no sensor sees it.
+                "sensors": sorted(room_sensors.get(room.id, ())),
             }
             for room in model.rooms
         ],
@@ -114,6 +120,8 @@ def state_message(live: LiveState) -> dict[str, Any]:
                 "x": round(track.x, 2),
                 "y": round(track.y, 2),
                 "sensors": sorted(track.sensors),
+                # The room the engine gave the track; null outside every room.
+                "room": state.track_rooms.get(track.id),
             }
             for track in state.tracks
         ],

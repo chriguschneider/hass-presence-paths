@@ -145,6 +145,8 @@ class Rooms:
     ) -> None:
         self._rooms = {cfg.id: _Room(cfg) for cfg in rooms}
         self._tracks: dict[int, _TrackRoom] = {}
+        # The room of each track of the last step, for the card only.
+        self.track_rooms: dict[int, str] = {}
         if isinstance(snapshot, Mapping):
             for room_id, room in self._rooms.items():
                 room.restore(snapshot.get(room_id))
@@ -170,10 +172,12 @@ class Rooms:
         offline = frozenset(offline)
         waiting = frozenset(waiting) - offline
         in_room: dict[str, list[Track]] = {room_id: [] for room_id in self._rooms}
+        self.track_rooms = {}
         for track in tracks:
             room_id = self._place_track(now, track)
             if room_id is not None:
                 in_room[room_id].append(track)
+                self.track_rooms[track.id] = room_id
         self._tracks = {
             tid: t for tid, t in self._tracks.items() if now - t.last_seen <= CONTINUE_S
         }

@@ -29,6 +29,9 @@ class EngineState:
     places: Mapping[str, PlaceState]
     tracks: tuple[Track, ...]
     rooms: Mapping[str, RoomState] = field(default_factory=dict)
+    # The room of each track of this step, by track id; a track in no room is
+    # not in it. For the card only: no rule reads it (docs/engine.md, 7).
+    track_rooms: Mapping[int, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -163,7 +166,9 @@ class Engine:
             door_closed=door_closed,
             waiting=waiting,
         )
-        return EngineState(floor, places, tracks, room_states)
+        return EngineState(
+            floor, places, tracks, room_states, dict(self._rooms.track_rooms)
+        )
 
     def covering(self, place_id: str) -> frozenset[str]:
         """The ids of the sensors that cover a place now (`coverage.py`)."""
