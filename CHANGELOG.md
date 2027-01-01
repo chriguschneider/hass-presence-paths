@@ -9,6 +9,12 @@ release notes.
 
 ## [Unreleased]
 
+**Going back to v0.1.0-beta.1:** make a backup before the update. After going
+back, places added since have no sensors of their own, and the first beta
+leaves them out with a repair. The rooms a sensor sees are ignored, so every
+sensor counts everywhere again. The file of the heat map stays in `.storage`
+and is not used. Places that existed before keep working.
+
 ### Added
 
 - **Rooms:** a floor has rooms, each a name and one or more boxes, added and
@@ -45,14 +51,20 @@ release notes.
   option *Room* shows one room instead of the whole floor. Below the coverage
   a list says how much of each room was seen so far, and by which sensor;
   requires restart.
+- **How many sensors are missing:** *Occupied* of every place, room and the
+  floor has the attribute `sensors_missing`, the number of its sensors that
+  are offline or have not connected yet. An automation that must not act on
+  a wrong "off" checks that it is 0; requires restart.
 
 ### Changed
 
 - **A place has no sensors of its own any more.** It lies in a room, and the
   sensors that see that room cover it. **What you need to do:** nothing at
-  once; without rooms everything works as before. To add a new place, draw its
-  room first. Then choose in each sensor the rooms it sees; most ignore boxes
-  can go afterwards. Names, ids and history stay; requires restart.
+  once. Without rooms, existing places keep the list of sensors stored in them
+  and work as before, but that list can no longer be changed in a form, only
+  through rooms: to change it, draw the room and choose it in the sensors
+  (*Rooms it sees*). To add a new place, draw its room first. Most ignore
+  boxes can go afterwards. Names, ids and history stay; requires restart.
 - **When a sensor fails, the others go on.** A place or the floor is *unknown*
   only when none of its sensors is available. A sensor that hardly ever saw
   someone in a place does not count for it. **What you need to do:** if an
