@@ -160,8 +160,8 @@ sensors fails, the others go on, so "off" can then be wrong: the condition
 
 The Silly Walks card shows a floor live: its rooms, places, sensors and the
 people seen. It comes with the integration; on a dashboard, add a card, pick
-**Silly Walks** and choose the floor. The
-[setup guide](docs/setup.md#5-see-it-on-the-map) also covers the heat map.
+**Silly Walks** and choose the floor. Its
+[heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 
 ![The card: a plan of an invented flat, a dot for each person, an occupied room in light green.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 

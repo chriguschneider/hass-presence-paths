@@ -71,7 +71,8 @@ third form asks for the *Rooms it sees*.
 - **Viewing direction:** where it looks, in degrees **counter-clockwise from
   the plan's x axis**: 0 looks right, 90 up, 180 left, 270 (or -90) down.
   The direction belongs to your plan, not to the compass.
-- **Correction x, y:** leave 0 for now; step 5 shows whether it is needed and step 6 works it out.
+- **Correction x, y:** leave 0 for now; step 5 shows whether it is needed and
+  step 6 works it out.
 - **Rooms it sees:** every room the sensor looks into, also through an
   opening such as a door. Leave it empty and it counts everywhere.
 
@@ -95,33 +96,37 @@ Choose the *Floor*. The option *Room* limits the card to one room.
 
 The card has three views.
 
-**Live.** A dot is a person. An occupied room is very light green. An occupied
-place is marked too. A dashed circle, "Not seen, still there", is somebody the
-engine keeps in a place although no sensor sees them. A hatched area with "?"
-is unknown: no sensor is available, Silly Walks just started, or the place is
-new. A sensor that is offline is a dashed ring without its fan.
+**Live.** A blue dot is a person. An occupied room is very light green, an
+occupied place a stronger green. Places appear once you have added them
+(step 8). A dashed circle, "Not seen, still there", means that somebody is
+still in the place although no sensor sees them right now. A hatched area with
+"?" is unknown: no sensor is available, Silly Walks just started, or the place
+is new. A sensor is a grey dot with a fan in the direction it looks; one that
+is offline is a dashed ring without the fan.
 
-![The Live view: a plan of an invented flat with dots for people, an occupied
-room in light green and a sensor with its fan.](images/card-live.png)
+![The Live view of an invented flat: one person on the sofa, one in the living
+room, and a bed that stays occupied though nobody is seen in it.](images/card-live.png)
 
-**Heat map.** It shows where people stayed and where they walked.
+**Heat map.** Blue is where people stayed, orange where they walked through.
+The legend below the plan shows which blue stands for how long.
 
-![The Heat map view: the same plan, darker where people stayed
-longer.](images/card-heat-map.png)
+![The Heat map view of the same flat: blue on the sofa, the desk and the bed,
+orange paths between them.](images/card-heat-map.png)
 
-**Coverage.** The list below the plan says, per room and sensor, how much was
-"so far seen". That is the part where somebody has walked or sat since the
-heat map was switched on. It is not what the sensor could see. It grows with
-the days. A white spot means nobody was seen there yet. It stays below 100 %
-because nobody walks on furniture.
+**Coverage.** The colours say how many sensors have seen somebody on a spot.
+Tap a sensor to see only its own. The list below the plan says, per room and
+sensor, how much was "so far seen": the part where somebody was seen since the
+heat map was switched on, not all that the sensor could see. It grows with the
+days. An empty spot only means that nobody was seen there yet. The number stays
+below 100 %, because nobody walks on furniture.
 
 ![The Coverage view: the same plan with the spots each sensor saw, and a list
 of the share seen per room and sensor.](images/card-coverage.png)
 
 *Heat map* and *Coverage* need the floor's option *Heat map*. It is off until
 you switch it on; what it keeps is described in step 2. After you moved or
-turned a sensor, press *Delete heat map*: the old numbers are from the old
-position.
+turned a sensor, press the floor's button *Delete heat map*: what it
+kept belongs to the old position.
 
 ### Is my sensor measured in well?
 
@@ -132,8 +137,13 @@ Use the *Live* view. You need no place and no heat map.
 2. Walk along a wall. The dot must follow the wall on the plan.
 3. Walk where two sensors overlap. One person must be one dot, not two.
 
-If the dot is in the wrong place, correct the *Viewing direction* or the
-*Correction x, y*, as step 6 explains.
+If the dot is far off, the *Viewing direction* is probably wrong. If it is off
+by half a metre or more, always to the same side, enter a *Correction x, y*.
+Step 6 explains both.
+
+If there is no dot at all, look at the sensor's *Connected* first. If it is on,
+the direction may be so wrong that the sensor puts you outside the *Rooms it
+sees*: nobody is counted there, so nobody is drawn.
 
 ## 6. Check it with a test place
 
