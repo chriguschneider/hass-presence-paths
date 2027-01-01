@@ -16,7 +16,10 @@ import {
   heatSummary, isDarkTheme, movedText, ORANGE, rampGradient, rgb, roomHeat, sinceText, STAY_MIN_S,
 } from './heat.js';
 import { hatchPattern, label, setRect, svg, titled } from './svg.js';
-import { EDITOR_TAG, HEAT_COMMAND, LIVE_COMMAND, validateConfig, VIEWS } from './config.js';
+import {
+  EDITOR_TAG, HEAT_COMMAND, LIVE_COMMAND, PICTURE_COMMAND, validateConfig, VIEWS,
+} from './config.js';
+import { pictureToShow } from './picture.js';
 import { FADE_MS, STYLE } from './style.js';
 
 /** Wait after `gone` or an error before subscribing again. */
@@ -24,6 +27,9 @@ export const RETRY_MS = 5000;
 
 /** How often an open heat map or coverage view asks again. */
 export const HEAT_REFRESH_MS = 5 * 60 * 1000;
+
+/** The signed address of a picture lasts a day; ask again well before. */
+export const PICTURE_REFRESH_MS = 12 * 60 * 60 * 1000;
 
 /** The smallest place to tap a sensor in the coverage view, on every screen. */
 export const TAP_PX = 44;
@@ -64,6 +70,11 @@ export class SillyWalksCard extends Base {
     this._heatTimer = null;
     this._heatToken = 0;
     this._heatAria = '';
+    // The last message of silly_walks/picture, and the addresses that failed to load.
+    this._picture = null;
+    this._pictureSub = null;
+    this._pictureTimer = null;
+    this._pictureFailed = new Set();
     this._layers = { stay: true, walk: true };
     this._sensor = null;
     // The layout drawn: the floor's, or one room's (roomLayout).
@@ -99,6 +110,8 @@ export class SillyWalksCard extends Base {
       this._heat = null;
       this._heatStatus = '';
       this._sensor = null;
+      this._picture = null;
+      this._pictureFailed = new Set();
     }
     if (viewChanged) this._view = next.view ?? 'live';
     this._render();
@@ -212,6 +225,8 @@ export class SillyWalksCard extends Base {
     if (!this._connected || this._sub || this._retry) return;
     if (!this._config?.floor || !this._hass?.connection) return;
     if (this._status === 'unauthorized') return;
+    // First: the live subscription stays the last one asked for.
+    this._startPicture();
     const token = { unsub: null };
     this._sub = token;
     this._hass.connection
@@ -232,7 +247,59 @@ export class SillyWalksCard extends Base {
       );
   }
 
+  /**
+   * The picture behind the plan (ADR-0013). Any refusal, or a backend without
+   * the command, means no picture and no message on the card.
+   */
+  _startPicture() {
+    if (this._pictureSub) return;
+    const token = { unsub: null };
+    this._pictureSub = token;
+    const drop = () => {
+      if (this._pictureSub !== token) return;
+      this._pictureSub = null;
+      if (this._picture) {
+        this._picture = null;
+        this._render();
+      }
+    };
+    try {
+      Promise.resolve(
+        this._hass.connection.subscribeMessage(
+          (message) => this._pictureSub === token && this._onPicture(message),
+          { type: PICTURE_COMMAND, entry_id: this._config.floor },
+        ),
+      ).then((unsub) => {
+        if (this._pictureSub === token) token.unsub = unsub;
+        else callUnsub(unsub);
+      }, drop);
+    } catch {
+      drop();
+      return;
+    }
+    // The signed address stays valid for a day: subscribe anew every 12 h.
+    this._pictureTimer = setTimeout(() => {
+      this._pictureTimer = null;
+      this._stopPicture();
+      this._startPicture();
+    }, PICTURE_REFRESH_MS);
+  }
+
+  _stopPicture() {
+    const token = this._pictureSub;
+    this._pictureSub = null;
+    if (token?.unsub) callUnsub(token.unsub);
+    clearTimeout(this._pictureTimer);
+    this._pictureTimer = null;
+  }
+
+  _onPicture(message) {
+    this._picture = message && typeof message === 'object' ? message : null;
+    this._render();
+  }
+
   _stop() {
+    this._stopPicture();
     const token = this._sub;
     this._sub = null;
     if (token?.unsub) callUnsub(token.unsub);
@@ -694,6 +761,7 @@ export class SillyWalksCard extends Base {
     const size = fontSizeFor(view, scale);
     const names = labelLayout(layout, view, size, this._measurer(size));
     const classes = ['plan'];
+    if (this._shownPicture()) classes.push('pictured');
     if (this._view !== 'live') classes.push('quiet');
     if (this._view === 'coverage') classes.push('coverage');
     const plan = svg('svg', {
@@ -739,6 +807,7 @@ export class SillyWalksCard extends Base {
     const fills = svg('g', { class: 'room-fills' });
     rooms.appendChild(fills);
     const walls = svg('g', { class: 'walls' });
+    const shown = this._shownPicture();
     for (const room of layout.rooms ?? []) {
       const fill = svg('path', { class: 'room-fill', d: boxesPath(room.boxes) });
       fills.appendChild(fill);
@@ -833,11 +902,12 @@ export class SillyWalksCard extends Base {
       }
       plan.appendChild(image);
     }
+    // The lowest layer; the picture has the walls, so they are not drawn.
     plan.append(
       this._floorUnknown,
       rooms,
       places,
-      walls,
+      ...(shown ? [] : [walls]),
       sensors,
       this._peopleLayer,
       held,
@@ -845,8 +915,42 @@ export class SillyWalksCard extends Base {
       nameLayer,
       defs,
     );
+    // Below even the heat cells.
+    if (shown) plan.prepend(this._buildPicture(shown, view, defs));
     this._svg = plan;
     return plan;
+  }
+
+  /** The picture to draw now, unless its address failed to load. */
+  _shownPicture() {
+    const shown = pictureToShow(this._picture, isDarkTheme(this._hass));
+    return shown && !this._pictureFailed.has(shown.url) ? shown : null;
+  }
+
+  /** One SVG <image>, clipped to the view box; never inline content (ADR-0013). */
+  _buildPicture(shown, view, defs) {
+    const clip = svg('clipPath', { id: 'sw-view-clip' });
+    clip.appendChild(svg('rect', { x: view.x, y: view.y, width: view.width, height: view.height }));
+    defs.appendChild(clip);
+    const image = svg('image', {
+      class: 'picture',
+      x: 0,
+      y: 0,
+      width: 1,
+      height: shown.ratio,
+      preserveAspectRatio: 'none',
+      transform: `matrix(${shown.matrix.join(' ')})`,
+    });
+    image.setAttribute('href', shown.url);
+    image.addEventListener('error', () => {
+      // Takes the class and the picture away again.
+      this._pictureFailed.add(shown.url);
+      this._render();
+    });
+    // The clip is on a group: on the image it would move with the picture.
+    const layer = svg('g', { class: 'picture-layer', 'clip-path': 'url(#sw-view-clip)' });
+    layer.appendChild(image);
+    return layer;
   }
 
   /**

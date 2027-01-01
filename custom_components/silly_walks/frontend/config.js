@@ -4,6 +4,9 @@ export const EDITOR_TAG = 'silly-walks-card-editor';
 /** The subscription of websocket.py: layout, then state per step, `gone`. */
 export const LIVE_COMMAND = 'silly_walks/live';
 
+/** The subscription of pictures.py: the picture of the floor and its two points (ADR-0013). */
+export const PICTURE_COMMAND = 'silly_walks/picture';
+
 /** The answer of websocket.py's `heat_map` command (ADR-0007). */
 export const HEAT_COMMAND = 'silly_walks/heat_map';
 

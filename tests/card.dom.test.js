@@ -31,6 +31,8 @@ class FakeConnection {
   }
 
   subscribeMessage(callback, message) {
+    // The picture has its own tests (card.picture.dom.test.js); here it is not counted.
+    if (message.type === 'silly_walks/picture') return Promise.resolve(() => Promise.resolve());
     const sub = { callback, message, unsubscribed: 0 };
     this.subs.push(sub);
     if (this.fail) return Promise.reject(this.fail);
