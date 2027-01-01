@@ -82,7 +82,7 @@ export const TEXTS = {
     legend_held: 'Not seen, still there',
     legend_occupied: 'Occupied place',
     legend_room_occupied: 'Occupied room',
-    legend_unknown: 'Unknown, no sensor available or just started',
+    legend_unknown: 'Unknown: no sensor available, just started, or a new place',
     legend_sensor: 'Sensor and its direction',
     aria_floor: 'Plan of {floor}.',
     aria_nobody: 'Nobody seen.',
@@ -140,7 +140,7 @@ export const TEXTS = {
     legend_held: 'Nicht gesehen, noch da',
     legend_occupied: 'Belegter Ort',
     legend_room_occupied: 'Belegter Raum',
-    legend_unknown: 'Unbekannt, kein Sensor verfügbar oder startet gerade',
+    legend_unknown: 'Unbekannt: kein Sensor verfügbar, gerade gestartet oder ein neuer Ort',
     legend_sensor: 'Sensor und seine Richtung',
     aria_floor: 'Plan von {floor}.',
     aria_nobody: 'Niemand gesehen.',
@@ -299,6 +299,231 @@ export function viewBoxFor(layout) {
 /** Text height in metres: FONT_PX when the plan is MIN_WIDTH_PX wide. */
 export function fontSizeFor(viewBox) {
   return (viewBox.width * FONT_PX) / MIN_WIDTH_PX;
+}
+
+/**
+ * Radius of the dashed circle of a held place, in SVG units: it must stay
+ * visible in a small box, so never below one font size.
+ */
+export function heldRadius(rect, size) {
+  return Math.max(Math.min(rect.width, rect.height) * 0.3, size);
+}
+
+// --- Names on the plan ----------------------------------------------------
+// Where the names of rooms and places go (issue #112). All in font sizes.
+/** From a box's left or right edge to its name inside. */
+const NAME_PAD = 0.4;
+/** From a box's top to the baseline of its name inside: where names always were. */
+const NAME_TOP = 1.2;
+/** Above and below the baseline, a text with its outline. */
+const NAME_ASCENT = 0.95;
+const NAME_DESCENT = 0.25;
+/** Half the outline's width (label(): 0.3) on either side of a text. */
+const NAME_STROKE = 0.15;
+/** Between a box and a name above or below it. */
+const NAME_GAP = 0.15;
+/** A cut name keeps at least this many letters. */
+const NAME_MIN = 3;
+
+/**
+ * A text's width without a canvas, on the safe side: a little wider per
+ * letter than common sans-serif fonts draw it, so a name estimated to fit does.
+ */
+export function estimateWidth(text, size) {
+  let em = 0;
+  for (const ch of Array.from(String(text ?? ''))) {
+    if (ch.codePointAt(0) >= 0x2e80) em += 1;
+    else if (/[\s.,:;'|!iljtfrI]/.test(ch)) em += 0.4;
+    else if (/[mwMW@…]/.test(ch)) em += 1;
+    else if (ch !== ch.toLowerCase()) em += 0.75;
+    else em += 0.62;
+  }
+  return em * size;
+}
+
+/** A name, then shorter and shorter with "…", down to NAME_MIN letters. */
+export function nameCuts(name) {
+  const chars = Array.from(String(name ?? ''));
+  const cuts = [chars.join('')];
+  for (let n = chars.length - 1; n >= NAME_MIN; n -= 1) {
+    const head = chars.slice(0, n).join('').trimEnd();
+    if (Array.from(head).length >= NAME_MIN) cuts.push(`${head}…`);
+  }
+  return cuts;
+}
+
+/** The box a text of `width` with its outline covers, starting at x on `baseline`. */
+function textBox(x, baseline, width, size) {
+  return {
+    x: x - NAME_STROKE * size,
+    y: baseline - NAME_ASCENT * size,
+    width: width + 2 * NAME_STROKE * size,
+    height: (NAME_ASCENT + NAME_DESCENT) * size,
+  };
+}
+
+function overlaps(a, b) {
+  return (
+    a.x < b.x + b.width - EPS &&
+    b.x < a.x + a.width - EPS &&
+    a.y < b.y + b.height - EPS &&
+    b.y < a.y + a.height - EPS
+  );
+}
+
+function contains(outer, inner) {
+  return (
+    inner.x >= outer.x - EPS &&
+    inner.y >= outer.y - EPS &&
+    inner.x + inner.width <= outer.x + outer.width + EPS &&
+    inner.y + inner.height <= outer.y + outer.height + EPS
+  );
+}
+
+function touchesCircle(rect, circle) {
+  const dx = Math.max(rect.x - circle.x, 0, circle.x - (rect.x + rect.width));
+  const dy = Math.max(rect.y - circle.y, 0, circle.y - (rect.y + rect.height));
+  return Math.hypot(dx, dy) < circle.r;
+}
+
+/**
+ * Where every name on the plan goes, in SVG coordinates: `{ rooms, places }`,
+ * Maps from id to `{ text, x, y, box, where }`. `text` is what is drawn (the
+ * name, or cut with "…"), `x`/`y` the start of its baseline, `box` what it
+ * covers together with a count or "?" after it, `where` one of `inside`,
+ * `above`, `below`, `corner` or `fallback`. `measure(text)` is a text's width
+ * at font size `size`. Computed once per layout: a state never moves a name,
+ * because the room for a count or "?" is kept from the start.
+ *
+ * 1. A place's full name at the top left inside its box, clear of the held
+ *    circle and the dot in its middle.
+ * 2. A room's name in the first free corner of its boxes, top left first.
+ * 3. The other place names inside, above or below their box; the spot that
+ *    shows most of the name wins, cut with "…" when it must be.
+ * 4. Nothing free: a room's name at its top left, a place's above its box,
+ *    cut to the box.
+ * Free means clear of other places' boxes, of names already placed and of
+ * sensors, and within the plan (a room's name: within the room).
+ */
+export function labelLayout(layout, view, size, measure = (text) => estimateWidth(text, size)) {
+  const s = size;
+  // A count or "?" follows the name in the same text: room for it from the start.
+  const reserve = NAME_PAD * s + Math.max(measure('?'), measure('9'));
+  const placeRects = new Map((layout?.places ?? []).map((p) => [p.id, boxToSvg(p.box)]));
+  const dots = (layout?.sensors ?? []).map((sensor) => ({
+    ...toSvg(sensor.x, sensor.y),
+    r: s * 0.45,
+  }));
+  // The "?" of an unknown floor in its top right corner.
+  const whole = layout?.floor?.box ? boxToSvg(layout.floor.box) : view;
+  const markWidth = measure('?');
+  const taken = [
+    textBox(whole.x + whole.width - NAME_PAD * s - markWidth, whole.y + NAME_TOP * s, markWidth, s),
+  ];
+  const rooms = new Map();
+  const places = new Map();
+
+  const make = (text, x, baseline, where) => {
+    const width = measure(text) + reserve;
+    return { text, x: round(x), y: round(baseline), where, box: textBox(x, baseline, width, s) };
+  };
+  const free = (spot, own, within = null) =>
+    contains(view, spot.box) &&
+    (!within || within.some((box) => contains(box, spot.box))) &&
+    ![...placeRects].some(([id, rect]) => id !== own && overlaps(rect, spot.box)) &&
+    !taken.some((box) => overlaps(box, spot.box)) &&
+    !dots.some((dot) => touchesCircle(spot.box, dot));
+  const choose = (texts, spots, ok) => {
+    for (const text of texts) {
+      for (const spot of spots) {
+        const found = spot(text);
+        if (found && ok(found)) return found;
+      }
+    }
+    return null;
+  };
+  // The longest cut that fits `width` with the room for a count, else the shortest.
+  const fitting = (name, width) => {
+    const cuts = nameCuts(name);
+    return cuts.find((text) => measure(text) + reserve <= width + EPS) ?? cuts.at(-1);
+  };
+
+  const inside = (rect) => (text) => {
+    const spot = make(text, rect.x + NAME_PAD * s, rect.y + NAME_TOP * s, 'inside');
+    const middle = {
+      x: rect.x + rect.width / 2,
+      y: rect.y + rect.height / 2,
+      // The circle's stroke, a little more than 2px at MIN_WIDTH_PX.
+      r: heldRadius(rect, s) + 0.1 * s,
+    };
+    return contains(rect, spot.box) && !touchesCircle(spot.box, middle) ? spot : null;
+  };
+  const outside = (rect, where) => (text) => {
+    const width = measure(text) + reserve;
+    const baseline =
+      where === 'above'
+        ? rect.y - (NAME_GAP + NAME_DESCENT) * s
+        : rect.y + rect.height + (NAME_GAP + NAME_ASCENT) * s;
+    // Wider than its box, it runs to the right, or to the left at the plan's edge.
+    const right = view.x + view.width - NAME_STROKE * s - width;
+    const x = Math.max(view.x + NAME_STROKE * s, Math.min(rect.x, right));
+    return make(text, x, baseline, where);
+  };
+  const corner = (box, right, bottom) => (text) => {
+    const width = measure(text) + reserve;
+    const x = right ? box.x + box.width - NAME_PAD * s - width : box.x + NAME_PAD * s;
+    const baseline = bottom
+      ? box.y + box.height - (NAME_TOP - NAME_ASCENT + NAME_DESCENT) * s
+      : box.y + NAME_TOP * s;
+    return make(text, x, baseline, 'corner');
+  };
+  const put = (map, id, spot) => {
+    map.set(id, spot);
+    taken.push(spot.box);
+  };
+
+  const rest = [];
+  for (const place of layout?.places ?? []) {
+    const rect = placeRects.get(place.id);
+    const spot = choose([String(place.name ?? '')], [inside(rect)], (f) => free(f, place.id));
+    if (spot) put(places, place.id, spot);
+    else rest.push(place);
+  }
+
+  for (const room of layout?.rooms ?? []) {
+    const boxes = (room.boxes ?? []).map(boxToSvg);
+    if (!boxes.length) continue;
+    const spots = boxes.flatMap((box) => [
+      corner(box, false, false),
+      corner(box, true, false),
+      corner(box, false, true),
+      corner(box, true, true),
+    ]);
+    let spot = choose(nameCuts(room.name), spots, (f) => free(f, null, boxes));
+    if (!spot) {
+      const first = boxes[0];
+      spot = corner(first, false, false)(fitting(room.name, first.width - 2 * NAME_PAD * s));
+      spot.where = 'fallback';
+    }
+    put(rooms, room.id, spot);
+  }
+
+  for (const place of rest) {
+    const rect = placeRects.get(place.id);
+    const spots = [inside(rect), outside(rect, 'above'), outside(rect, 'below')];
+    let spot = choose(nameCuts(place.name), spots, (f) => free(f, place.id));
+    if (!spot) {
+      // Cut to the box; above it, or below when only there no name lies.
+      const text = fitting(place.name, rect.width);
+      const above = outside(rect, 'above')(text);
+      const below = outside(rect, 'below')(text);
+      const clear = (f) => contains(view, f.box) && !taken.some((box) => overlaps(box, f.box));
+      spot = clear(above) || !clear(below) ? above : below;
+      spot.where = 'fallback';
+    }
+    put(places, place.id, spot);
+  }
+  return { rooms, places };
 }
 
 /**
@@ -989,6 +1214,13 @@ function label(text, x, y, size) {
   return node;
 }
 
+/** A tooltip with the full name: what is drawn may be cut with "…". */
+function titled(text) {
+  const node = svg('title');
+  node.textContent = String(text ?? '');
+  return node;
+}
+
 /** Grey diagonal lines `gap` apart: the fill of what is unknown. */
 function hatchPattern(id, gap) {
   const pattern = svg('pattern', {
@@ -1581,6 +1813,7 @@ export class SillyWalksCard extends Base {
   _buildPlan(layout, heat = null) {
     const view = viewBoxFor(layout);
     const size = fontSizeFor(view);
+    const names = labelLayout(layout, view, size, this._measurer(size));
     const classes = ['plan'];
     if (this._view !== 'live') classes.push('quiet');
     if (this._view === 'coverage') classes.push('coverage');
@@ -1616,14 +1849,13 @@ export class SillyWalksCard extends Base {
       const fill = svg('path', { class: 'room-fill', d: boxesPath(room.boxes) });
       fills.appendChild(fill);
       const group = svg('g', { class: 'room' });
-      group.appendChild(svg('path', { d: outlinePath(roomOutline(room.boxes)) }));
-      const first = room.boxes?.[0];
+      group.append(titled(room.name), svg('path', { d: outlinePath(roomOutline(room.boxes)) }));
+      const spot = names.rooms.get(room.id);
       let mark = null;
-      if (first) {
-        const rect = boxToSvg(first);
-        const text = label('', rect.x + size * 0.4, rect.y + size * 1.2, size);
+      if (spot) {
+        const text = label('', spot.x, spot.y, size);
         const name = svg('tspan', { class: 'name' });
-        name.textContent = room.name;
+        name.textContent = spot.text;
         mark = svg('tspan', { class: 'mark', dx: size * 0.4 });
         text.append(name, mark);
         group.appendChild(text);
@@ -1650,16 +1882,17 @@ export class SillyWalksCard extends Base {
       const group = svg('g', { class: 'place' });
       const node = svg('rect');
       setRect(node, rect);
-      // Name and count at the top left, like a room's: a dot or a held
-      // circle in the middle of the box does not cover them.
-      const text = label('', rect.x + size * 0.4, rect.y + size * 1.2, size);
+      // Name and count where labelLayout put them: clear of the held circle
+      // and the dot in the middle, of other places and names.
+      const spot = names.places.get(place.id);
+      const text = label('', spot.x, spot.y, size);
       const name = svg('tspan', { class: 'name' });
-      name.textContent = place.name;
+      name.textContent = spot.text;
       const count = svg('tspan', { class: 'count', dx: size * 0.4 });
       text.append(name, count);
-      group.append(node, text);
+      group.append(titled(place.name), node, text);
       places.appendChild(group);
-      const radius = Math.max(Math.min(rect.width, rect.height) * 0.3, size);
+      const radius = heldRadius(rect, size);
       const circle = svg('circle', { class: 'held', cx, cy, r: radius, visibility: 'hidden' });
       held.appendChild(circle);
       this._places.set(place.id, { group, count, circle });
@@ -1704,6 +1937,26 @@ export class SillyWalksCard extends Base {
     );
     this._svg = plan;
     return plan;
+  }
+
+  /**
+   * Text widths at font size `size` from a canvas in the card's font; none
+   * without a canvas, and labelLayout estimates them.
+   */
+  _measurer(size) {
+    let context = null;
+    try {
+      this._textCanvas ??= document.createElement('canvas');
+      context = this._textCanvas.getContext('2d');
+    } catch {
+      // No canvas: the estimate.
+    }
+    if (typeof context?.measureText !== 'function') return undefined;
+    const style = globalThis.getComputedStyle?.(this);
+    const family = style?.getPropertyValue('--ha-font-family-body')?.trim() || 'sans-serif';
+    // Measured large and scaled: small canvas fonts are rounded to whole pixels.
+    context.font = `100px ${family}`;
+    return (text) => (context.measureText(text).width / 100) * size;
   }
 
   /** In the coverage view a sensor is a toggle: only its cells, or all. */

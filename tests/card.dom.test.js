@@ -198,7 +198,7 @@ describe('drawing', () => {
     expect($(card, '.legend').textContent).toContain('Nicht gesehen, noch da');
     expect($(card, '.legend').textContent).toContain('Belegter Raum');
     expect($(card, '.legend').textContent).toContain(
-      'Unbekannt, kein Sensor verfügbar oder startet gerade',
+      'Unbekannt: kein Sensor verfügbar, gerade gestartet oder ein neuer Ort',
     );
   });
 
@@ -221,7 +221,7 @@ describe('drawing', () => {
         'No place occupied. Unknown: Bed. Whether somebody is on the floor is unknown.',
     );
     expect($(card, '.legend').textContent).toContain(
-      'Unknown, no sensor available or just started',
+      'Unknown: no sensor available, just started, or a new place',
     );
 
     // Known again: no hatching left.
