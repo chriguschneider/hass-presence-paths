@@ -162,7 +162,7 @@ describe('the switch in Setup', () => {
   it('is the last row, off from the start, with its words and a hidden sheet', () => {
     const { tab } = open(hassFor(), false);
     const row = humour(tab).closest('.row');
-    expect(row.textContent).toBe('I have no sense of humourPlain words only.');
+    expect(row.textContent).toBe('I have no sense of humourPlain words only, and no silly walks.');
     expect(humour(tab).checked).toBe(false);
     expect(sheet(tab).getAttribute('aria-hidden')).toBe('true');
     expect(sheet(tab).getAttribute('data-state')).toBe('open');
@@ -172,7 +172,7 @@ describe('the switch in Setup', () => {
 
   it('speaks German', () => {
     const { tab } = open(hassFor({ language: 'de' }), false);
-    expect(humour(tab).closest('.row').textContent).toBe('Ich verstehe keinen HumorNur klare Worte.');
+    expect(humour(tab).closest('.row').textContent).toBe('Ich verstehe keinen HumorNur klare Worte, und keine albernen Gänge.');
   });
 
   it('sends exactly the save command, at once, and laughs 0.8 s before it locks', async () => {
