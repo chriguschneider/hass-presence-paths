@@ -1,12 +1,19 @@
 // An invented flat for the card tests: a study and a bedroom, a desk and a
 // bed, two sensors. The messages follow websocket.py (layout_message and
 // state_message); no real home is behind any of it.
+import { CARD_VERSION } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
 
 export const LAYOUT = {
   type: 'layout',
+  version: CARD_VERSION,
   floor: { name: 'Flat', box: { x_from: 0, y_from: 0, x_to: 8, y_to: 5 } },
   rooms: [
-    { id: 'room_study', name: 'Study', boxes: [{ x_from: 0, y_from: 0, x_to: 4, y_to: 5 }] },
+    {
+      id: 'room_study',
+      name: 'Study',
+      boxes: [{ x_from: 0, y_from: 0, x_to: 4, y_to: 5 }],
+      sensors: ['sensor_study'],
+    },
     {
       id: 'room_bedroom',
       name: 'Bedroom',
@@ -14,6 +21,7 @@ export const LAYOUT = {
         { x_from: 4, y_from: 0, x_to: 8, y_to: 3 },
         { x_from: 4, y_from: 3, x_to: 6, y_to: 5 },
       ],
+      sensors: ['sensor_bedroom'],
     },
   ],
   places: [
@@ -48,7 +56,7 @@ export const LAYOUT = {
 /** Alex sits at the desk, the bed is held with nobody seen in it. */
 export const STATE = {
   type: 'state',
-  people: [{ id: 1, x: 1.2, y: 4.0, sensors: ['sensor_study'] }],
+  people: [{ id: 1, x: 1.2, y: 4.0, sensors: ['sensor_study'], room: 'room_study' }],
   floor: { count: 3, occupied: true },
   places: {
     place_desk: { count: 1, occupied: true },
@@ -98,21 +106,24 @@ export const HEAT = {
   ],
   coverage: {
     sensor_bedroom: [
-      [30, 20],
-      [60, 15],
+      [30, 20, 5],
+      [60, 15, 5],
     ],
     sensor_study: [
-      [10, 40],
-      [30, 20],
+      [10, 40, 5],
+      [30, 20, 5],
     ],
   },
 };
 
-/** Every cell of 0.1 m from (ixFrom, iyFrom) to (ixTo, iyTo), both included. */
-export function cellsIn(ixFrom, iyFrom, ixTo, iyTo) {
+/**
+ * Every cell of 0.1 m from (ixFrom, iyFrom) to (ixTo, iyTo), both included,
+ * with `seconds` each; 5 s make a cell's block seen on its own.
+ */
+export function cellsIn(ixFrom, iyFrom, ixTo, iyTo, seconds = 5) {
   const cells = [];
   for (let ix = ixFrom; ix <= ixTo; ix += 1) {
-    for (let iy = iyFrom; iy <= iyTo; iy += 1) cells.push([ix, iy]);
+    for (let iy = iyFrom; iy <= iyTo; iy += 1) cells.push([ix, iy, seconds]);
   }
   return cells;
 }
@@ -120,10 +131,15 @@ export function cellsIn(ixFrom, iyFrom, ixTo, iyTo) {
 /**
  * The flat with two more sensors for the coverage per room, in this order:
  * the study's, a hall sensor that names no room, the bedroom's, and one at
- * the door between both rooms that names both.
+ * the door between both rooms that names both. Every room is named by a
+ * sensor, so the engine lets the hall sensor see none of them.
  */
 export const LAYOUT_COVERAGE = {
   ...LAYOUT,
+  rooms: [
+    { ...LAYOUT.rooms[0], sensors: ['sensor_door', 'sensor_study'] },
+    { ...LAYOUT.rooms[1], sensors: ['sensor_bedroom', 'sensor_door'] },
+  ],
   sensors: [
     LAYOUT.sensors[0],
     { id: 'sensor_hall', name: 'Hall sensor', x: 2, y: 5, heading: 270, rooms: [] },
@@ -141,10 +157,10 @@ export const LAYOUT_COVERAGE = {
 
 /**
  * Coverage for LAYOUT_COVERAGE, in blocks of 3 cells. Study (40 x 50 cells):
- * its sensor saw the lower 24 rows (960 cells, 48 %), the hall sensor one
- * strip of 9 x 3 cells (27, 1 %), the door sensor one block of which one
- * column of 3 cells lies in the study (1 %); together 990 cells, 49 %. The
- * bedroom sensor's cell (30, 20) lies in the study, which it does not name.
+ * its sensor saw the lower 24 rows (960 cells, 48 %), the door sensor one
+ * block of which one column of 3 cells lies in the study (1 %); together 963
+ * cells, 48 %. The hall sensor's strip of 9 x 3 cells and the bedroom
+ * sensor's cell (30, 20) lie in the study, which they do not see.
  * Bedroom (1600 cells): its sensor saw the lower box (1200, 75 %), the door
  * sensor 6 cells of the upper box (1 %); together 1206 cells, 75 %.
  */
@@ -153,8 +169,8 @@ export const HEAT_COVERAGE = {
   coverage: {
     sensor_study: cellsIn(0, 0, 39, 23),
     sensor_hall: cellsIn(0, 45, 8, 47),
-    sensor_bedroom: [[30, 20], ...cellsIn(40, 0, 79, 29)],
-    sensor_door: [[40, 30]],
+    sensor_bedroom: [[30, 20, 5], ...cellsIn(40, 0, 79, 29)],
+    sensor_door: [[40, 30, 5]],
   },
 };
 
@@ -164,18 +180,25 @@ export const HEAT_OFF = { enabled: false };
 /** The answer of a heat map that has collected nothing yet. */
 export const HEAT_EMPTY = { enabled: true, since: '2027-01-02', cell_m: 0.1, cells: [], coverage: {} };
 
-/** A state message with the given people, no place occupied, a room where they are. */
+/**
+ * A state message with the given people, no place occupied. A person without
+ * `room` is in the room whose box they stand in, null outside every room; a
+ * test gives `room` itself for somebody the engine counts beside a room.
+ */
 export function stateWith(people) {
+  const inside = (p) =>
+    LAYOUT.rooms.find((room) =>
+      room.boxes.some((b) => p.x >= b.x_from && p.x <= b.x_to && p.y >= b.y_from && p.y <= b.y_to),
+    )?.id ?? null;
+  const placed = people.map((p) => ('room' in p ? p : { ...p, room: inside(p) }));
   const rooms = {};
   for (const room of LAYOUT.rooms) {
-    const count = people.filter((p) =>
-      room.boxes.some((b) => p.x >= b.x_from && p.x <= b.x_to && p.y >= b.y_from && p.y <= b.y_to),
-    ).length;
+    const count = placed.filter((p) => p.room === room.id).length;
     rooms[room.id] = { count, occupied: count > 0 };
   }
   return {
     type: 'state',
-    people,
+    people: placed,
     floor: { count: people.length, occupied: people.length > 0 },
     places: {
       place_desk: { count: 0, occupied: false },

@@ -68,15 +68,9 @@ export const TAP_PX = 44;
 export const COVERAGE_BLOCK_M = 0.3;
 /**
  * A sensor sees a block once the seconds of its cells add up to this:
- * docs/engine.md, section 6 ("Seen by"). Also what a cell counts when an
- * older server sends it without its seconds (it sent covered cells only).
+ * docs/engine.md, section 6 ("Seen by").
  */
 export const COVERAGE_SEEN_S = 5;
-/**
- * A card for one room draws people in it or at most this far beside it: the
- * margin of the room rule in docs/adr/0008-floor-rooms-sensors-places.md.
- */
-export const ROOM_MARGIN_M = 0.5;
 /** The device model of a room (entity.py, MODEL_ROOM); the form offers only those. */
 export const ROOM_MODEL = 'Room';
 const DOMAIN = 'silly_walks';
@@ -88,6 +82,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export const TEXTS = {
   en: {
     no_floor: 'Choose a floor in the card settings.',
+    version:
+      'The card and the integration have different versions. Reload the browser. ' +
+      'If that does not help, restart Home Assistant.',
     gone: 'The floor is not available. Trying again in 5 s.',
     error: 'No connection to the floor. Trying again in 5 s.',
     unauthorized: 'You may not see this floor.',
@@ -148,6 +145,9 @@ export const TEXTS = {
   },
   de: {
     no_floor: 'Wähle in den Karten-Einstellungen ein Stockwerk.',
+    version:
+      'Karte und Integration haben verschiedene Versionen. Lade den Browser neu. ' +
+      'Hilft das nicht, starte Home Assistant neu.',
     gone: 'Das Stockwerk ist nicht erreichbar. Neuer Versuch in 5 s.',
     error: 'Keine Verbindung zum Stockwerk. Neuer Versuch in 5 s.',
     unauthorized: 'Du darfst dieses Stockwerk nicht sehen.',
@@ -321,7 +321,7 @@ export function heldRadius(rect, size) {
 // Where the names of rooms and places go (issue #112). All in font sizes.
 /** From a box's left or right edge to its name inside. */
 const NAME_PAD = 0.4;
-/** From a box's top to the baseline of its name inside: where names always were. */
+/** From a box's top to the baseline of its name inside, and of the floor's "?". */
 const NAME_TOP = 1.2;
 /** Above and below the baseline, a text with its outline. */
 const NAME_ASCENT = 0.95;
@@ -735,10 +735,10 @@ export function editedConfig(config, value, hass) {
 }
 
 /**
- * A layout with only one room: the room, the places in it and the sensors
- * that name it (a sensor without rooms is left out). The floor has no box, so
- * the plan fits what is left, and carries the room's name, so every label
- * begins with it. Null when the layout has no such room.
+ * A layout with only one room: the room, the places in it and the sensors in
+ * its `sensors`, the ones the engine lets see it. The floor has no box, so the
+ * plan fits what is left, and carries the room's name, so every label begins
+ * with it. Null when the layout has no such room.
  */
 export function roomLayout(layout, roomId) {
   const room = (layout?.rooms ?? []).find((r) => r.id === roomId);
@@ -748,17 +748,14 @@ export function roomLayout(layout, roomId) {
     floor: { ...(layout.floor ?? {}), name: room.name, box: null },
     rooms: [room],
     places: (layout.places ?? []).filter((place) => place.room === roomId),
-    sensors: (layout.sensors ?? []).filter((sensor) => (sensor.rooms ?? []).includes(roomId)),
+    sensors: sensorsOfRoom(layout, room),
   };
 }
 
-/** Whether a plan point lies in a room or at most `margin` metres beside it. */
-export function nearRoom(room, x, y, margin = ROOM_MARGIN_M) {
-  return (room?.boxes ?? []).some((box) => {
-    const dx = Math.max(Math.min(box.x_from, box.x_to) - x, 0, x - Math.max(box.x_from, box.x_to));
-    const dy = Math.max(Math.min(box.y_from, box.y_to) - y, 0, y - Math.max(box.y_from, box.y_to));
-    return Math.hypot(dx, dy) <= margin + EPS;
-  });
+/** The sensors of the layout that are in a room's `sensors`, in the layout's order. */
+function sensorsOfRoom(layout, room) {
+  const ids = new Set(room?.sensors ?? []);
+  return (layout?.sensors ?? []).filter((sensor) => ids.has(sensor.id));
 }
 
 /** How many cells of `cellM` a coverage block of `blockM` is wide. */
@@ -791,13 +788,15 @@ export function roomHeat(heat, room) {
 /**
  * Merge one state message into the known people. Sensors skip a second now
  * and then; a person missing from the message keeps its dot (and its last
- * position) for up to `hold` ms, so dots do not blink.
+ * position and room) for up to `hold` ms, so dots do not blink. `room` is the
+ * room the engine counts the person in, null outside every room.
  */
 export function trackPeople(known, people, now, hold = HOLD_MS) {
   const next = new Map();
   for (const person of people ?? []) {
     const id = String(person.id);
-    next.set(id, { id, x: person.x, y: person.y, seen: now, missing: false });
+    const room = person.room ?? null;
+    next.set(id, { id, x: person.x, y: person.y, room, seen: now, missing: false });
   }
   for (const [id, person] of known ?? []) {
     if (!next.has(id) && now - person.seen <= hold) {
@@ -828,8 +827,8 @@ export function isRoomOccupied(state, roomId) {
 }
 
 /**
- * Whether a room of the state message is unknown (ADR-0008). A state without
- * `rooms` (an older server, a floor without rooms) has no unknown room.
+ * Whether a room of the state message is unknown (ADR-0008). A floor without
+ * rooms sends `rooms: {}` and has no unknown room.
  */
 export function isRoomUnknown(state, roomId) {
   const room = state?.rooms?.[roomId];
@@ -842,8 +841,9 @@ export function floorUnknown(state) {
 }
 
 /**
- * Ids of the places that are occupied with nobody drawn in their box: held
- * by the engine, "not seen, still there".
+ * Ids of the places that are occupied with nobody in their box: held by the
+ * engine, "not seen, still there". `people` are all of the floor, not only
+ * those drawn: a place may reach into the next room.
  */
 export function heldPlaces(layout, state, people) {
   const dots = [...(people ?? [])];
@@ -867,8 +867,8 @@ export function ariaText(texts, layout, state, people) {
   else if (count === 1) parts.push(texts.aria_one);
   else parts.push(format(texts.aria_many, { count }));
   const rooms = layout?.rooms ?? [];
-  // Only a state that has rooms speaks of them: an older one says what it said.
-  if (rooms.length && state?.rooms) {
+  // A floor without rooms does not speak of them.
+  if (rooms.length) {
     const full = rooms.filter((room) => isRoomOccupied(state, room.id)).map((room) => room.name);
     parts.push(
       full.length
@@ -1045,7 +1045,7 @@ export function coverageBlocks(coverage, cellM = CELL_M, blockM = COVERAGE_BLOCK
       const by = Math.floor(iy / factor);
       const key = `${bx},${by}`;
       const block = sums.get(key) ?? { at: [bx, by], n: 0 };
-      block.n += seconds ?? COVERAGE_SEEN_S;
+      block.n += seconds;
       sums.set(key, block);
     }
     blocks[id] = [...sums.values()].filter((b) => b.n >= COVERAGE_SEEN_S).map((b) => b.at);
@@ -1117,22 +1117,16 @@ export function coveragePercent(share) {
 
 /**
  * The coverage of each room, in the order of `rooms`: `{ room, all, sensors }`
- * with `sensors` as `[{ sensor, share }]` in the order of the layout. A sensor
- * counts in the rooms it names; one without rooms in every room in which it
- * saw something. What a sensor saw in a room it does not name is left out:
- * it is from before its rooms were chosen.
+ * with `sensors` as `[{ sensor, share }]` in the order of the layout. A room
+ * lists the sensors in its `sensors`, the ones the engine lets see it, also
+ * one that saw nothing yet. What another sensor saw in the room is left out:
+ * the engine does not count it there.
  */
 export function coverageByRoom(layout, rooms, coverage, cellM = CELL_M) {
-  const sensors = layout?.sensors ?? [];
   return (rooms ?? []).map((room) => {
-    const candidates = sensors.filter((s) => {
-      const named = s.rooms ?? [];
-      return !named.length || named.includes(room.id);
-    });
-    const result = roomCoverage(coverage, cellM, room, candidates.map((s) => s.id));
-    const listed = candidates
-      .filter((s) => (s.rooms ?? []).length || result.sensors[s.id] > 0)
-      .map((s) => ({ sensor: s, share: result.sensors[s.id] }));
+    const sensors = sensorsOfRoom(layout, room);
+    const result = roomCoverage(coverage, cellM, room, sensors.map((s) => s.id));
+    const listed = sensors.map((s) => ({ sensor: s, share: result.sensors[s.id] }));
     return { room, all: result.all, sensors: listed };
   });
 }
@@ -1531,7 +1525,10 @@ export class SillyWalksCard extends Base {
       this._people = new Map();
       this._setStatus('');
       this._render();
+      // Another version pauses the heat map; the right one brings it back.
+      this._syncHeat();
     } else if (message?.type === 'state') {
+      if (this._otherVersion()) return;
       this._applyState(message);
     } else if (message?.type === 'gone') {
       this._fail('gone');
@@ -1543,10 +1540,20 @@ export class SillyWalksCard extends Base {
   // HEAT_REFRESH_MS while one of them stays open. The live subscription goes
   // on beside it: it brings the layout.
 
+  /**
+   * Whether the layout comes from an integration of another version, for
+   * example on a page that stayed open during an update (ADR-0007, amendment
+   * of 2027-01-01). The card then draws none of its messages.
+   */
+  _otherVersion() {
+    return this._layout !== null && this._layout.version !== CARD_VERSION;
+  }
+
   _heatWanted() {
     return (
       this._connected &&
       this._view !== 'live' &&
+      !this._otherVersion() &&
       Boolean(this._config?.floor) &&
       typeof this._hass?.callWS === 'function'
     );
@@ -1660,7 +1667,7 @@ export class SillyWalksCard extends Base {
     this._roomKey = this._roomKeyOf(this._hass);
     const room = this._room();
     this._shown = this._layout;
-    let problem = this._config.floor ? room?.problem : 'no_floor';
+    let problem = !this._config.floor ? 'no_floor' : this._otherVersion() ? 'version' : room?.problem;
     if (!problem && room && this._layout) {
       this._shown = roomLayout(this._layout, room.id);
       if (!this._shown) problem = 'room_elsewhere';
@@ -1872,8 +1879,7 @@ export class SillyWalksCard extends Base {
 
   /**
    * Below the coverage plan: how much of each room shown was seen so far, and
-   * by which sensor. Sensors come from the whole layout, because one without
-   * rooms is not drawn in a room's plan but may have seen into the room.
+   * by which of the sensors in the room's `sensors`.
    */
   _buildRoomCoverage(texts, shown, heat) {
     const box = document.createElement('div');
@@ -2125,9 +2131,10 @@ export class SillyWalksCard extends Base {
     const layout = this._shown;
     const state = this._state;
     const room = this._config?.room ? layout.rooms[0] : null;
-    const people = [...this._people.values()].filter(
-      (person) => !room || nearRoom(room, person.x, person.y),
-    );
+    const everybody = [...this._people.values()];
+    // One room: the people the engine counts in it, whether they stand in its
+    // boxes or up to its margin beside them.
+    const people = room ? everybody.filter((person) => person.room === room.id) : everybody;
     const drawn = new Set(people.map((person) => person.id));
 
     for (const [id, nodes] of this._rooms) {
@@ -2150,7 +2157,7 @@ export class SillyWalksCard extends Base {
     const floorIsUnknown = room ? isRoomUnknown(state, room.id) : floorUnknown(state);
     this._floorUnknown.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
     this._floorMark.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
-    const held = new Set(heldPlaces(layout, state, people));
+    const held = new Set(heldPlaces(layout, state, everybody));
     for (const [id, nodes] of this._places) {
       nodes.circle.setAttribute('visibility', held.has(id) ? 'visible' : 'hidden');
     }

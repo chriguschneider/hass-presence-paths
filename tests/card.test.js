@@ -43,10 +43,8 @@ import {
   isRoomUnknown,
   isUnknown,
   outlinePath,
-  nearRoom,
   percentile,
   rampGradient,
-  ROOM_MARGIN_M,
   roomCells,
   roomCoverage,
   roomHeat,
@@ -69,6 +67,7 @@ import {
   nameCuts,
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
 import {
+  cellsIn,
   HEAT,
   HEAT_COVERAGE,
   HEAT_EMPTY,
@@ -339,9 +338,30 @@ describe('config, room', () => {
 });
 
 describe('one room', () => {
-  /** The flat with a hallway, a place in no room and two odd sensors. */
+  /**
+   * The flat with a place in no room, a door sensor that names both rooms, a
+   * sensor without rooms, and two more rooms: a hall that no sensor names,
+   * which the engine gives the sensor without rooms, and an attic that no
+   * sensor sees. `sensors` of the rooms as websocket.py resolves them.
+   */
   function flat() {
     const layout = structuredClone(LAYOUT);
+    layout.rooms[0].sensors = ['sensor_door', 'sensor_study'];
+    layout.rooms[1].sensors = ['sensor_bedroom', 'sensor_door'];
+    layout.rooms.push(
+      {
+        id: 'room_hall',
+        name: 'Hall',
+        boxes: [{ x_from: 8, y_from: 0, x_to: 10, y_to: 5 }],
+        sensors: ['sensor_any'],
+      },
+      {
+        id: 'room_attic',
+        name: 'Attic',
+        boxes: [{ x_from: 10, y_from: 0, x_to: 12, y_to: 5 }],
+        sensors: [],
+      },
+    );
     layout.places.push({
       id: 'place_chair',
       name: 'Chair',
@@ -356,7 +376,7 @@ describe('one room', () => {
     return layout;
   }
 
-  it('keeps the room, its places and the sensors that name it', () => {
+  it('keeps the room, its places and the sensors of its `sensors`, in the layout order', () => {
     const study = roomLayout(flat(), 'room_study');
     expect(study.rooms.map((r) => r.id)).toEqual(['room_study']);
     expect(study.places.map((p) => p.id)).toEqual(['place_desk']);
@@ -364,6 +384,29 @@ describe('one room', () => {
     const bedroom = roomLayout(flat(), 'room_bedroom');
     expect(bedroom.places.map((p) => p.id)).toEqual(['place_bed']);
     expect(bedroom.sensors.map((s) => s.id)).toEqual(['sensor_bedroom', 'sensor_door']);
+  });
+
+  it('takes a sensor without rooms where the engine lets it see, and none for an unseen room', () => {
+    expect(roomLayout(flat(), 'room_hall').sensors.map((s) => s.id)).toEqual(['sensor_any']);
+    const attic = roomLayout(flat(), 'room_attic');
+    expect(attic.sensors).toEqual([]);
+    // Nothing but the room: its boxes and the margin.
+    expect(viewBoxFor(attic)).toEqual({ x: 9.5, y: -5.5, width: 3, height: 6 });
+  });
+
+  it('lists the sensors of the room only, in the coverage too', () => {
+    const layout = flat();
+    const coverage = {
+      // All of the hall and the attic seen, but only sensor_any sees the hall.
+      sensor_any: [...cellsIn(80, 0, 119, 49)],
+      sensor_study: [...cellsIn(80, 0, 99, 49)],
+    };
+    const [hall, attic] = coverageByRoom(layout, layout.rooms.slice(2), coverage, 0.1);
+    expect(hall.sensors.map(({ sensor, share }) => [sensor.id, share])).toEqual([['sensor_any', 1]]);
+    expect(hall.all).toBe(1);
+    // No sensor sees the attic: what was seen in it does not count.
+    expect(attic.sensors).toEqual([]);
+    expect(attic.all).toBe(0);
   });
 
   it('drops the floor box and names the plan after the room', () => {
@@ -375,7 +418,7 @@ describe('one room', () => {
   });
 
   it('has no layout for a room it does not know', () => {
-    expect(roomLayout(flat(), 'room_attic')).toBeNull();
+    expect(roomLayout(flat(), 'room_cellar')).toBeNull();
     expect(roomLayout(null, 'room_study')).toBeNull();
   });
 
@@ -384,20 +427,6 @@ describe('one room', () => {
     const before = structuredClone(layout);
     roomLayout(layout, 'room_study');
     expect(layout).toEqual(before);
-  });
-
-  it('counts people in the room or at most 0.5 m beside it', () => {
-    const bedroom = LAYOUT.rooms[1];
-    expect(ROOM_MARGIN_M).toBe(0.5);
-    expect(nearRoom(bedroom, 7, 1)).toBe(true);
-    expect(nearRoom(bedroom, 5.5, 4.5)).toBe(true);
-    expect(nearRoom(bedroom, 3.5, 1)).toBe(true);
-    expect(nearRoom(bedroom, 3.4, 1)).toBe(false);
-    // Beside the notch of the L: 0.5 m right of its upper box.
-    expect(nearRoom(bedroom, 6.5, 4.5)).toBe(true);
-    expect(nearRoom(bedroom, 7, 4.5)).toBe(false);
-    // Diagonally off a corner: the distance, not the box grown by 0.5 m.
-    expect(nearRoom(bedroom, 8.4, -0.4)).toBe(false);
   });
 
   it('keeps only the cells whose middle lies in the room', () => {
@@ -410,7 +439,13 @@ describe('one room', () => {
       [31, 20],
       [32, 20],
     ]);
-    expect(heat.coverage).toEqual({ sensor_bedroom: [[30, 20]], sensor_study: [[10, 40], [30, 20]] });
+    expect(heat.coverage).toEqual({
+      sensor_bedroom: [[30, 20, 5]],
+      sensor_study: [
+        [10, 40, 5],
+        [30, 20, 5],
+      ],
+    });
     // The legend's longest stay is the study's.
     expect(heatSummary(heat.cells).maxStay).toBe(600);
     expect(heat.since).toBe(HEAT.since);
@@ -514,12 +549,12 @@ describe('coverage blocks', () => {
   it('joins cells to blocks of 0.3 m, negative ones too', () => {
     const coverage = {
       a: [
-        [0, 0],
-        [2, 2],
-        [3, 0],
-        [-1, -1],
-        [-3, -3],
-        [-4, 0],
+        [0, 0, 5],
+        [2, 2, 5],
+        [3, 0, 5],
+        [-1, -1, 5],
+        [-3, -3, 5],
+        [-4, 0, 5],
       ],
     };
     const { cellM, coverage: blocks } = coverageBlocks(coverage, 0.1);
@@ -535,10 +570,10 @@ describe('coverage blocks', () => {
   it('counts a sensor once per block, however many of its cells it saw', () => {
     const coverage = {
       a: [
-        [0, 0],
-        [1, 1],
+        [0, 0, 5],
+        [1, 1, 5],
       ],
-      b: [[2, 2]],
+      b: [[2, 2, 5]],
     };
     const { cellM, coverage: blocks } = coverageBlocks(coverage, 0.1);
     const bounds = cellBounds({ x: 0, y: -0.3, width: 0.3, height: 0.3 }, cellM);
@@ -549,7 +584,7 @@ describe('coverage blocks', () => {
   });
 
   it('keeps cells as they are when they are as large as a block', () => {
-    const { cellM, coverage: blocks } = coverageBlocks({ a: [[-1, 5]] }, 0.3);
+    const { cellM, coverage: blocks } = coverageBlocks({ a: [[-1, 5, 5]] }, 0.3);
     expect(cellM).toBeCloseTo(0.3);
     expect(blocks.a).toEqual([[-1, 5]]);
   });
@@ -580,10 +615,6 @@ describe('coverage blocks', () => {
     const coverage = { a: [[-1, -1, 2], [-3, -3, 3], [-4, -1, 4]] };
     expect(coverageBlocks(coverage, 0.1).coverage.a).toEqual([[-1, -1]]);
   });
-
-  it('counts a cell without its seconds as seen, as an older server sends them', () => {
-    expect(coverageBlocks({ a: [[0, 0], [5, 5, 1]] }, 0.1).coverage.a).toEqual([[0, 0]]);
-  });
 });
 
 describe('coverage per room', () => {
@@ -594,7 +625,7 @@ describe('coverage per room', () => {
     // 6 x 6 cells; the sensor's cell (1, 1) and (1, 4) make blocks (0, 0) and (0, 1).
     const square = room('a', box(0, 0, 0.6, 0.6));
     expect(roomCells(square, 0.1)).toHaveLength(36);
-    const result = roomCoverage({ s: [[1, 1], [1, 4]] }, 0.1, square, ['s']);
+    const result = roomCoverage({ s: [[1, 1, 5], [1, 4, 5]] }, 0.1, square, ['s']);
     expect(result.all).toBe(0.5);
     expect(result.sensors).toEqual({ s: 0.5 });
   });
@@ -603,36 +634,41 @@ describe('coverage per room', () => {
     const shape = room('l', box(0, 0, 0.6, 0.3), box(0, 0.3, 0.3, 0.6));
     expect(roomCells(shape, 0.1)).toHaveLength(27);
     // Block (1, 1) lies in the notch of the L: nothing of the room.
-    expect(roomCoverage({ s: [[4, 4]] }, 0.1, shape, ['s']).all).toBe(0);
-    expect(roomCoverage({ s: [[0, 0]] }, 0.1, shape, ['s']).all).toBeCloseTo(1 / 3);
+    expect(roomCoverage({ s: [[4, 4, 5]] }, 0.1, shape, ['s']).all).toBe(0);
+    expect(roomCoverage({ s: [[0, 0, 5]] }, 0.1, shape, ['s']).all).toBeCloseTo(1 / 3);
   });
 
   it('counts a cell of overlapping boxes once', () => {
     const overlap = room('o', box(0, 0, 0.6, 0.6), box(0.3, 0, 0.9, 0.6));
     expect(roomCells(overlap, 0.1)).toHaveLength(54);
-    const result = roomCoverage({ s: [[0, 0], [0, 3]] }, 0.1, overlap, ['s']);
+    const result = roomCoverage({ s: [[0, 0, 5], [0, 3, 5]] }, 0.1, overlap, ['s']);
     expect(result.all).toBeCloseTo(1 / 3);
   });
 
   it('works on negative coordinates', () => {
     const west = room('w', box(-0.6, -0.3, 0, 0));
     expect(roomCells(west, 0.1)).toHaveLength(18);
-    expect(roomCoverage({ s: [[-1, -1]] }, 0.1, west, ['s']).all).toBe(0.5);
-    expect(roomCoverage({ s: [[-1, -1], [-4, -2]] }, 0.1, west, ['s']).all).toBe(1);
+    expect(roomCoverage({ s: [[-1, -1, 5]] }, 0.1, west, ['s']).all).toBe(0.5);
+    expect(roomCoverage({ s: [[-1, -1, 5], [-4, -2, 5]] }, 0.1, west, ['s']).all).toBe(1);
   });
 
   it('counts a block across the edge of two rooms in both, as the picture draws it', () => {
     const left = room('left', box(0, 0, 0.4, 0.3));
     const right = room('right', box(0.4, 0, 0.9, 0.3));
     // Cell (5, 0) lies in the right room; its block holds cells 3 to 5.
-    const coverage = { s: [[5, 0]] };
+    const coverage = { s: [[5, 0, 5]] };
     expect(roomCoverage(coverage, 0.1, left, ['s']).all).toBe(3 / 12);
     expect(roomCoverage(coverage, 0.1, right, ['s']).all).toBe(6 / 15);
   });
 
   it('counts a cell seen by several sensors once in all', () => {
     const square = room('a', box(0, 0, 0.6, 0.6));
-    const result = roomCoverage({ s: [[0, 0]], t: [[0, 0], [4, 4]] }, 0.1, square, ['s', 't']);
+    const result = roomCoverage(
+      { s: [[0, 0, 5]], t: [[0, 0, 5], [4, 4, 5]] },
+      0.1,
+      square,
+      ['s', 't'],
+    );
     expect(result.sensors).toEqual({ s: 0.25, t: 0.5 });
     expect(result.all).toBe(0.5);
   });
@@ -642,7 +678,7 @@ describe('coverage per room', () => {
       all: 0,
       sensors: { s: 0 },
     });
-    expect(roomCoverage({ s: [[0, 0]] }, 0.1, room('none'), ['s']).all).toBe(0);
+    expect(roomCoverage({ s: [[0, 0, 5]] }, 0.1, room('none'), ['s']).all).toBe(0);
   });
 
   it('agrees with the picture on blocks whose seconds add up', () => {
@@ -664,7 +700,7 @@ describe('coverage per room', () => {
     expect(coveragePercent(999 / 1000)).toBe(99);
   });
 
-  it('lists the sensors of each room, and one without rooms where it saw something', () => {
+  it('lists the sensors in each room’s `sensors`, and only their cells count', () => {
     const rows = coverageByRoom(LAYOUT_COVERAGE, LAYOUT_COVERAGE.rooms, HEAT_COVERAGE.coverage, 0.1);
     const text = rows.map(({ room, all, sensors }) => [
       room.name,
@@ -674,10 +710,9 @@ describe('coverage per room', () => {
     expect(text).toEqual([
       [
         'Study',
-        49,
+        48,
         [
           ['Study sensor', 48],
-          ['Hall sensor', 1],
           ['Door sensor', 1],
         ],
       ],
@@ -692,10 +727,17 @@ describe('coverage per room', () => {
     ]);
   });
 
-  it('has no sensor for a room nobody names or saw into', () => {
-    const hall = room('room_hall', box(8, 0, 10, 5));
+  it('has no sensor for a room no sensor sees, whatever was seen in it', () => {
+    const hall = { ...room('room_hall', box(0, 4.5, 0.9, 4.8)), sensors: [] };
     const [row] = coverageByRoom(LAYOUT_COVERAGE, [hall], HEAT_COVERAGE.coverage, 0.1);
     expect(row.sensors).toEqual([]);
+    expect(row.all).toBe(0);
+  });
+
+  it('lists a sensor in the room’s `sensors` that has seen nothing yet', () => {
+    const hall = { ...room('room_hall', box(8, 0, 10, 5)), sensors: ['sensor_hall'] };
+    const [row] = coverageByRoom(LAYOUT_COVERAGE, [hall], HEAT_COVERAGE.coverage, 0.1);
+    expect(row.sensors.map(({ sensor, share }) => [sensor.id, share])).toEqual([['sensor_hall', 0]]);
   });
 });
 
@@ -1053,11 +1095,7 @@ describe('aria text', () => {
     );
   });
 
-  it('says nothing of rooms without rooms in the state or the layout', () => {
-    const { rooms: _, ...older } = STATE;
-    expect(ariaText(TEXTS.en, LAYOUT, older, [])).toBe(
-      'Plan of Flat. Nobody seen. Occupied: Desk, Bed.',
-    );
+  it('says nothing of rooms on a floor without rooms', () => {
     const bare = { ...LAYOUT, rooms: [] };
     expect(ariaText(TEXTS.en, bare, { ...STATE, rooms: {} }, [])).toBe(
       'Plan of Flat. Nobody seen. Occupied: Desk, Bed.',
@@ -1140,6 +1178,16 @@ describe('people over missing messages', () => {
     expect(known.has('7')).toBe(true);
     known = trackPeople(known, [], 6001);
     expect(known.has('7')).toBe(false);
+  });
+
+  it('keeps the last room of a person missing for a moment, and takes the next one', () => {
+    let known = trackPeople(new Map(), [{ id: 7, x: 1, y: 1, room: 'room_study' }], 0);
+    known = trackPeople(known, [], 1000);
+    expect(known.get('7')).toMatchObject({ room: 'room_study', missing: true });
+    known = trackPeople(known, [{ id: 7, x: 5, y: 1, room: 'room_bedroom' }], 2000);
+    expect(known.get('7').room).toBe('room_bedroom');
+    known = trackPeople(known, [{ id: 7, x: 9, y: 1, room: null }], 3000);
+    expect(known.get('7').room).toBeNull();
   });
 
   it('holds for HOLD_MS, which is 3 s', () => {
@@ -1251,7 +1299,7 @@ describe('names on the plan', () => {
     const study = rooms.get('study');
     expect(study.text).toBe('Study');
     expect(study.where).toBe('corner');
-    // Not at the top left, where it was before.
+    // Not at the top left of the room, where the desk is.
     expect(study.x === round(size * 0.4) && study.y === round(-3 + size * 1.2)).toBe(false);
   });
 
