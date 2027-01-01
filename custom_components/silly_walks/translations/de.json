@@ -1,5 +1,8 @@
 {
   "config": {
+    "initiate_flow": {
+      "user": "Stockwerk hinzufügen"
+    },
     "step": {
       "user": {
         "title": "Stockwerk hinzufügen",
@@ -29,12 +32,12 @@
           "door": "Solange die Tür zu ist, nachdem jemand gesehen wurde, kann niemand das Stockwerk ungesehen verlassen: es bleibt belegt, höchstens 12 Stunden.",
           "people": "Ihre Handys sagen, wie viele Personen zu Hause sind. Damit wird ein Ort auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Leer lassen, um das auszuschalten.",
           "guests": "Ein input_boolean oder binary_sensor. Einschalten, solange Gäste oder Kinder ohne Handy da sind: dann werden die Handys nicht gefragt, und Orte werden nicht leer, weil scheinbar niemand zu Hause ist.",
-          "heat_map": "Speichert für jede Stelle von 10 cm, wie lange sich jemand dort aufhielt, wie oft jemand durchging und welche Sensoren jemanden sahen: nur Summen, keine Zeiten, keine Wege, keine Namen. Sie bleibt auf diesem Gerät und wird auf der Kartenkarte gezeigt. Ausschalten löscht sie."
+          "heat_map": "Speichert für jede Stelle von 10 cm, wie lange sich jemand dort aufhielt, wie oft jemand durchging und welche Sensoren jemanden sahen: nur Summen, keine Zeiten, keine Wege, keine Namen. Sie bleibt auf diesem Gerät. Die Silly-Walks-Karte auf einem Dashboard zeigt sie. Ausschalten löscht sie."
         }
       },
       "floor_outside": {
         "title": "Orte ausserhalb des Stockwerks",
-        "description": "Diese Orte liegen nicht ganz im neuen Rechteck des Stockwerks: {places}. Sichtungen ausserhalb des Stockwerks werden verworfen, diese Teile sehen also nie jemanden. Absenden, um das Stockwerk trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
+        "description": "Diese Orte liegen nicht ganz im neuen Rechteck des Stockwerks: {places}. Sichtungen ausserhalb des Stockwerks werden verworfen, diese Teile sehen also nie jemanden. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
       }
     },
     "error": {
@@ -76,7 +79,7 @@
         },
         "details": {
           "title": "Wo der Sensor ist",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben. Die [Anleitung]({setup_url}) zeigt, wie man das misst und prüft.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. 0 Grad schaut nach rechts, 90 nach oben. Die [Anleitung]({setup_url}) zeigt, wie man das misst und prüft.\n\nIgnorierte Rechtecke: Sichtungen dieses Sensors in diesen Rechtecken werden verworfen: Spiegelungen und Dinge, die mitten in einem Raum wie eine Person aussehen. Was hinter einer Wand liegt, lassen die Räume weg. Die Liste zeigt ein Rechteck als x von · y von · x bis · y bis.",
           "data": {
             "name": "Name",
             "x": "Position x",
@@ -89,8 +92,7 @@
           "data_description": {
             "heading": "Grad, im Gegenuhrzeigersinn: 0 schaut nach rechts, 90 nach oben.",
             "dx": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
-            "dy": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt.",
-            "ignore": "Sichtungen dieses Sensors in diesen Rechtecken werden verworfen: Spiegelungen und Dinge, die mitten in einem Raum wie eine Person aussehen. Was hinter einer Wand liegt, lassen die Räume weg."
+            "dy": "Zuerst 0 lassen. Die Anleitung zeigt, wie man es mit einem Testort bestimmt."
           }
         },
         "rooms": {
@@ -168,11 +170,11 @@
         },
         "outside_floor": {
           "title": "Ausserhalb des Stockwerks",
-          "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, dieser Teil des Orts sieht also nie jemanden. Absenden, um ihn trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
+          "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, dieser Teil des Orts sieht also nie jemanden. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
         },
         "across_rooms": {
           "title": "Über mehrere Räume",
-          "description": "Das Rechteck von {place} liegt nicht ganz in einem Raum. Der Ort gehört zu {room}, dem Raum, der am meisten davon abdeckt, und die Sensoren, die {room} sehen, decken ihn ab. Absenden, um ihn trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
+          "description": "Das Rechteck von {place} liegt nicht ganz in einem Raum. Der Ort gehört zu {room}, dem Raum, der am meisten davon abdeckt, und die Sensoren, die {room} sehen, decken ihn ab. Ein Teil mehr als 0,5 m ausserhalb jedes Raums macht den Ort unbekannt, weil dort kein Sensor ihn sieht. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
         }
       },
       "error": {
@@ -197,7 +199,7 @@
       "step": {
         "user": {
           "title": "Raum hinzufügen",
-          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke.",
+          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Die Liste zeigt ein Rechteck als x von · y von · x bis · y bis.",
           "data": {
             "name": "Name",
             "boxes": "Rechtecke"
@@ -205,7 +207,7 @@
         },
         "reconfigure": {
           "title": "Raum ändern",
-          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke.",
+          "description": "Meter wie auf einem Plan von oben. Räume bestimmen, was für einen Sensor zählt. Sie grenzen ohne Lücken aneinander, eine Wand gehört zu einem von ihnen, und auch Gänge brauchen einen Raum. Ein Raum, der kein Rechteck ist, etwa ein L-förmiger, braucht zwei Rechtecke. Die Liste zeigt ein Rechteck als x von · y von · x bis · y bis.",
           "data": {
             "name": "Name",
             "boxes": "Rechtecke"
@@ -213,7 +215,7 @@
         },
         "room_overlaps": {
           "title": "Räume überlappen sich",
-          "description": "{room} überlappt {rooms}. Wo sich Räume überlappen, zählt eine Sichtung für beide, und es ist unklar, in welchem Raum ein Ort liegt. Räume sollen ohne Lücken aneinandergrenzen, und eine Wand gehört zu einem von ihnen. Senden speichert den Raum trotzdem, oder schliesse diesen Dialog, um nichts zu speichern."
+          "description": "{room} überlappt {rooms}. Wo sich Räume überlappen, zählt eine Sichtung für beide, und es ist unklar, in welchem Raum ein Ort liegt. Räume sollen ohne Lücken aneinandergrenzen, und eine Wand gehört zu einem von ihnen. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
         }
       },
       "error": {

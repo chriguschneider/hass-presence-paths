@@ -59,6 +59,11 @@ release notes.
   automation must not act while a sensor is missing, add the condition
   `sensors_missing` = 0. After a start, places wait up to
   90 s for a sensor that does not connect; requires restart.
+- **Clearer forms and buttons:** the button for a new floor is called *Add
+  floor* (not *Add hub*), and the buttons on the page of the integration stand
+  in the order room, sensor, place. The help for *Ignore boxes* is now shown,
+  boxes say how to read their list, and the follow-up pages no longer name a
+  button that Home Assistant may rename; requires restart.
 - **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
   requires restart.
 

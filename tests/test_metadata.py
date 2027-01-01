@@ -115,6 +115,15 @@ def test_translation_key_parity() -> None:
         assert not extra, f"{lang}.json has extra keys not in en.json: {sorted(extra)}"
 
 
+def test_no_text_names_the_submit_button() -> None:
+    """The name of the button is Home Assistant's and can change."""
+    files = [COMPONENT / "strings.json", *(COMPONENT / "translations").glob("*.json")]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for word in ("Submit", "Absenden", "Senden"):
+            assert word not in text, f"{path.name} names the button: {word}"
+
+
 def test_hacs_json_is_valid() -> None:
     hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
     assert hacs["name"]

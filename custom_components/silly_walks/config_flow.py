@@ -204,10 +204,11 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
+        # Home Assistant shows the buttons in this order (ADR-0008).
         return {
+            SUBENTRY_ROOM: RoomSubentryFlow,
             SUBENTRY_SENSOR: SensorSubentryFlow,
             SUBENTRY_PLACE: PlaceSubentryFlow,
-            SUBENTRY_ROOM: RoomSubentryFlow,
         }
 
     async def async_step_user(

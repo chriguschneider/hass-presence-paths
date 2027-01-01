@@ -7,6 +7,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.silly_walks.config_flow import IntegrationConfigFlow
 from custom_components.silly_walks.const import CONF_HEAT_MAP, DOMAIN
 
 
@@ -47,6 +48,12 @@ async def test_a_renamed_floor_is_compared_by_its_title(hass: HomeAssistant) -> 
     again = await _add_floor(hass, "Attic")
     assert again["type"] is FlowResultType.ABORT
     assert again["reason"] == "already_configured"
+
+
+def test_subentry_types_come_in_the_order_of_adr_0008() -> None:
+    """Home Assistant shows the buttons in this order: room, sensor, place."""
+    types = IntegrationConfigFlow.async_get_supported_subentry_types(None)
+    assert list(types) == ["room", "sensor", "place"]
 
 
 async def _reconfigure(hass: HomeAssistant, entry_id: str):

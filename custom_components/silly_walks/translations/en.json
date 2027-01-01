@@ -1,5 +1,8 @@
 {
   "config": {
+    "initiate_flow": {
+      "user": "Add floor"
+    },
     "step": {
       "user": {
         "title": "Add a floor",
@@ -29,12 +32,12 @@
           "door": "While the door is closed after someone was seen, nobody can leave the floor unseen: it stays occupied, for up to 12 hours.",
           "people": "Their phones tell how many people are at home. With them, a place also empties when nobody is home, or when everyone at home is seen elsewhere. Leave empty to switch that off.",
           "guests": "An input_boolean or binary_sensor. Switch it on while guests or children without a phone are here: then the phones are not asked, and places do not empty because nobody seems to be home.",
-          "heat_map": "Keeps, for every spot of 10 cm, how long somebody stayed there, how often somebody walked through and which sensors saw somebody: sums only, no times, no paths, no names. It stays on this device and is shown on the map card. Switching it off deletes it."
+          "heat_map": "Keeps, for every spot of 10 cm, how long somebody stayed there, how often somebody walked through and which sensors saw somebody: sums only, no times, no paths, no names. It stays on this device. The Silly Walks card on a dashboard shows it. Switching it off deletes it."
         }
       },
       "floor_outside": {
         "title": "Places outside the floor",
-        "description": "These places are not completely inside the new box of the floor: {places}. Sightings outside the floor's box are dropped, so those parts never see anybody. Submit to save the floor anyway, or close this dialog to save nothing."
+        "description": "These places are not completely inside the new box of the floor: {places}. Sightings outside the floor's box are dropped, so those parts never see anybody. Save it anyway with the button below, or close this dialog to save nothing."
       }
     },
     "error": {
@@ -76,7 +79,7 @@
         },
         "details": {
           "title": "Where the sensor is",
-          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up. The [setup guide]({setup_url}) shows how to measure and check this.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. 0 degrees looks right, 90 looks up. The [setup guide]({setup_url}) shows how to measure and check this.\n\nIgnore boxes: sightings of this sensor inside these boxes are dropped: reflections, and things that look like a person in the middle of a room. What lies behind a wall is left out by the rooms. The list shows a box as x from · y from · x to · y to.",
           "data": {
             "name": "Name",
             "x": "Position x",
@@ -89,8 +92,7 @@
           "data_description": {
             "heading": "Degrees, counter-clockwise: 0 looks right, 90 looks up.",
             "dx": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
-            "dy": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
-            "ignore": "Sightings of this sensor inside these boxes are dropped: reflections, and things that look like a person in the middle of a room. What lies behind a wall is left out by the rooms."
+            "dy": "Leave 0 at first. The setup guide shows how to work it out with a test place."
           }
         },
         "rooms": {
@@ -168,11 +170,11 @@
         },
         "outside_floor": {
           "title": "Outside the floor",
-          "description": "The box of {place} is not completely inside the floor's box. Sightings outside the floor's box are dropped, so that part of the place never sees anybody. Submit to save it anyway, or close this dialog to save nothing."
+          "description": "The box of {place} is not completely inside the floor's box. Sightings outside the floor's box are dropped, so that part of the place never sees anybody. Save it anyway with the button below, or close this dialog to save nothing."
         },
         "across_rooms": {
           "title": "Across rooms",
-          "description": "The box of {place} is not completely inside one room. It belongs to {room}, the room that covers most of it, and the sensors that see {room} cover it. Submit to save it anyway, or close this dialog to save nothing."
+          "description": "The box of {place} is not completely inside one room. It belongs to {room}, the room that covers most of it, and the sensors that see {room} cover it. A part more than 0.5 m outside every room makes the place unknown, because no sensor sees it there. Save it anyway with the button below, or close this dialog to save nothing."
         }
       },
       "error": {
@@ -197,7 +199,7 @@
       "step": {
         "user": {
           "title": "Add a room",
-          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes.",
+          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes. The list shows a box as x from · y from · x to · y to.",
           "data": {
             "name": "Name",
             "boxes": "Boxes"
@@ -205,7 +207,7 @@
         },
         "reconfigure": {
           "title": "Change the room",
-          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes.",
+          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes. The list shows a box as x from · y from · x to · y to.",
           "data": {
             "name": "Name",
             "boxes": "Boxes"
@@ -213,7 +215,7 @@
         },
         "room_overlaps": {
           "title": "Rooms overlap",
-          "description": "{room} overlaps {rooms}. Where rooms overlap, a sighting counts for both, and which room holds a place is unclear. Rooms should touch each other without gaps, and a wall belongs to one of them. Submit to save it anyway, or close this dialog to save nothing."
+          "description": "{room} overlaps {rooms}. Where rooms overlap, a sighting counts for both, and which room holds a place is unclear. Rooms should touch each other without gaps, and a wall belongs to one of them. Save it anyway with the button below, or close this dialog to save nothing."
         }
       },
       "error": {
