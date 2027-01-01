@@ -127,3 +127,37 @@ describe('Saved in Setup', () => {
     expect(said(line.nextElementSibling, 'margin-top')).toEqual(['var(--s3)']);
   });
 });
+
+describe('the frame and the content in the middle', () => {
+  const draw = (narrow = false) => {
+    document.body.className = narrow ? 'narrow' : '';
+    document.body.innerHTML = '<div class="frame"><div class="middle"><div class="content"></div></div></div>';
+    return [document.querySelector('.frame'), document.querySelector('.content')];
+  };
+  /** The declarations of the rule whose selector is `selector`, from the text. */
+  const block = (selector) => STYLE.split('}').find((part) => part.includes(`\n${selector} {`)) ?? '';
+
+  it('keep the content at --page-width and centre it', () => {
+    const [, content] = draw();
+    expect(said(content, 'max-width')).toEqual(['var(--page-width)']);
+    expect(said(content, 'margin')).toEqual(['0px auto']);
+    expect(block(':host')).toContain('--page-width: 1240px;');
+  });
+
+  it('give the frame an edge on both sides', () => {
+    expect(block('.frame')).toContain('var(--edge) auto minmax(0, 1fr) var(--edge)');
+    expect(block('.frame')).toContain('--edge: max(0px, (100% - var(--page-width)) / 2);');
+  });
+
+  it('let a plan take the whole width, the head goes along', () => {
+    expect(STYLE).toContain('.frame:has(.content.full) { --page-width: 100%; }');
+    expect(STYLE).not.toContain('.content.full { max-width');
+  });
+
+  it('have no edge when narrow', () => {
+    const narrow = block(':host(.narrow) .frame');
+    expect(narrow).toContain("'brand' auto 'middle' minmax(0, 1fr) 'tabs' auto / minmax(0, 1fr)");
+    expect(narrow).not.toContain('--edge');
+    draw(true);
+  });
+});
