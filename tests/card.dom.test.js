@@ -310,19 +310,45 @@ describe('drawing', () => {
     expect(style).toContain('var(--ha-card-background, var(--card-background-color, #fff))');
   });
 
-  it('asks the page first, each rule with the old value as its fallback', async () => {
+  it('follows the design language: light blue for occupied, never green', async () => {
     const card = await mount();
     const flat = $(card, 'style').textContent.replace(/\s+/g, ' ');
     for (const rule of [
-      /\.room-fill\.occupied \{ fill: var\(--silly-walks-occupied, var\(--success-color, #43a047\)\); fill-opacity: var\(--silly-walks-room-opacity, 0\.1\); \}/,
-      /\.place\.occupied rect \{ fill: var\(--silly-walks-occupied, var\(--success-color, #43a047\)\); fill-opacity: var\(--silly-walks-place-opacity, 0\.35\); \}/,
-      /\.held \{ fill: none; stroke: var\(--silly-walks-held, var\(--success-color, #43a047\)\);/,
+      /\.room-fill\.occupied \{ fill: #84d1fd; fill-opacity: 0\.27; \}/,
+      /\.place\.occupied rect \{ fill: #84d1fd; fill-opacity: 0\.55; \}/,
+      /:host\(\.dark\) \.place\.occupied rect \{ fill-opacity: 0\.4; \}/,
+      /\.held \{ fill: none; stroke: var\(--silly-walks-held, var\(--primary-color, #03a9f4\)\);/,
+      /\.views \{[^}]*gap: 2px; padding: 4px;[^}]*border-radius: 99px; background: rgba\(0, 0, 0, 0\.065\);/,
+      /:host\(\.dark\) \.views \{ background: rgba\(255, 255, 255, 0\.1\); \}/,
+      /\.views button \{[^}]*min-height: 36px;/,
+      /\.views button::after \{ content: ''; position: absolute; inset: -4px 0; \}/,
+      /\.views button\[aria-pressed='true'\] \{ background: var\(--primary-color, #03a9f4\); color: var\(--text-primary-color, #fff\); font-weight: 600; \}/,
+      /\.legend label \{[^}]*min-height: 44px;/,
+      /:focus-visible[^{]*\{ outline: 2px solid var\(--primary-color, #03a9f4\);/,
+      /ha-card \{ --ha-card-header-font-size: 18px; \}/,
       /max-height: var\(--silly-walks-plan-max-height, none\);/,
       /ha-card:not\(:defined\) \{[^}]*border-radius: var\(--ha-card-border-radius, 12px\)/,
       /ha-card:not\(:defined\) \.card-content \{ padding: 16px; \}/,
     ]) {
       expect(flat).toMatch(rule);
     }
+  });
+
+  it('has no green, no retired variables, and only 13, 15 and 18 px text', async () => {
+    const card = await mount();
+    const style = $(card, 'style').textContent;
+    expect(style).not.toMatch(/--success-color|#43a047|--silly-walks-(occupied|room-opacity|place-opacity)/);
+    const sizes = [...new Set([...style.matchAll(/font-size: ([^;]+);/g)].map((m) => m[1]))].sort();
+    expect(sizes).toEqual(['13px', '15px', '18px']);
+  });
+
+  it('puts the class dark on its host when the theme is dark, and takes it off again', async () => {
+    const card = await mount();
+    expect(card.classList.contains('dark')).toBe(false);
+    card.hass = { connection, callWS, locale: { language: 'en' }, themes: { darkMode: true } };
+    expect(card.classList.contains('dark')).toBe(true);
+    card.hass = { connection, callWS, locale: { language: 'en' }, themes: { darkMode: false } };
+    expect(card.classList.contains('dark')).toBe(false);
   });
 
   it('draws a sensor as a dot and a fan in its heading, not in the primary colour', async () => {
@@ -1026,6 +1052,32 @@ describe('views', () => {
     expect(heatCalls).toHaveLength(0);
   });
 
+  it('is one group of buttons, chosen by mouse or keyboard', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const bar = $(card, '.views');
+    expect(bar.getAttribute('role')).toBe('group');
+    const buttons = $$(card, '.views button');
+    expect(buttons.every((b) => b.localName === 'button' && b.tabIndex === 0)).toBe(true);
+    // Mouse.
+    for (const view of ['heat_map', 'coverage', 'live']) {
+      await open(card, view);
+      expect(pressed(card)).toEqual([view]);
+    }
+    // Keyboard: a native button is activated with Enter or Space, which the
+    // browser turns into a click on the focused button; the focus stays.
+    for (const view of ['coverage', 'live']) {
+      const button = $(card, `.views button[data-view="${view}"]`);
+      button.focus();
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+      await flush();
+      expect(pressed(card)).toEqual([view]);
+      expect(card.shadowRoot.activeElement).toBe(button);
+    }
+    // The same buttons all along.
+    expect($$(card, '.views button')).toEqual(buttons);
+  });
+
   it('asks for the heat map when its view opens and keeps the live subscription', async () => {
     const card = await mount();
     connection.last.callback(LAYOUT);
@@ -1610,8 +1662,8 @@ describe('the form', () => {
     expect(haForm.schema.map((f) => haForm.computeLabel(f))).toEqual([
       'Floor',
       'Room',
-      'Title',
       'First view',
+      'Title',
     ]);
     expect(rooms(editor)).toEqual(['Alex sleeps here', 'Study']);
   });
@@ -1622,8 +1674,8 @@ describe('the form', () => {
     expect(haForm.schema.map((f) => haForm.computeLabel(f))).toEqual([
       'Stockwerk',
       'Raum',
-      'Titel',
       'Erste Ansicht',
+      'Titel',
     ]);
   });
 

@@ -217,7 +217,8 @@ describe('the form', () => {
 
   it('offers the rooms after the floor, optional, as a dropdown', () => {
     const schema = editorSchema(hassWith(), { floor: 'entry_flat' });
-    expect(schema.map((f) => f.name)).toEqual(['floor', 'room', 'title', 'view']);
+    // What it shows first, then how it looks.
+    expect(schema.map((f) => f.name)).toEqual(['floor', 'room', 'view', 'title']);
     const room = field(schema, 'room');
     expect(room.required).toBeUndefined();
     expect(room.selector.select.mode).toBe('dropdown');
@@ -231,8 +232,8 @@ describe('the form', () => {
   it('leaves the room out without a floor or for a floor without rooms', () => {
     expect(editorSchema(hassWith(), { floor: '' }).map((f) => f.name)).toEqual([
       'floor',
-      'title',
       'view',
+      'title',
     ]);
     expect(field(editorSchema(hassWith(), { floor: 'entry_none' }), 'room')).toBeUndefined();
     expect(field(editorSchema({ locale: { language: 'en' } }, { floor: 'entry_flat' }), 'room'))

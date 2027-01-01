@@ -316,6 +316,8 @@ export class SillyWalksCard extends Base {
     if (!this._config || !this._hass) return;
     const texts = textsFor(this._hass);
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+    // A dark theme wants a place less opaque (style.js).
+    this.classList.toggle('dark', isDarkTheme(this._hass));
     const focus = root.activeElement?.dataset?.focus;
     // ha-card and the view buttons are built once and stay: a button pressed
     // with the keyboard keeps its focus. Only what is below them is rebuilt.

@@ -1,8 +1,12 @@
 export const FADE_MS = 600;
 
 // Colours are theme variables with fallbacks, so light and dark themes work.
+// The states follow the design language of the page (ADR-0011, amendment):
+// occupied is light blue, a place stronger than its room, with less opacity on
+// a dark theme; what one presses keeps the theme's primary colour.
 export const STYLE = `
-  :host { display: block; }
+  :host { display: block; font-size: 15px; }
+  ha-card { --ha-card-header-font-size: 18px; }
   svg.plan {
     display: block; width: 100%; height: auto; overflow: visible;
     /* The page sets it, so that a plan is never higher than what is visible. */
@@ -31,20 +35,15 @@ export const STYLE = `
   .room text { fill: var(--secondary-text-color, #727272); }
   /* Much lighter than an occupied place: the room is the background. */
   .room-fill { fill: transparent; stroke: none; }
-  .room-fill.occupied {
-    fill: var(--silly-walks-occupied, var(--success-color, #43a047));
-    fill-opacity: var(--silly-walks-room-opacity, 0.1);
-  }
+  .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.27; }
   .room-fill.unknown { fill: url(#sw-hatch); }
   .legend .room-fill.occupied { stroke: var(--divider-color, #e0e0e0); stroke-width: 1px; }
   .place rect {
     fill: transparent; stroke: var(--primary-text-color, #212121);
     stroke-width: 1px; vector-effect: non-scaling-stroke;
   }
-  .place.occupied rect {
-    fill: var(--silly-walks-occupied, var(--success-color, #43a047));
-    fill-opacity: var(--silly-walks-place-opacity, 0.35);
-  }
+  .place.occupied rect { fill: #84d1fd; fill-opacity: 0.55; }
+  :host(.dark) .place.occupied rect { fill-opacity: 0.4; }
   .place.unknown rect, .floor-unknown { fill: url(#sw-hatch); }
   .legend .place.unknown rect { fill: url(#sw-hatch-legend); }
   .hatch line {
@@ -66,7 +65,7 @@ export const STYLE = `
   .sensor.offline .fan { display: none; }
   .sensor .tap { fill: transparent; pointer-events: all; }
   .held {
-    fill: none; stroke: var(--silly-walks-held, var(--success-color, #43a047));
+    fill: none; stroke: var(--silly-walks-held, var(--primary-color, #03a9f4));
     stroke-width: 2px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke;
   }
   .person {
@@ -81,26 +80,37 @@ export const STYLE = `
   }
   .status { color: var(--secondary-text-color, #727272); margin-top: 8px; }
   .status:empty { display: none; }
+  .status, .note, .moved { font-size: 13px; }
   .legend {
     display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px;
-    color: var(--secondary-text-color, #727272); font-size: 0.9em;
+    color: var(--secondary-text-color, #727272); font-size: 13px;
   }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
   .legend svg { width: 14px; height: 14px; }
   .legend .person { transition: none; }
-  .legend label { display: inline-flex; align-items: center; gap: 6px; }
+  /* A layer of the heat map: the whole label takes taps on 44 px. */
+  .legend label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; }
   .legend .row { flex-basis: 100%; }
   .legend .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
   .legend .ramp { display: inline-block; width: 64px; height: 10px; border-radius: 2px; }
-  .views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-  .views button {
-    font: inherit; padding: 4px 12px; cursor: pointer; border-radius: 16px;
-    border: 1px solid var(--divider-color, #e0e0e0); background: transparent;
-    color: var(--primary-text-color, #212121);
+  /* One rounded group on a quiet surface; 36 px to see, taps on 44 px. */
+  .views {
+    display: inline-flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box;
+    gap: 2px; padding: 4px; margin-bottom: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.065);
   }
+  :host(.dark) .views { background: rgba(255, 255, 255, 0.1); }
+  .views button {
+    position: relative; display: inline-flex; align-items: center; min-height: 36px;
+    margin: 0; padding: 0 16px; border: 0; border-radius: 99px; background: none;
+    font: inherit; color: var(--primary-text-color, #212121); cursor: pointer;
+  }
+  .views button::after { content: ''; position: absolute; inset: -4px 0; }
   .views button[aria-pressed='true'] {
-    background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4);
-    color: var(--text-primary-color, #fff);
+    background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff);
+    font-weight: 600;
+  }
+  button:focus-visible, input:focus-visible, [role='button']:focus-visible {
+    outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px;
   }
   .plan image.heat { image-rendering: pixelated; }
   /* People and occupancy are live; the heat map and coverage leave them out. */
@@ -110,9 +120,9 @@ export const STYLE = `
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }
   .plan.coverage .sensor.dimmed { opacity: 0.35; }
-  .room-coverage { margin-top: 8px; color: var(--secondary-text-color, #727272); font-size: 0.9em; }
+  .room-coverage { margin-top: 8px; color: var(--secondary-text-color, #727272); font-size: 13px; }
   .room-coverage p { margin: 0 0 4px; }
-  .room-coverage ul { margin: 0; padding-left: 20px; }
+  .room-coverage ul { margin: 0; padding-left: 16px; }
   .room-coverage > ul { padding-left: 0; list-style: none; }
   .room-coverage > ul > li > span { color: var(--primary-text-color, #212121); }
   .note, .moved { margin-top: 8px; }
