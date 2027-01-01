@@ -332,6 +332,10 @@
     "recording_full": {
       "title": "Aufzeichnung von {floor} gestoppt",
       "description": "Die Aufzeichnung von {floor} hat {size} erreicht und wurde gestoppt. Die Datei liegt im Ordner silly_walks/recordings deiner Konfiguration. Lösche, was du nicht mehr brauchst, und starte eine kürzere Aufzeichnung, wenn du eine weitere brauchst."
+    },
+    "detector_stuck": {
+      "title": "{detector} hängt",
+      "description": "Er meldet in {room} seit 24 Stunden ununterbrochen Bewegung und zählt nicht, bis er «aus» meldet. Prüf den Melder."
     }
   },
   "services": {

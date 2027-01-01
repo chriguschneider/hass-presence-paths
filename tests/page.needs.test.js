@@ -114,6 +114,17 @@ describe('the rows', () => {
     expect(de.title).toBe('Silly Walks hat auf a ein Problem gefunden.');
   });
 
+  it('a repair of a room links to the room, any other to the repairs', () => {
+    const stuck = { floor: null, room: 'area 1', severity: 'warning', key: 'detector_stuck', placeholders: {} };
+    const overview = message({ floors: [floor('a')], repairs: [stuck, repair('a')] });
+    const rows = needRows(overview, hassOf(), { localize, prefix: '/walks' });
+    expect(rows.map((r) => r.href)).toEqual(['/walks/today/area%201', '/config/repairs']);
+    // Without a prefix the page's own.
+    expect(needRows(overview, hassOf(), { localize })[0].href).toBe('/silly_walks/today/area%201');
+    // The number on the tab counts it like every repair.
+    expect(rows.length).toBe(needs(overview).count);
+  });
+
   it('as many as the tab counts', () => {
     const examples = [
       message({ floors: [floor('a')] }),
