@@ -28,6 +28,7 @@ from custom_components.silly_walks.engine.rooms import (
     Rooms,
     RoomState,
 )
+from custom_components.silly_walks.engine.signals import HOLD_CAP_S
 from custom_components.silly_walks.engine.tracks import Track
 
 STUDY = RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),), frozenset({"s1", "s2"}))
@@ -79,6 +80,7 @@ def run(
     offline: Callable[[int], Collection[str]] = lambda t: (),
     waiting: Callable[[int], Collection[str]] = lambda t: (),
     home: int | None = None,
+    held: Callable[[int], Collection[str]] = lambda t: (),
 ) -> States:
     rooms = rooms if rooms is not None else Rooms(ROOMS)
     out: States = {}
@@ -88,7 +90,9 @@ def run(
             pos = person(t)
             if pos is not None:
                 tracks.append(Track(tid, pos[0], pos[1], frozenset({"s1"})))
-        out[t] = rooms.step(float(t), tracks, places(t), home, offline(t), waiting(t))
+        out[t] = rooms.step(
+            float(t), tracks, places(t), home, offline(t), waiting(t), held(t)
+        )
     return out
 
 
@@ -457,6 +461,82 @@ def test_the_snapshot_goes_on_after_a_restart() -> None:
     assert study[100].since == 2.0
     assert study[328].occupied is True
     assert study[329].reason is RoomReason.TIMEOUT
+
+
+def _held_study(t: int) -> set[str]:
+    return {"study"}
+
+
+def test_held_keeps_a_room_after_hold_s_and_ends_at_the_cap() -> None:
+    end = int(HOLD_CAP_S) + 100
+    study = room(
+        run(end, {ALEX: path((IN_STUDY, 0, 30))}, held=_held_study), "study"
+    )
+    last = 29.0
+    assert study[60].reason is RoomReason.RECENT
+    assert study[400].occupied is True
+    assert study[400].reason is RoomReason.WITNESS
+    assert study[int(last + HOLD_CAP_S) - 1].occupied is True
+    assert study[int(last + HOLD_CAP_S)].occupied is False
+    assert study[int(last + HOLD_CAP_S)].reason is RoomReason.TIMEOUT
+
+
+def test_held_never_starts_a_room() -> None:
+    states = run(400, {}, held=_held_study)
+    assert all(s["study"].occupied is False for s in states.values())
+    # A reflection of a few seconds is no occupancy to hold either.
+    states = run(400, {ALEX: path((IN_STUDY, 10, 12))}, held=_held_study)
+    assert all(s["study"].occupied is False for s in states.values())
+
+
+def test_held_ends_with_a_path_out() -> None:
+    states = run(
+        600,
+        {ALEX: path((IN_STUDY, 0, 30), (IN_HALL, 30, 600))},
+        held=_held_study,
+    )
+    study = room(states, "study")
+    assert study[32].occupied is True
+    assert study[33].occupied is False
+    assert study[33].reason is RoomReason.PATH_OUT
+
+
+def test_held_and_all_sensors_offline_stays_occupied_within_the_cap() -> None:
+    rooms = Rooms((RoomConfig("study", STUDY.boxes, frozenset({"s1"})),))
+    states = run(
+        1000,
+        {ALEX: path((IN_STUDY, 0, 30))},
+        rooms=rooms,
+        offline=lambda t: {"s1"},
+        held=_held_study,
+    )
+    study = room(states, "study")
+    assert study[329].occupied is True
+    assert study[329].reason is RoomReason.WITNESS
+    assert study[999].occupied is True
+
+
+def test_held_after_the_cap_offline_is_unknown() -> None:
+    rooms = Rooms((RoomConfig("study", STUDY.boxes, frozenset({"s1"})),))
+    end = int(HOLD_CAP_S) + 100
+    states = run(
+        end,
+        {ALEX: path((IN_STUDY, 0, 30))},
+        rooms=rooms,
+        offline=lambda t: {"s1"} if t >= 30 else (),
+        held=_held_study,
+    )
+    assert room(states, "study")[end - 1].occupied is None
+
+
+def test_held_goes_on_after_a_restart() -> None:
+    rooms = Rooms(ROOMS)
+    run(100, {ALEX: path((IN_STUDY, 0, 30))}, rooms=rooms, held=_held_study)
+    snapshot = json.loads(json.dumps(rooms.snapshot()))
+    after = Rooms(ROOMS, snapshot)
+    study = room(run(600, {}, start=100, rooms=after, held=_held_study), "study")
+    assert study[500].reason is RoomReason.WITNESS
+    assert study[500].occupied is True
 
 
 def test_the_snapshot_holds_no_position_and_no_track() -> None:

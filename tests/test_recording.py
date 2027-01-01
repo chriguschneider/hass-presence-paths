@@ -628,8 +628,16 @@ NO_ROOMS = FloorConfig(
 )
 
 
-def _write_scene(path: Path, config: FloorConfig, fmt: Any) -> None:
-    """Alex sits at the desk, walks into the hall and is gone, with `fmt`."""
+def _write_scene(
+    path: Path,
+    config: FloorConfig,
+    fmt: Any,
+    held: frozenset[str] = frozenset(),
+) -> None:
+    """Alex sits at the desk, walks into the hall and is gone, with `fmt`.
+
+    `held` are the rooms a signal holds in every step.
+    """
     path_x = [1.0] * 30 + [2.0, 3.0, 4.0, 5.0] + [6.0] * 20 + [None] * 330
     engine = Engine(config)
     header: dict[str, Any] = {
@@ -642,8 +650,8 @@ def _write_scene(path: Path, config: FloorConfig, fmt: Any) -> None:
     lines, last = [header], None
     for t, x in enumerate(path_x):
         seen = () if x is None else (Sighting("a", x, 1.0),)
-        step = Step(1767225600.0 + t, seen)
-        now = published(engine.step(step.now, step.sightings))
+        step = Step(1767225600.0 + t, seen, held=held)
+        now = published(engine.step(step.now, step.sightings, held=step.held))
         line = step_to_json(step)
         if diff := changes(last, now):
             line["changes"] = diff
@@ -672,6 +680,24 @@ def test_a_recording_with_rooms_replays_without_a_difference(
     assert "study: empty, 0 people" in printed
     assert "hall: occupied, 1 people, recent" in printed
     assert "hall: empty, 0 people, timeout" in printed
+
+
+def test_a_recording_with_held_rooms_replays_without_a_difference(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "held.jsonl"
+    _write_scene(path, ROOMS, 2, frozenset({"hall"}))
+    assert '"held": ["hall"]' in path.read_text()
+
+    assert replay.main([str(path), "--compare"]) == 0
+    assert capsys.readouterr().out.strip() == "no difference"
+    assert replay.main([str(path)]) == 0
+    assert "hall: occupied, 1 people, witness" in capsys.readouterr().out
+
+    # Without `held` no line has the key, as before.
+    plain = tmp_path / "plain.jsonl"
+    _write_scene(plain, ROOMS, 2)
+    assert '"held"' not in plain.read_text()
 
 
 def test_a_recording_without_rooms_in_format_1_replays(
@@ -872,3 +898,9 @@ def test_config_and_steps_round_trip() -> None:
     quiet = Step(1767225601.25)
     assert "waiting" not in step_to_json(quiet)
     assert step_from_json(step_to_json(quiet)) == quiet
+
+    # `held` is written only while a signal holds a room.
+    held = Step(1767225602.25, held=frozenset({"study", "hall"}))
+    assert step_to_json(held)["held"] == ["hall", "study"]
+    assert step_from_json(json.loads(json.dumps(step_to_json(held)))) == held
+    assert "held" not in step_to_json(quiet)

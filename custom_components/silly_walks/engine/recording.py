@@ -162,6 +162,8 @@ def step_to_json(step: Step) -> dict[str, Any]:
     }
     if step.waiting:
         line["waiting"] = sorted(step.waiting)
+    if step.held:
+        line["held"] = sorted(step.held)
     return line
 
 
@@ -178,6 +180,7 @@ def step_from_json(raw: Mapping[str, Any]) -> Step:
         offline=frozenset(raw.get("offline") or ()),
         door_closed=raw.get("door"),
         waiting=frozenset(raw.get("waiting") or ()),
+        held=frozenset(raw.get("held") or ()),
     )
 
 
