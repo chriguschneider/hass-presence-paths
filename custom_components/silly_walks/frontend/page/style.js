@@ -271,6 +271,45 @@ button, .button {
 .window.occupied { border-color: transparent; background: var(--ok-soft); }
 .window.unknown > * { width: fit-content; max-width: 100%; background: var(--card-background-color); }
 
+/* The house of Today: the floors below a roof, each a row whose whole area is
+   the link to its plan; the rooms as windows, at least 96 x 84 px, wrapping. */
+.roof {
+  display: block;
+  width: 100%;
+  height: var(--s4);
+  fill: none;
+  stroke: var(--divider-color);
+  stroke-width: 2px;
+  overflow: visible;
+}
+.roof polyline { vector-effect: non-scaling-stroke; }
+.floors, .windows { margin: 0; padding: 0; list-style: none; }
+.floor {
+  position: relative;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--divider-color);
+}
+.floor:first-child { border-top: 0; }
+.floor > .text { min-width: 0; }
+.floor > .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floor-name { color: inherit; font-size: 15px; font-weight: 600; text-decoration: none; }
+.floor-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--part); }
+.floor-name:focus-visible { outline: none; }
+.floor-name:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.windows { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s1); }
+.windows > .window { display: grid; align-content: start; gap: var(--s1); min-height: 84px; }
+.window > .shape { display: grid; place-items: center start; height: 20px; font-weight: 600; }
+.window > .name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.window > .word { font-size: 13px; }
+
 /* Unknown is hatched, never drawn as empty. */
 .hatched, .window.unknown {
   background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 8px);
