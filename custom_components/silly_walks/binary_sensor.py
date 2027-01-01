@@ -1,4 +1,4 @@
-"""Binary sensors: occupied (floor, places) and connected (sensors)."""
+"""Binary sensors: occupied (floor, places, rooms) and connected (sensors)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_PLACE, SUBENTRY_ROOM, SUBENTRY_SENSOR
+from .const import SUBENTRY_PLACE, SUBENTRY_ROOM, SUBENTRY_SENSOR, is_rooms_entry
 from .coordinator import IntegrationConfigEntry
 from .entity import (
     SECTION_CONNECTIONS,
@@ -32,7 +32,11 @@ async def async_setup_entry(
     entry: IntegrationConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the floor's entities and one set per place and sensor."""
+    """Add the floor's entities and one set per place and sensor; for the
+    "Rooms" entry one *Occupied* per room from signals, now and later."""
+    if is_rooms_entry(entry):
+        entry.runtime_data.async_set_add_entities(async_add_entities)  # type: ignore[attr-defined]
+        return
     coordinator = entry.runtime_data.coordinator
     model = entry.runtime_data.model
     async_add_entities(

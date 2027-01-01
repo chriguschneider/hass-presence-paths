@@ -30,11 +30,14 @@ from .entity import create_devices
 from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
+from .signal_rooms import SignalRooms, rooms_store
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
+# Rooms from signals have an *Occupied* only, no number of people (ADR-0012).
+ROOMS_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 CARD_FILENAME = "silly-walks-card.js"
@@ -117,8 +120,13 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry; stop every task and connection."""
     if is_rooms_entry(entry):
-        # Nothing runs yet; the page stays (see page.async_remove_page).
-        return True
+        # The page stays (see page.async_remove_page).
+        unloaded = await hass.config_entries.async_unload_platforms(
+            entry, ROOMS_PLATFORMS
+        )
+        if unloaded:
+            await entry.runtime_data.async_stop()
+        return unloaded
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.coordinator.async_stop()
@@ -132,6 +140,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if not hass.config_entries.async_entries(DOMAIN):
         page.async_remove_page(hass)
     if is_rooms_entry(entry):
+        await rooms_store(hass, entry).async_remove()
         return
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
@@ -139,16 +148,28 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """The "Rooms" entry (ADR-0012): the page, but no card, no coordinator and
-    no platforms yet."""
+    """The "Rooms" entry (ADR-0012): the page and the rooms from signals, with
+    one *Occupied* each; no card."""
     await page.async_register_page(hass)
-    entry.async_on_unload(entry.add_update_listener(_async_rooms_changed))
+    store = rooms_store(hass, entry)
+    rooms = SignalRooms(hass, entry, store, await store.async_load())
+    try:
+        await rooms.async_start()
+        entry.runtime_data = rooms
+        entry.async_on_unload(entry.add_update_listener(_async_rooms_changed))
+        await hass.config_entries.async_forward_entry_setups(entry, ROOMS_PLATFORMS)
+    except BaseException:
+        await rooms.async_stop()
+        raise
     return True
 
 
 async def _async_rooms_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Changes of the "Rooms" entry apply in place: never a reload, neither of
     it nor of a floor, so no sensor connection closes (ADR-0012)."""
+    rooms = getattr(entry, "runtime_data", None)
+    if isinstance(rooms, SignalRooms):
+        await rooms.async_apply()
 
 
 async def _async_register_card(hass: HomeAssistant, entry: ConfigEntry) -> None:

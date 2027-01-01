@@ -146,6 +146,13 @@ class State:
     stuck: frozenset[str]
 
 
+@dataclass(frozen=True)
+class SignalState:
+    counts: bool
+    stuck: bool
+    missing: bool
+
+
 class _Tracked:
     """What the room keeps about one signal."""
 
@@ -328,6 +335,13 @@ class SignalRoom:
     def holding(self, now: float) -> bool:
         """Any signal counts, whatever its role."""
         return any(t.counts(now)[0] for t in self._tracked.values())
+
+    def signals(self, now: float) -> dict[str, SignalState]:
+        """Per signal: whether it counts, is stuck or has no value."""
+        return {
+            sid: SignalState(t.counts(now)[0], t.stuck(now), t.value is None)
+            for sid, t in self._tracked.items()
+        }
 
     def step(self, now: float) -> State:
         present = False

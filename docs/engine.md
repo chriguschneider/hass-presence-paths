@@ -656,7 +656,9 @@ answer differently without a new value: the end of a hold, of the cap, of the
 start wait, or a detector becoming stuck. `timeline(signals, events, start, end)`
 replays `(time, signal_id, value)` events into joined segments
 `(from, to, occupied)`; values at or before `start` build the state there
-without a start wait.
+without a start wait. `signals(now)` tells per signal whether it counts, is
+stuck or has no value, and `holding(now)` whether any signal counts, whatever
+its role.
 
 ## Not decided yet
 
