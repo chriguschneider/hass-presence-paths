@@ -321,6 +321,8 @@ describe('drawing', () => {
       /\.views \{[^}]*gap: 2px; padding: 4px;[^}]*border-radius: 99px; background: rgba\(0, 0, 0, 0\.065\);/,
       /:host\(\.dark\) \.views \{ background: rgba\(255, 255, 255, 0\.1\); \}/,
       /\.views button \{[^}]*min-height: 36px;/,
+      // With 16 px the German words do not fit beside each other at 320 px.
+      /\.views button \{[^}]*padding: 0 14px;/,
       /\.views button::after \{ content: ''; position: absolute; inset: -4px 0; \}/,
       /\.views button\[aria-pressed='true'\] \{ background: var\(--primary-color, #03a9f4\); color: var\(--text-primary-color, #fff\); font-weight: 600; \}/,
       /\.legend label \{[^}]*min-height: 44px;/,

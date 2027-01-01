@@ -101,7 +101,7 @@ export const STYLE = `
   :host(.dark) .views { background: rgba(255, 255, 255, 0.1); }
   .views button {
     position: relative; display: inline-flex; align-items: center; min-height: 36px;
-    margin: 0; padding: 0 16px; border: 0; border-radius: 99px; background: none;
+    margin: 0; padding: 0 14px; border: 0; border-radius: 99px; background: none;
     font: inherit; color: var(--primary-text-color, #212121); cursor: pointer;
   }
   .views button::after { content: ''; position: absolute; inset: -4px 0; }
