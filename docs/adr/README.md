@@ -49,3 +49,7 @@ becomes `Superseded by ADR-NNNN`.
 - [0006 — Recordings are made on request, by an admin, as JSON lines](0006-recordings-on-request.md)
 - [0007 — A map card ships with the integration, a heat map is opt-in](0007-map-card-and-heat-map.md)
 - [0008 — A floor is ordered from the top: rooms, then sensors, then places](0008-floor-rooms-sensors-places.md)
+- [0010 — The household is a separate, optional part that knows people](0010-household.md) (proposed)
+- [0011 — The integration brings its own page in the sidebar](0011-page-in-the-sidebar.md)
+
+0009 is reserved for a floor plan learned from everyday use.
