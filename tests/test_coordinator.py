@@ -6,10 +6,11 @@ plan, so its coordinates are the plan's, and a desk a little in front of it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timedelta
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -365,6 +366,49 @@ async def test_unload_stops_everything(
     # No step runs any more: a sighting would wake the listener.
     await _run(hass, freezer, 70)
     listener.assert_not_called()
+
+
+def _setup_error(caplog: pytest.LogCaptureFixture) -> BaseException | None:
+    """The exception Home Assistant logged for a setup that failed."""
+    for record in caplog.records:
+        if record.getMessage().startswith("Error setting up entry"):
+            assert record.exc_info is not None
+            return record.exc_info[1]
+    return None
+
+
+@pytest.mark.parametrize("failing", ["devices", "platforms", "cancelled"])
+async def test_a_failed_setup_stops_everything(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    mock_upstream: FakeUpstream,
+    failing: str,
+) -> None:
+    entry = _study(hass, _desk())
+    error: BaseException = RuntimeError("a later step of the setup failed")
+    if failing == "cancelled":
+        error = asyncio.CancelledError()
+    if failing in ("devices", "cancelled"):
+        patcher = patch(
+            "custom_components.silly_walks.create_devices", side_effect=error
+        )
+    else:
+        patcher = patch.object(
+            hass.config_entries, "async_forward_entry_setups", side_effect=error
+        )
+    with patcher:
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert _setup_error(caplog) is error
+    assert [s.running for s in mock_upstream.created] == [False]
+    coordinator = entry.runtime_data.coordinator
+    assert not coordinator.sources
+    with patch.object(coordinator, "async_step") as step:
+        await _run(hass, freezer, 5)
+    step.assert_not_called()
 
 
 async def test_reload_replaces_every_source(hass: HomeAssistant, mock_upstream) -> None:

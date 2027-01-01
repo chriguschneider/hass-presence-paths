@@ -17,6 +17,7 @@ from unittest.mock import patch
 import pytest
 import voluptuous as vol
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import issue_registry as ir
@@ -233,6 +234,43 @@ async def test_ends_by_restart(
     assert hass.states.get(RECORDING).state == "off"
     # Every step until the restart was written.
     assert len(_lines(_file(coordinator, config_dir))) == 1 + 5
+
+
+async def test_ends_when_home_assistant_stops(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    await _run(hass, freezer, 5, mock_upstream, AT_DESK)
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert coordinator.recording is None
+    # Every step until the stop was written.
+    assert len(_lines(_file(coordinator, config_dir))) == 1 + 5
+
+
+async def test_the_newest_message_of_a_second_counts(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    config_dir: Path,
+) -> None:
+    entry = _entry(hass)
+    coordinator = await _setup(hass, entry)
+    await _start(hass, entry)
+    # Two messages of the same person before the next step.
+    mock_upstream["Study"].feed((1, *AWAY))
+    mock_upstream["Study"].feed((1, *AT_DESK))
+    await _run(hass, freezer, 1)
+    await _stop(hass, entry)
+
+    steps = _lines(_file(coordinator, config_dir))[1:]
+    assert [s["sightings"] for s in steps] == [[[SENSOR_ID, *AT_DESK]]]
 
 
 async def test_stops_at_the_size_limit(

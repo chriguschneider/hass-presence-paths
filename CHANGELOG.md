@@ -75,6 +75,8 @@ release notes.
   again. Now the new place alone is unknown until its sensors have seen that
   nobody stays in it, and people who only pass through do not make it wait
   longer; requires restart.
+- **A floor whose setup fails no longer keeps its sensors connected**, and
+  every retry no longer adds another connection per sensor; requires restart.
 
 ## [v0.1.0-beta.1] — 2026-12-31
 

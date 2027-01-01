@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     CONF_HOST,
     EVENT_HOMEASSISTANT_STOP,
@@ -43,6 +44,7 @@ from .test_coordinator import (
     _desk,
     _run,
     _setup,
+    _setup_error,
     _study,
     whole_second,
 )
@@ -253,7 +255,8 @@ async def test_reload_while_the_sensor_is_offline_never_reports_empty(
     freezer: FrozenDateTimeFactory,
     mock_upstream: FakeUpstream,
 ) -> None:
-    """The sequence of issue #36: unknown -> unavailable -> off -> unknown."""
+    """Issue #36: a reload while the sensor is offline never turns the desk
+    or the floor off; the desk stays unknown until the sensor is back."""
     entry = _study(hass, _desk())
     await _setup(hass, entry)
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)
@@ -414,6 +417,35 @@ async def test_stop_saves_at_once(
     raw = json.dumps(saved)
     for value in AT_DESK:
         assert str(value) not in raw
+
+
+async def test_a_source_that_fails_to_start_stops_the_others(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _two_sensors(hass)
+    # Eleven hours old: fresh enough to restore, so a new `saved_at` would
+    # wrongly keep it fresh for another twelve.
+    _store(hass_storage, entry, 1)
+    stored = hass_storage[storage_key(entry)]["data"]
+    stored["saved_at"] -= 11 * 3600
+    before = json.dumps(hass_storage[storage_key(entry)], sort_keys=True)
+    error = OSError("the second sensor failed to start")
+    mock_upstream.start_errors["Hall"] = error
+
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert _setup_error(caplog) is error
+    assert [s.name for s in mock_upstream.created] == ["Study", "Hall"]
+    assert [s.running for s in mock_upstream.created] == [False, False]
+
+    # No timer runs: it would save a snapshot after 30 s.
+    await _run(hass, freezer, 40)
+    assert json.dumps(hass_storage[storage_key(entry)], sort_keys=True) == before
 
 
 # --- the start wait of 90 s and `sensors_missing` (issue #75) ---------------

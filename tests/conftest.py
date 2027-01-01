@@ -58,6 +58,8 @@ class FakeSource(Source):
         self.running = False
         self.connect_on_start = connect_on_start
         self.is_unreadable = False
+        # Raised by `async_start`, like a source that fails while starting.
+        self.start_error: BaseException | None = None
 
     @property
     def unreadable(self) -> bool:
@@ -65,6 +67,8 @@ class FakeSource(Source):
 
     async def async_start(self) -> None:
         self.running = True
+        if self.start_error is not None:
+            raise self.start_error
         if self.connect_on_start:
             self._set_connected(True)
 
@@ -95,9 +99,12 @@ class FakeUpstream:
         self.created: list[FakeSource] = []
         # Whether new sources connect as soon as they start.
         self.connect_on_start = True
+        # What the start of a sensor raises, by sensor title.
+        self.start_errors: dict[str, BaseException] = {}
 
     def create(self, hass, data, name, on_sightings, on_connection) -> FakeSource:
         source = FakeSource(name, on_sightings, on_connection, self.connect_on_start)
+        source.start_error = self.start_errors.get(name)
         self.created.append(source)
         return source
 

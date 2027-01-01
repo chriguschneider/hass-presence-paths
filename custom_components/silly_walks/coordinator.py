@@ -321,7 +321,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         A sensor that does not answer does not block: its source reconnects
         in the background. Until it connected once, none of its places is
-        published as empty; an occupied one turns unknown after a minute.
+        published as empty; an occupied one stays occupied for the 90 s
+        after a start (``START_WAIT_S``, ADR-0004), then turns unknown.
+
+        May raise half way, with some sources started; ``async_stop`` stops
+        them.
         """
         entry = self.config_entry
         for subentry in entry.subentries.values():
@@ -354,7 +358,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     async def async_stop(self) -> None:
-        """Stop the timer and every source, then save the snapshot now."""
+        """Stop the timer and every source, then save the snapshot now.
+
+        Before the first step nothing was decided, so the stored snapshot is
+        left as it is: a new ``saved_at`` would make an old state fresh.
+        """
         self._async_end_live()
         if self._unsub_step is not None:
             self._unsub_step()
@@ -365,6 +373,8 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._async_stop_sources()
         self._pending.clear()
         await self.async_stop_recording()
+        if self._last_state is None:
+            return
         await self._store.async_save(self._to_store())
         await self._async_save_heat_map()
 

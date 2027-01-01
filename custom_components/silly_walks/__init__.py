@@ -85,13 +85,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     # A sensor that is offline must not block setup, so there is no first
     # refresh to wait for. Until it answers, its places are never published
     # as empty: an empty one is unknown at once, an occupied one stays
-    # occupied for the minute before the sensor counts as offline (ADR-0004).
-    await coordinator.async_start()
-    entry.runtime_data = IntegrationData(coordinator=coordinator, model=model)
+    # occupied for the 90 s after a start (START_WAIT_S, ADR-0004).
+    try:
+        await coordinator.async_start()
+        entry.runtime_data = IntegrationData(coordinator=coordinator, model=model)
 
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    create_devices(hass, entry)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+        create_devices(hass, entry)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        # Home Assistant never unloads an entry whose setup failed: without
+        # this its sensors and its timer would go on, and every retry would
+        # add another set. A cancelled setup is cleaned up the same way.
+        try:
+            await coordinator.async_stop()
+        except Exception:
+            _LOGGER.exception(
+                "Could not stop floor %s after its setup failed", entry.title
+            )
+        raise
     return True
 
 
