@@ -42,6 +42,9 @@ export const STYLE = `
   --silly-walks-room-opacity: 0.27;
   --silly-walks-place-opacity: 0.55;
   --silly-walks-held: var(--accent-text);
+  /* What is visible of the window, less the header, the tabs, the floors and
+     the card's own padding and legend. */
+  --silly-walks-plan-max-height: max(240px, calc(100dvh - 330px));
 
   display: block;
   box-sizing: border-box;
@@ -62,6 +65,7 @@ export const STYLE = `
   --line: rgba(255, 255, 255, 0.5);
   --silly-walks-place-opacity: 0.4;
 }
+:host(.narrow) { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -271,6 +275,45 @@ button, .button {
 .window.occupied { border-color: transparent; background: var(--ok-soft); }
 .window.unknown > * { width: fit-content; max-width: 100%; background: var(--card-background-color); }
 
+/* The house of Today: the floors below a roof, each a row whose whole area is
+   the link to its plan; the rooms as windows, at least 96 x 84 px, wrapping. */
+.roof {
+  display: block;
+  width: 100%;
+  height: var(--s4);
+  fill: none;
+  stroke: var(--divider-color);
+  stroke-width: 2px;
+  overflow: visible;
+}
+.roof polyline { vector-effect: non-scaling-stroke; }
+.floors, .windows { margin: 0; padding: 0; list-style: none; }
+.floor {
+  position: relative;
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--divider-color);
+}
+.floor:first-child { border-top: 0; }
+.floor > .text { min-width: 0; }
+.floor > .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floor-name { color: inherit; font-size: 15px; font-weight: 600; text-decoration: none; }
+.floor-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--part); }
+.floor-name:focus-visible { outline: none; }
+.floor-name:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.windows { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s1); }
+.windows > .window { display: grid; align-content: start; gap: var(--s1); min-height: 84px; }
+.window > .shape { display: grid; place-items: center start; height: 20px; font-weight: 600; }
+.window > .name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.window > .word { font-size: 13px; }
+
 /* Unknown is hatched, never drawn as empty. */
 .hatched, .window.unknown {
   background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 8px);
@@ -351,14 +394,18 @@ a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; 
   border-radius: 99px;
   background: var(--soft);
 }
-.group > button {
+.group > button, .group > a {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
   min-height: 36px;
   padding: 0 14px;
   border-radius: 99px;
 }
-.group > button::after { content: ''; position: absolute; inset: -4px 0; }
-.group > [aria-checked='true'], .group > [aria-pressed='true'] {
+.group > button::after, .group > a::after { content: ''; position: absolute; inset: -4px 0; }
+.group > [aria-checked='true'], .group > [aria-pressed='true'], .group > [aria-current='page'] {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
@@ -382,6 +429,21 @@ a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; 
 /* A row of a name and a control that goes below the name when there is no space. */
 fieldset.row { flex-wrap: wrap; margin: 0; min-width: 0; border-width: 1px 0 0; border-style: solid; border-color: var(--divider-color); }
 fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
+
+/* The floors above a plan: a group of links, or a select when there are many. */
+.floors { grid-column: 1 / -1; min-width: 0; }
+.floors label { display: block; margin-bottom: var(--s1); }
+.floors select {
+  min-height: var(--tap);
+  max-width: 100%;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--part);
+  background: var(--card-background-color);
+  color: inherit;
+  font: inherit;
+}
+.floors .group > a { min-height: var(--tap); }
 
 /* A switch: an input type="checkbox" with role="switch" inside a label that
    takes the taps on 48 px. Off only a line and a small dot, on filled. */

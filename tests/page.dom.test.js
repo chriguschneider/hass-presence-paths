@@ -155,7 +155,7 @@ describe('the address', () => {
     expect(spy.stops).toBe(1);
     expect($(page, '.watched-today')).toBeNull();
     expect(current(page).getAttribute('href')).toBe('/silly_walks/plan');
-    expect($(page, '.panel .empty')).not.toBeNull();
+    expect($(page, '.panel silly-walks-card')).not.toBeNull();
   });
 
   it('leaves Setup when the rights are taken away', () => {
@@ -189,18 +189,6 @@ describe('the frame', () => {
     expect(page.classList.contains('narrow')).toBe(false);
     expect(links(page)).toEqual(before);
     expect($$(page, '[role="tablist"]')).toHaveLength(1);
-  });
-
-  it('shows the empty tab with the icon and one sentence', () => {
-    const page = mount({ path: '/plan' });
-    const empty = $(page, '.panel .empty');
-    expect(empty.querySelector('svg.logo')).not.toBeNull();
-    expect(empty.querySelector('p').textContent).toBe('Nothing here yet.');
-  });
-
-  it('/plan is empty for now', () => {
-    const page = mount({ path: '/plan' });
-    expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
   });
 
   it('speaks German', () => {
