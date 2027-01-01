@@ -382,6 +382,279 @@ describe('drawing', () => {
   });
 });
 
+describe('walls and names', () => {
+  const inner = (card) => $$(card, '.plan .walls path.wall:not(.outer)');
+  const outer = (card) => $$(card, '.plan .walls path.wall.outer');
+
+  it('draws a wall around every room and one around both, without the line between them', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    expect(inner(card)).toHaveLength(2);
+    expect(outer(card)).toHaveLength(1);
+    // Study 0..4 x 0..5: its own wall has the side at x = 4 towards the bedroom.
+    expect(inner(card)[0].getAttribute('d')).toContain('M4 0L4 -5');
+    const around = outer(card)[0].getAttribute('d');
+    expect(around).not.toMatch(/M4 [-0-9.]+L4 /);
+    expect(around).toContain('M0 -5L4 -5');
+    expect(around).toContain('M6 -3L8 -3');
+    // The room keeps its outline for the title, but draws no line.
+    expect($$(card, '.room path')).toHaveLength(2);
+    const style = $(card, 'style').textContent.replace(/\s+/g, ' ');
+    expect(style).toContain('.room path { fill: none; stroke: none; }');
+    expect(style).toMatch(
+      /\.wall \{ fill: none; stroke: var\(--secondary-text-color, #727272\); stroke-width: 3px; vector-effect: non-scaling-stroke; stroke-linecap: square; pointer-events: none; \}/,
+    );
+    expect(style).toContain('.wall.outer { stroke-width: 5px; }');
+    // The legend does not explain walls.
+    expect($$(card, '.legend > span')).toHaveLength(6);
+  });
+
+  it("draws the floor's box as the outer wall as long as there are no rooms", async () => {
+    const card = await mount();
+    connection.last.callback({ ...LAYOUT, rooms: [] });
+    expect(inner(card)).toHaveLength(0);
+    expect(outer(card)).toHaveLength(1);
+    const around = outer(card)[0].getAttribute('d');
+    expect(around).toContain('M0 -5L8 -5');
+    expect(around).toContain('M0 0L8 0');
+  });
+
+  it('draws no outer wall without a floor box and without rooms', async () => {
+    const card = await mount();
+    connection.last.callback({ ...LAYOUT, floor: { name: 'Flat', box: null }, rooms: [] });
+    expect($$(card, '.plan .wall')).toHaveLength(0);
+    expect($(card, '.plan .walls')).not.toBeNull();
+  });
+
+  it('keeps the walls above the cells in the heat map and coverage views', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    for (const view of ['heat_map', 'coverage']) {
+      $(card, `.views button[data-view="${view}"]`).click();
+      await flush();
+      const layers = [...$(card, 'svg.plan').children].map((n) => n.getAttribute('class'));
+      expect(layers.indexOf('walls')).toBeGreaterThan(layers.indexOf('rooms'));
+      expect(outer(card)).toHaveLength(1);
+    }
+  });
+
+  it('draws the names last, above people, held circles and sensors', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(STATE);
+    const layers = [...$(card, 'svg.plan').children].map((n) => n.getAttribute('class'));
+    expect(layers.indexOf('places')).toBeLessThan(layers.indexOf('walls'));
+    expect(layers.indexOf('walls')).toBeLessThan(layers.indexOf('sensors'));
+    for (const below of ['sensors', 'people', 'held-places']) {
+      expect(layers.indexOf(below)).toBeLessThan(layers.indexOf('names'));
+    }
+    expect(layers.at(-1)).toBeNull();
+    expect($(card, 'svg.plan').lastElementChild.tagName).toBe('defs');
+    // Every room and place name is in it, none left in the groups.
+    const names = $(card, '.plan .names');
+    expect([...names.children].map((n) => n.getAttribute('class'))).toEqual([
+      'room-name',
+      'room-name',
+      'place-name',
+      'place-name',
+    ]);
+    expect($$(card, '.plan .room text, .plan .place text')).toHaveLength(0);
+    // Titles stay on the groups, the names take no taps.
+    expect($$(card, '.plan .room > title')).toHaveLength(2);
+    expect($$(card, '.plan .place > title')).toHaveLength(2);
+    const style = $(card, 'style').textContent;
+    expect(style).toContain('.names { pointer-events: none; }');
+    expect(style).toContain('.room-name { fill: var(--primary-text-color, #212121); font-weight: 600; }');
+    expect(style).toContain('.place-name { fill: var(--primary-text-color, #212121); font-weight: 400; }');
+  });
+
+  it('keeps names as text in their own group, never markup', async () => {
+    const card = await mount();
+    const layout = structuredClone(LAYOUT);
+    layout.rooms[1].name = '<i>Bedroom</i>';
+    layout.places[1].name = '<script>alert(1)</script>';
+    connection.last.callback(layout);
+    const tags = $$(card, '.plan .names *').map((n) => n.tagName);
+    expect(new Set(tags)).toEqual(new Set(['text', 'tspan']));
+    expect($$(card, '.names .room-name .name')[1].textContent).toBe('<i>Bedroom</i>');
+    expect($$(card, '.names .place-name .name')[1].textContent).toBe('<script>alert(1)</script>');
+  });
+
+  it('gives a sensor a larger dot with a line in the colour of the card', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const size = Number($(card, '.plan .room-name').getAttribute('font-size'));
+    expect(Number($(card, '.plan .sensor .dot').getAttribute('r'))).toBeCloseTo(size * 0.5, 3);
+    const style = $(card, 'style').textContent.replace(/\s+/g, ' ');
+    expect(style).toContain(
+      '.sensor .dot { fill: var(--secondary-text-color, #727272); stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 1.5px;',
+    );
+    expect(style).toMatch(/\.sensor\.offline \.dot \{[^}]*stroke-dasharray: 2 2;/);
+  });
+});
+
+describe("the plan's size on the screen", () => {
+  let observers;
+  let frames;
+  let box;
+  let measured;
+
+  class FakeObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.observed = [];
+      this.disconnected = false;
+      observers.push(this);
+    }
+
+    observe(node) {
+      this.observed.push(node);
+    }
+
+    disconnect() {
+      this.disconnected = true;
+    }
+  }
+
+  /** Runs the frames asked for so far. */
+  const runFrames = () => {
+    const due = frames;
+    frames = new Map();
+    for (const callback of due.values()) callback();
+  };
+  /** What the observer reports after a new size, then the frame after it. */
+  const resize = (width, height) => {
+    box = { width, height };
+    for (const observer of observers) if (!observer.disconnected) observer.callback([]);
+    runFrames();
+  };
+  // LAYOUT is 8 m wide.
+  const fontPx = (card) => Number($(card, '.plan .room-name').getAttribute('font-size')) * (box.width / 8);
+
+  beforeEach(() => {
+    observers = [];
+    frames = new Map();
+    box = { width: 0, height: 0 };
+    measured = 0;
+    let next = 1;
+    vi.stubGlobal('ResizeObserver', FakeObserver);
+    vi.stubGlobal('requestAnimationFrame', (callback) => {
+      frames.set(next, callback);
+      return next++;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id) => frames.delete(id));
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+      if (this.classList?.contains('plan')) {
+        measured += 1;
+        return { ...box, x: 0, y: 0, top: 0, left: 0, right: box.width, bottom: box.height };
+      }
+      return { width: 0, height: 0, x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0 };
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('draws for MIN_WIDTH_PX as long as nothing is measured', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    // 8 m on 360 px: 12 px high.
+    const size = Number($(card, '.plan .room-name').getAttribute('font-size'));
+    expect(size * (360 / 8)).toBeCloseTo(12, 3);
+  });
+
+  it('watches the body of the card and keeps names 12 px on a plan twice as wide', async () => {
+    const card = await mount();
+    expect(observers).toHaveLength(1);
+    expect(observers[0].observed).toEqual([$(card, '.body')]);
+    box = { width: 360, height: 225 };
+    connection.last.callback(LAYOUT);
+    expect(fontPx(card)).toBeCloseTo(12, 3);
+    resize(720, 450);
+    expect(fontPx(card)).toBeCloseTo(12, 3);
+    // Half the metres: the dot of a person, the hatching and the tap follow.
+    expect(Number($(card, '.plan .room-name').getAttribute('font-size'))).toBeCloseTo(
+      (8 * 12) / 720,
+      4,
+    );
+  });
+
+  it('takes the smaller side when the plan is not as high as it is wide', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    // 720 px wide but only 225 px high: 45 px per metre, as at 360 px.
+    resize(720, 225);
+    const size = Number($(card, '.plan .room-name').getAttribute('font-size'));
+    expect(size * 45).toBeCloseTo(12, 3);
+  });
+
+  it('draws nothing for a change of less than 2 % or the same size again', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    resize(720, 450);
+    const plan = $(card, 'svg.plan');
+    resize(730, 456);
+    expect($(card, 'svg.plan')).toBe(plan);
+    resize(720, 450);
+    expect($(card, 'svg.plan')).toBe(plan);
+    // No frame is left waiting: no loop.
+    expect(frames.size).toBe(0);
+  });
+
+  it('measures in a frame, never in the callback of the observer', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const plan = $(card, 'svg.plan');
+    box = { width: 720, height: 450 };
+    measured = 0;
+    observers[0].callback([]);
+    observers[0].callback([]);
+    expect(measured).toBe(0);
+    expect(frames.size).toBe(1);
+    runFrames();
+    expect($(card, 'svg.plan')).not.toBe(plan);
+  });
+
+  it('measures nothing after disconnecting, and cancels a pending frame', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    box = { width: 720, height: 450 };
+    observers[0].callback([]);
+    expect(frames.size).toBe(1);
+    card.remove();
+    expect(observers[0].disconnected).toBe(true);
+    expect(frames.size).toBe(0);
+    measured = 0;
+    connection.last.callback(LAYOUT);
+    runFrames();
+    expect(measured).toBe(0);
+  });
+
+  it('breaks nothing without ResizeObserver', async () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const card = await mount();
+    box = { width: 720, height: 450 };
+    connection.last.callback(LAYOUT);
+    expect(fontPx(card)).toBeCloseTo(12, 3);
+  });
+
+  it('gives a sensor in Coverage 44 px to tap on every screen', async () => {
+    heatAnswer = HEAT_COVERAGE;
+    const card = await mount();
+    connection.last.callback(LAYOUT_COVERAGE);
+    $(card, '.views button[data-view="coverage"]').click();
+    await flush();
+    await flush();
+    const view = $(card, 'svg.plan').getAttribute('viewBox').split(' ').map(Number);
+    for (const width of [360, 1170]) {
+      resize(width, (width * view[3]) / view[2]);
+      const r = Number($(card, '.plan .sensor .tap').getAttribute('r'));
+      expect(2 * r * (width / view[2])).toBeCloseTo(44, 1);
+    }
+  });
+});
+
 describe('rooms', () => {
   const fills = (card) => $$(card, '.plan .room-fill');
   const marks = (card) => $$(card, '.room-name .mark').map((m) => m.textContent);
@@ -543,6 +816,17 @@ describe('one room', () => {
     // The title is the user's.
     expect($(card, 'ha-card').getAttribute('header')).toBe('Upstairs');
     expect($$(card, '.views button')).toHaveLength(3);
+  });
+
+  it('draws the outline of the one room as its wall, all around', async () => {
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    const walls = $$(card, '.plan .walls path');
+    expect(walls.map((w) => w.getAttribute('class'))).toEqual(['wall', 'wall outer']);
+    // Study 0..4 x 0..5, alone: every side, also the one towards the bedroom.
+    const study = 'M0 -5L4 -5M0 0L4 0M0 0L0 -5M4 0L4 -5';
+    expect(walls[0].getAttribute('d')).toBe(study);
+    expect(walls[1].getAttribute('d')).toBe(study);
   });
 
   it('draws the people the engine counts in the room, also beside it, and no others', async () => {
