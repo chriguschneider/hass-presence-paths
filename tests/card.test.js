@@ -28,12 +28,18 @@ import {
   heatAriaText,
   heatIsEmpty,
   heatMapPixels,
+  heatSummary,
   heldPlaces,
   isRoomOccupied,
   isRoomUnknown,
   isUnknown,
   outlinePath,
+  nearRoom,
   percentile,
+  ROOM_MARGIN_M,
+  roomHeat,
+  roomLayout,
+  roomOfDevice,
   roomOutline,
   sensorTransform,
   sinceText,
@@ -118,13 +124,130 @@ describe('config', () => {
     const options = (form) =>
       form.schema.find((f) => f.name === 'view').selector.select.options.map((o) => o.label);
     const german = SillyWalksCard.getConfigForm('de-CH');
-    expect(labels(german)).toEqual(['Stockwerk', 'Titel', 'Erste Ansicht']);
+    expect(labels(german)).toEqual(['Stockwerk', 'Raum', 'Titel', 'Erste Ansicht']);
     expect(options(german)).toEqual(['Live', 'Heatmap', 'Abdeckung']);
     const french = SillyWalksCard.getConfigForm('fr');
-    expect(labels(french)).toEqual(['Floor', 'Title', 'First view']);
+    expect(labels(french)).toEqual(['Floor', 'Room', 'Title', 'First view']);
     expect(options(french)).toEqual(['Live', 'Heat map', 'Coverage']);
     // In Node there is neither a card nor a page: English.
-    expect(labels(SillyWalksCard.getConfigForm())).toEqual(['Floor', 'Title', 'First view']);
+    expect(labels(SillyWalksCard.getConfigForm())).toEqual(['Floor', 'Room', 'Title', 'First view']);
+  });
+
+  it('offers the rooms of this integration after the floor, optional', () => {
+    const fields = SillyWalksCard.getConfigForm().schema;
+    expect(fields.map((field) => field.name)).toEqual(['floor', 'room', 'title', 'view']);
+    const room = fields[1];
+    expect(room.required).toBeUndefined();
+    expect(room.selector).toEqual({
+      device: { filter: [{ integration: 'silly_walks', model: 'Room' }] },
+    });
+  });
+
+  it('takes a device id as room', () => {
+    expect(validateConfig({ floor: 'f', room: 'device_1' }).room).toBe('device_1');
+    expect(validateConfig({ floor: 'f', room: '' }).room).toBe('');
+    expect(() => validateConfig({ floor: 'f', room: 7 })).toThrow(/room/);
+  });
+});
+
+describe('one room', () => {
+  /** The flat with a hallway, a place in no room and two odd sensors. */
+  function flat() {
+    const layout = structuredClone(LAYOUT);
+    layout.places.push({
+      id: 'place_chair',
+      name: 'Chair',
+      kind: 'chair',
+      box: { x_from: 3.8, y_from: 0, x_to: 4.2, y_to: 0.4 },
+      room: null,
+    });
+    layout.sensors.push(
+      { id: 'sensor_door', name: 'Door sensor', x: 4, y: 2, heading: 0, rooms: ['room_bedroom', 'room_study'] },
+      { id: 'sensor_any', name: 'Any sensor', x: 4, y: 4, heading: 0, rooms: [] },
+    );
+    return layout;
+  }
+
+  it('keeps the room, its places and the sensors that name it', () => {
+    const study = roomLayout(flat(), 'room_study');
+    expect(study.rooms.map((r) => r.id)).toEqual(['room_study']);
+    expect(study.places.map((p) => p.id)).toEqual(['place_desk']);
+    expect(study.sensors.map((s) => s.id)).toEqual(['sensor_study', 'sensor_door']);
+    const bedroom = roomLayout(flat(), 'room_bedroom');
+    expect(bedroom.places.map((p) => p.id)).toEqual(['place_bed']);
+    expect(bedroom.sensors.map((s) => s.id)).toEqual(['sensor_bedroom', 'sensor_door']);
+  });
+
+  it('drops the floor box and names the plan after the room', () => {
+    const study = roomLayout(flat(), 'room_study');
+    expect(study.floor).toEqual({ name: 'Study', box: null });
+    // Study 0..4 x 0..5, the sensors at (0, 0) and (4, 2), plus the margin.
+    expect(viewBoxFor(study)).toEqual({ x: -0.5, y: -5.5, width: 5, height: 6 });
+    expect(ariaText(TEXTS.en, study, null, [])).toMatch(/^Plan of Study\. /);
+  });
+
+  it('has no layout for a room it does not know', () => {
+    expect(roomLayout(flat(), 'room_attic')).toBeNull();
+    expect(roomLayout(null, 'room_study')).toBeNull();
+  });
+
+  it('leaves the layout it was given as it was', () => {
+    const layout = flat();
+    const before = structuredClone(layout);
+    roomLayout(layout, 'room_study');
+    expect(layout).toEqual(before);
+  });
+
+  it('counts people in the room or at most 0.5 m beside it', () => {
+    const bedroom = LAYOUT.rooms[1];
+    expect(ROOM_MARGIN_M).toBe(0.5);
+    expect(nearRoom(bedroom, 7, 1)).toBe(true);
+    expect(nearRoom(bedroom, 5.5, 4.5)).toBe(true);
+    expect(nearRoom(bedroom, 3.5, 1)).toBe(true);
+    expect(nearRoom(bedroom, 3.4, 1)).toBe(false);
+    // Beside the notch of the L: 0.5 m right of its upper box.
+    expect(nearRoom(bedroom, 6.5, 4.5)).toBe(true);
+    expect(nearRoom(bedroom, 7, 4.5)).toBe(false);
+    // Diagonally off a corner: the distance, not the box grown by 0.5 m.
+    expect(nearRoom(bedroom, 8.4, -0.4)).toBe(false);
+  });
+
+  it('keeps only the cells whose middle lies in the room', () => {
+    const study = LAYOUT.rooms[0];
+    const heat = roomHeat(HEAT, study);
+    // [10, 40] and [30, 20..32, 20] are in the study (x < 4), [60, 15] is not.
+    expect(heat.cells.map(([ix, iy]) => [ix, iy])).toEqual([
+      [10, 40],
+      [30, 20],
+      [31, 20],
+      [32, 20],
+    ]);
+    expect(heat.coverage).toEqual({ sensor_bedroom: [[30, 20]], sensor_study: [[10, 40], [30, 20]] });
+    // The legend's longest stay is the study's.
+    expect(heatSummary(heat.cells).maxStay).toBe(600);
+    expect(heat.since).toBe(HEAT.since);
+    expect(roomHeat(HEAT_OFF, study)).toBe(HEAT_OFF);
+    // A cell on the wall counts where its middle is.
+    const edge = roomHeat({ ...HEAT, cells: [[39, 0, 60, 0], [40, 0, 60, 0]] }, study);
+    expect(edge.cells).toEqual([[39, 0, 60, 0]]);
+  });
+
+  it('finds the room of a device by its silly_walks identifier', () => {
+    const hass = {
+      devices: {
+        dev_study: {
+          identifiers: [['other', 'x'], ['silly_walks', 'room_study']],
+          config_entries: ['entry_flat'],
+        },
+        dev_attic: { identifiers: [['silly_walks', 'room_attic']], config_entries: ['entry_top'] },
+        dev_other: { identifiers: [['other', 'x']], config_entries: ['entry_flat'] },
+      },
+    };
+    expect(roomOfDevice(hass, 'dev_study', 'entry_flat')).toEqual({ id: 'room_study' });
+    expect(roomOfDevice(hass, 'dev_attic', 'entry_flat')).toEqual({ problem: 'room_elsewhere' });
+    expect(roomOfDevice(hass, 'dev_other', 'entry_flat')).toEqual({ problem: 'room_gone' });
+    expect(roomOfDevice(hass, 'dev_gone', 'entry_flat')).toEqual({ problem: 'room_gone' });
+    expect(roomOfDevice({}, 'dev_study', 'entry_flat')).toEqual({ problem: 'room_gone' });
   });
 });
 

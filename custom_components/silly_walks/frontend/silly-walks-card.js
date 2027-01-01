@@ -59,6 +59,14 @@ export const TAP_PX = 44;
  * it, so a way the sensors see whole still looks spotted (issue #70).
  */
 export const COVERAGE_BLOCK_M = 0.3;
+/**
+ * A card for one room draws people in it or at most this far beside it: the
+ * margin of the room rule in docs/adr/0008-floor-rooms-sensors-places.md.
+ */
+export const ROOM_MARGIN_M = 0.5;
+/** The device model of a room (entity.py, MODEL_ROOM); the form offers only those. */
+export const ROOM_MODEL = 'Room';
+const DOMAIN = 'silly_walks';
 
 const FADE_MS = 600;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -87,7 +95,10 @@ export const TEXTS = {
     aria_none_occupied: 'No place occupied.',
     aria_unknown: 'Unknown: {places}.',
     aria_floor_unknown: 'Whether somebody is on the floor is unknown.',
+    room_gone: 'The room of this card no longer exists. Choose another one in the card settings.',
+    room_elsewhere: 'The room of this card is not on this floor.',
     field_floor: 'Floor',
+    field_room: 'Room',
     field_title: 'Title',
     field_view: 'First view',
     views: 'Views',
@@ -136,7 +147,11 @@ export const TEXTS = {
     aria_none_occupied: 'Kein Ort belegt.',
     aria_unknown: 'Unbekannt: {places}.',
     aria_floor_unknown: 'Ob jemand auf dem Stockwerk ist, ist unbekannt.',
+    room_gone:
+      'Den Raum dieser Karte gibt es nicht mehr. Wähle in den Karten-Einstellungen einen anderen.',
+    room_elsewhere: 'Der Raum dieser Karte liegt nicht auf diesem Stockwerk.',
     field_floor: 'Stockwerk',
+    field_room: 'Raum',
     field_title: 'Titel',
     field_view: 'Erste Ansicht',
     views: 'Ansichten',
@@ -191,6 +206,7 @@ export function format(text, values) {
 
 /**
  * `floor` is the config entry id of a floor; empty until one is chosen.
+ * `room` is the device id of one of its rooms; without it the whole floor.
  * `view` is one of VIEWS; the card opens with `live` without it.
  */
 export function validateConfig(config) {
@@ -199,6 +215,9 @@ export function validateConfig(config) {
   }
   if (config.floor !== undefined && typeof config.floor !== 'string') {
     throw new Error(`${CARD_TAG}: "floor" must be the id of a Silly Walks floor`);
+  }
+  if (config.room !== undefined && config.room !== null && typeof config.room !== 'string') {
+    throw new Error(`${CARD_TAG}: "room" must be the device id of a Silly Walks room`);
   }
   if (config.view !== undefined && !VIEWS.includes(config.view)) {
     throw new Error(`${CARD_TAG}: "view" must be one of ${VIEWS.join(', ')}`);
@@ -366,6 +385,68 @@ export function sensorTransform(sensor) {
   const p = toSvg(sensor.x, sensor.y);
   const heading = Number(sensor.heading) || 0;
   return `translate(${p.x} ${p.y}) rotate(${heading === 0 ? 0 : -heading})`;
+}
+
+// --- One room -------------------------------------------------------------
+
+/**
+ * The room a device of the card's `room` option stands for, found in
+ * `hass.devices`: `{ id }` with the room's id (its identifier pair starting
+ * with `silly_walks`), or `{ problem }` with the key of the sentence to show:
+ * `room_gone` when the device is not there, `room_elsewhere` when it belongs
+ * to another floor.
+ */
+export function roomOfDevice(hass, deviceId, floor) {
+  const device = hass?.devices?.[deviceId];
+  const pair = (device?.identifiers ?? []).find((p) => Array.isArray(p) && p[0] === DOMAIN);
+  if (!pair) return { problem: 'room_gone' };
+  const entries = device.config_entries;
+  if (Array.isArray(entries) && floor && !entries.includes(floor)) {
+    return { problem: 'room_elsewhere' };
+  }
+  return { id: String(pair[1]) };
+}
+
+/**
+ * A layout with only one room: the room, the places in it and the sensors
+ * that name it (a sensor without rooms is left out). The floor has no box, so
+ * the plan fits what is left, and carries the room's name, so every label
+ * begins with it. Null when the layout has no such room.
+ */
+export function roomLayout(layout, roomId) {
+  const room = (layout?.rooms ?? []).find((r) => r.id === roomId);
+  if (!room) return null;
+  return {
+    ...layout,
+    floor: { ...(layout.floor ?? {}), name: room.name, box: null },
+    rooms: [room],
+    places: (layout.places ?? []).filter((place) => place.room === roomId),
+    sensors: (layout.sensors ?? []).filter((sensor) => (sensor.rooms ?? []).includes(roomId)),
+  };
+}
+
+/** Whether a plan point lies in a room or at most `margin` metres beside it. */
+export function nearRoom(room, x, y, margin = ROOM_MARGIN_M) {
+  return (room?.boxes ?? []).some((box) => {
+    const dx = Math.max(Math.min(box.x_from, box.x_to) - x, 0, x - Math.max(box.x_from, box.x_to));
+    const dy = Math.max(Math.min(box.y_from, box.y_to) - y, 0, y - Math.max(box.y_from, box.y_to));
+    return Math.hypot(dx, dy) <= margin + EPS;
+  });
+}
+
+/**
+ * A heat map answer with only the cells whose middle lies in the room, in the
+ * heat map and in every sensor's coverage: the legend's longest stay is then
+ * the room's.
+ */
+export function roomHeat(heat, room) {
+  if (!heat?.enabled) return heat;
+  const c = heat.cell_m ?? CELL_M;
+  const inRoom = ([ix, iy]) =>
+    (room?.boxes ?? []).some((box) => inBox(box, (ix + 0.5) * c, (iy + 0.5) * c));
+  const coverage = {};
+  for (const [id, cells] of Object.entries(heat.coverage ?? {})) coverage[id] = cells.filter(inRoom);
+  return { ...heat, cells: (heat.cells ?? []).filter(inRoom), coverage };
 }
 
 // --- People and places ----------------------------------------------------
@@ -847,7 +928,11 @@ export class SillyWalksCard extends Base {
         {
           name: 'floor',
           required: true,
-          selector: { config_entry: { integration: 'silly_walks' } },
+          selector: { config_entry: { integration: DOMAIN } },
+        },
+        {
+          name: 'room',
+          selector: { device: { filter: [{ integration: DOMAIN, model: ROOM_MODEL }] } },
         },
         { name: 'title', selector: { text: {} } },
         {
@@ -881,6 +966,9 @@ export class SillyWalksCard extends Base {
     this._heatAria = '';
     this._layers = { stay: true, walk: true };
     this._sensor = null;
+    // The layout drawn: the floor's, or one room's (roomLayout).
+    this._shown = null;
+    this._roomKey = '';
     // Swapped in tests; Date.now follows vitest's fake timers anyway.
     this._now = () => Date.now();
   }
@@ -891,6 +979,8 @@ export class SillyWalksCard extends Base {
     // The editor calls setConfig on every key; only a new `view` moves the
     // user away from the view they chose with the buttons.
     const viewChanged = !this._config || this._config.view !== next.view;
+    // A chosen sensor may not be in the other room.
+    if ((this._config?.room || null) !== (next.room || null)) this._sensor = null;
     this._config = next;
     if (changed) {
       this._stop();
@@ -911,11 +1001,12 @@ export class SillyWalksCard extends Base {
 
   // Home Assistant sets `hass` on every state change anywhere, and nothing
   // here depends on a state: render once, and again only when the user's
-  // language changes; the subscription does the rest.
+  // language or the card's room device changes; the subscription does the rest.
   set hass(hass) {
     const first = !this._hass;
     const language = languageOf(hass);
-    const relabel = !first && language !== languageOf(this._hass);
+    const relabel =
+      !first && (language !== languageOf(this._hass) || this._roomKeyOf(hass) !== this._roomKey);
     this._hass = hass;
     lastLanguage = language;
     if (first) {
@@ -925,6 +1016,17 @@ export class SillyWalksCard extends Base {
     } else if (relabel) {
       this._render();
     }
+  }
+
+  /** What the card's room option resolves to, or null without the option. */
+  _room(hass = this._hass) {
+    if (!this._config?.room) return null;
+    return roomOfDevice(hass, this._config.room, this._config.floor);
+  }
+
+  _roomKeyOf(hass) {
+    const room = this._room(hass);
+    return room ? `${room.id ?? ''}|${room.problem ?? ''}` : '';
   }
 
   get hass() {
@@ -1125,23 +1227,33 @@ export class SillyWalksCard extends Base {
     this._svg = null;
     this._dots = new Map();
 
-    if (!this._config.floor) {
+    this._roomKey = this._roomKeyOf(this._hass);
+    const room = this._room();
+    this._shown = this._layout;
+    let problem = this._config.floor ? room?.problem : 'no_floor';
+    if (!problem && room && this._layout) {
+      this._shown = roomLayout(this._layout, room.id);
+      if (!this._shown) problem = 'room_elsewhere';
+    }
+    if (problem) {
       this._bar.remove();
-      body.textContent = texts.no_floor;
+      body.textContent = texts[problem];
       this._statusNode = null;
+      this._shown = null;
       return;
     }
     if (this._bar.parentNode !== this._content) this._content.prepend(this._bar);
     this._updateViews(texts);
     const heat = this._view === 'live' ? null : this._heatToShow();
-    if (this._layout) {
-      body.appendChild(this._buildPlan(this._layout, heat));
+    const shown = this._shown;
+    if (shown) {
+      body.appendChild(this._buildPlan(shown, heat));
       if (this._view === 'live') body.appendChild(this._buildLegend(texts));
       else if (heat) body.appendChild(this._buildHeatLegend(texts, heat));
       this._heatAria =
         this._view === 'heat_map'
-          ? heatAriaText(texts, this._layout, this._heat)
-          : coverageAriaText(texts, this._layout, this._sensor);
+          ? heatAriaText(texts, shown, this._roomHeat())
+          : coverageAriaText(texts, shown, this._sensor);
     }
     const note = document.createElement('div');
     note.className = 'note';
@@ -1151,7 +1263,7 @@ export class SillyWalksCard extends Base {
     this._statusNode.className = 'status';
     body.appendChild(this._statusNode);
     this._setStatus(this._status);
-    if (this._layout) this._draw();
+    if (shown) this._draw();
     // A rebuilt control (a check box, a sensor) gets the focus back, once
     // ha-card has rendered what is new in it.
     if (focus && root.activeElement?.dataset?.focus !== focus) {
@@ -1163,17 +1275,25 @@ export class SillyWalksCard extends Base {
 
   /** The heat map answer when there is something to draw in this view. */
   _heatToShow() {
-    const heat = this._heat;
+    const heat = this._roomHeat();
     if (!heat?.enabled || heatIsEmpty(heat, this._view)) return null;
     return heat;
+  }
+
+  /** The heat map answer, cut to the room when the card shows one. */
+  _roomHeat() {
+    return this._shown && this._config?.room
+      ? roomHeat(this._heat, this._shown.rooms[0])
+      : this._heat;
   }
 
   /** The sentence under the plan in the heat map and coverage views. */
   _heatNote(texts) {
     if (this._heatStatus) return texts[this._heatStatus];
-    if (!this._heat) return '';
-    if (!this._heat.enabled) return texts.heat_off;
-    return heatIsEmpty(this._heat, this._view) ? texts.heat_empty : '';
+    const heat = this._roomHeat();
+    if (!heat) return '';
+    if (!heat.enabled) return texts.heat_off;
+    return heatIsEmpty(heat, this._view) ? texts.heat_empty : '';
   }
 
   _buildViews() {
@@ -1300,7 +1420,7 @@ export class SillyWalksCard extends Base {
       span.append(swatch(colour), words(text));
       legend.appendChild(span);
     };
-    const chosen = (this._layout?.sensors ?? []).find((s) => s.id === this._sensor);
+    const chosen = (this._shown?.sensors ?? []).find((s) => s.id === this._sensor);
     if (chosen) {
       item(BLUE_RAMP[1], format(texts.coverage_sensor, { sensor: chosen.name }));
     } else {
@@ -1478,7 +1598,7 @@ export class SillyWalksCard extends Base {
     const fill = svg('g', { class: 'place occupied' });
     fill.appendChild(svg('rect', { x: 1, y: 1, width: 12, height: 12 }));
     item(fill, texts.legend_occupied);
-    if (this._layout?.rooms?.length) {
+    if (this._shown?.rooms?.length) {
       const room = svg('path', { class: 'room-fill occupied', d: 'M1 1h12v12h-12Z' });
       item(room, texts.legend_room_occupied);
     }
@@ -1506,9 +1626,13 @@ export class SillyWalksCard extends Base {
 
   _draw() {
     if (!this._svg) return;
-    const layout = this._layout;
+    const layout = this._shown;
     const state = this._state;
-    const people = [...this._people.values()];
+    const room = this._config?.room ? layout.rooms[0] : null;
+    const people = [...this._people.values()].filter(
+      (person) => !room || nearRoom(room, person.x, person.y),
+    );
+    const drawn = new Set(people.map((person) => person.id));
 
     for (const [id, nodes] of this._rooms) {
       const unknown = isRoomUnknown(state, id);
@@ -1525,7 +1649,9 @@ export class SillyWalksCard extends Base {
       const count = state?.places?.[place.id]?.count;
       nodes.count.textContent = unknown ? '?' : occupied && count > 1 ? String(count) : '';
     }
-    const floorIsUnknown = floorUnknown(state);
+    // One room: the whole plan is hatched when the room is unknown, whatever
+    // the rest of the floor is.
+    const floorIsUnknown = room ? isRoomUnknown(state, room.id) : floorUnknown(state);
     this._floorUnknown.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
     this._floorMark.setAttribute('visibility', floorIsUnknown ? 'visible' : 'hidden');
     const held = new Set(heldPlaces(layout, state, people));
@@ -1550,16 +1676,18 @@ export class SillyWalksCard extends Base {
       dot.style.transform = `translate(${p.x}px, ${p.y}px)`;
     }
     for (const [id, dot] of this._dots) {
-      if (this._people.has(id)) continue;
+      if (drawn.has(id)) continue;
       this._dots.delete(id);
       dot.classList.add('gone');
       setTimeout(() => dot.remove(), FADE_MS);
     }
 
+    // A room card does not speak of the floor: its unknown room says it all.
+    const spoken = room && state ? { ...state, floor: null } : state;
     this._svg.setAttribute(
       'aria-label',
       this._view === 'live'
-        ? ariaText(textsFor(this._hass), layout, state, people)
+        ? ariaText(textsFor(this._hass), layout, spoken, people)
         : this._heatAria,
     );
   }
