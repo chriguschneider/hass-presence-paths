@@ -517,7 +517,10 @@ is there, but holds nothing.
 the last `PATH_WITHIN_S = 60` s and was first seen in another room at least
 `PATH_OUT_S = 3` s ago, without having been back: if no track is in the room now
 and none was in the last 3 s, the room forgets its sightings and its last steady
-one, and becomes empty with `path_out` unless a place holds it. This is checked
+one, and becomes empty with `path_out` unless a place holds it. If a place
+holds it, the room remembers that a path ended its hold until someone is seen
+in the room again, and still becomes empty with `path_out` when that place
+empties with `path_out` (otherwise `timeout`). This is checked
 once per change of room: if somebody else is still seen in the old room at that
 moment, the hold goes on, because that person may only sit still later.
 

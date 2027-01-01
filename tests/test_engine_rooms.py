@@ -171,6 +171,51 @@ def test_when_the_place_empties_after_a_path_out_the_room_is_empty() -> None:
     bedroom = room(states, "bedroom")
     assert bedroom[99].reason is RoomReason.PLACE
     assert bedroom[100].occupied is False
+    assert bedroom[100].reason is RoomReason.PATH_OUT
+
+
+def test_place_ending_with_emergency_exit_after_path_out_gives_timeout() -> None:
+    def emergency_bed(
+        start: int, stop: int
+    ) -> Callable[[int], dict[str, list[PlaceState]]]:
+        return lambda t: (
+            {
+                "bedroom": [
+                    PlaceState(
+                        1 if start <= t < stop else 0,
+                        start <= t < stop,
+                        Reason.HELD if start <= t < stop else Reason.EMERGENCY_EXIT,
+                        float(t),
+                        None,
+                    )
+                ]
+            }
+            if t >= start
+            else {}
+        )
+
+    states = run(
+        200,
+        {ALEX: path((IN_BEDROOM, 0, 50), (IN_HALL, 50, 200))},
+        places=emergency_bed(10, 100),
+    )
+    bedroom = room(states, "bedroom")
+    assert bedroom[99].reason is RoomReason.PLACE
+    assert bedroom[100].occupied is False
+    assert bedroom[100].reason is RoomReason.TIMEOUT
+
+
+def test_seen_again_after_path_out_resets_reason_to_timeout() -> None:
+    states = run(
+        300,
+        {ALEX: path((IN_BEDROOM, 0, 50), (IN_HALL, 50, 80), (IN_BEDROOM, 80, 90))},
+        places=bed(10, 85),
+    )
+    bedroom = room(states, "bedroom")
+    assert bedroom[85].reason is RoomReason.SEEN
+    assert bedroom[299].occupied is False
+    empty_t = next(t for t in range(90, 300) if bedroom[t].occupied is False)
+    assert bedroom[empty_t].reason is RoomReason.TIMEOUT
 
 
 def test_a_reflection_of_a_few_seconds_holds_nothing() -> None:
