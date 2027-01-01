@@ -92,11 +92,17 @@ def _offline_since(coordinator: IntegrationCoordinator, sensor_id: str) -> float
     return source.last_change.timestamp()
 
 
-def _area_of(hass: HomeAssistant, room_id: str, name: str) -> ar.AreaEntry | None:
+def _area_of(
+    hass: HomeAssistant, entry_id: str, room_id: str, name: str
+) -> ar.AreaEntry | None:
     """The area of the room's device, else the one named like the room, else
     the first with that alias; only for the room's symbol and order."""
     areas = ar.async_get(hass)
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, room_id)})
+    # Identifiers are unique within an entry only; `async_get_device` is
+    # deprecated for that reason.
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, room_id), entry_id
+    )
     if device is not None and device.area_id is not None:
         area = areas.async_get_area(device.area_id)
         if area is not None:
@@ -148,7 +154,7 @@ def _floor(
     found = []
     for room in model.rooms:
         sees = seeing.get(room.id, frozenset())
-        area = _area_of(hass, room.id, room.name)
+        area = _area_of(hass, entry.entry_id, room.id, room.name)
         key = (
             _rank(sees),
             area_order.get(area.id, len(area_order)) if area else len(area_order),
