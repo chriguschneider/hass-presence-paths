@@ -56,6 +56,72 @@ describe('the line beside the name of a floor', () => {
   });
 });
 
+describe('rooms from signals and groups (ADR-0012)', () => {
+  const signal = (state = 'off') => ({ name: 'Motion', state, since: null });
+  const group = (name, groupName, list) => ({
+    ...floor(name, { sensors: [], rooms: list }),
+    plan: false,
+    group: groupName,
+  });
+  const bare = (id, occupied, extra = {}) => ({ ...room(id, occupied), sensors: [], signals: [], ...extra });
+
+  it.each([
+    ['occupied', true, 'occupied'],
+    ['empty', false, 'empty'],
+    ['unknown', null, 'unknown'],
+  ])('a card from signals is %s, never none', (_, occupied, state) => {
+    expect(cardState(occupied, [], [signal()])).toBe(state);
+  });
+
+  it('is none only without sensors and without signals', () => {
+    expect(cardState(null, [], [])).toBe('none');
+    expect(cardState(null, [], undefined)).toBe('none');
+  });
+
+  it('draws the headings of both groups in both languages, with the home symbol', () => {
+    const floors = [
+      group('other', 'other', [bare('hall', true, { signals: [signal('on')] })]),
+      group('outdoors', 'outdoors', [bare('garden', false, { signals: [signal()] })]),
+    ];
+    const part = create();
+    document.body.appendChild(part.node);
+    part.update({ hass: EN, overview: message({ floors }), prefix: '/silly_walks' });
+    const headings = () => [...part.node.querySelectorAll('h2 > span')].map((n) => n.textContent);
+    expect(headings()).toEqual(['Other rooms', 'Outdoors']);
+    part.update({ hass: DE, overview: message({ floors }), prefix: '/silly_walks' });
+    expect(headings()).toEqual(['Weitere Räume', 'Draussen']);
+    expect(floorFallback(null)).toBe('home');
+  });
+
+  it('gives a group without rooms no whole-floor card', () => {
+    expect(cardsOf(group('other', 'other', []))).toEqual([]);
+  });
+
+  it('says "no sensor" when no room has a sensor or a signal, else not', () => {
+    expect(floorLine(floor('a', { rooms: [bare('x', null)] }), EN)).toBe('no sensor');
+    const seen = { ...floor('a', { rooms: [bare('x', null, { signals: [signal()] })] }) };
+    expect(floorLine(seen, EN)).toBe('unknown');
+    const only = group('other', 'other', [bare('x', false, { signals: [signal()] })]);
+    expect(floorLine(only, EN)).toBe('empty');
+  });
+
+  it('keeps the nodes and the focus over 100 messages with other states', () => {
+    const make = (occupied) => [group('other', 'other', [bare('hall', occupied, { signals: [signal()] })])];
+    const part = create();
+    document.body.appendChild(part.node);
+    part.update({ hass: EN, overview: message({ floors: make(false) }), prefix: '/silly_walks' });
+    const link = part.node.querySelector('a.room');
+    link.focus();
+    const count = part.node.querySelectorAll('*').length;
+    for (let i = 0; i < 100; i += 1) {
+      part.update({ hass: EN, overview: message({ floors: make([true, false, null][i % 3]) }), prefix: '/silly_walks' });
+    }
+    expect(part.node.querySelectorAll('*').length).toBe(count);
+    expect(part.node.querySelector('a.room')).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+});
+
 describe('the state of a card', () => {
   it.each([
     [true, ['s'], 'occupied'],

@@ -73,6 +73,8 @@ class SignalView:
     stuck: bool
     missing: bool
     since: float | None
+    # Of the kind, so the page can rank a room from the setup alone.
+    detector: bool = False
 
 
 @dataclass(frozen=True)
@@ -563,6 +565,7 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         shown: list[SignalView] = []
         for s in room.stored:
             signal = states[s.entity_id]
+            kind = room.kinds.get(s.entity_id)
             state = self.hass.states.get(s.entity_id)
             shown.append(
                 SignalView(
@@ -571,6 +574,7 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
                     signal.stuck,
                     signal.missing,
                     state.last_changed.timestamp() if state is not None else None,
+                    kind is not None and kind.detector,
                 )
             )
         return RoomView(room.subentry_id, tuple(shown))

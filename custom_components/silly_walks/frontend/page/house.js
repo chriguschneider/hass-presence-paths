@@ -13,6 +13,8 @@ export const DEFAULT_PREFIX = '/silly_walks';
 export const TEXTS = {
   en: {
     whole_floor: 'Whole floor',
+    group_other: 'Other rooms',
+    group_outdoors: 'Outdoors',
     occupied: 'Occupied',
     somebody_here: 'Somebody is here',
     empty: 'Empty',
@@ -30,6 +32,8 @@ export const TEXTS = {
   },
   de: {
     whole_floor: 'Ganzes Stockwerk',
+    group_other: 'Weitere Räume',
+    group_outdoors: 'Draussen',
     occupied: 'Belegt',
     somebody_here: 'Jemand ist da',
     empty: 'Leer',
@@ -67,15 +71,30 @@ function fill(text, values) {
 const known = (value) => value === true || value === false;
 const isSilent = (sensor) => sensor?.offline_since !== null && sensor?.offline_since !== undefined;
 
+/** A floor that is a plan (a floor entry); the groups of areas have none (ADR-0012). */
+export const hasPlan = (floor) => floor?.plan !== false;
+
+/**
+ * The name of an element of the message: the page's own words for the groups
+ * of areas (`other`, `outdoors`), else the name of the floor.
+ */
+export function floorName(floor, hass) {
+  const texts = textsOf(TEXTS, hass);
+  if (floor.group === 'other') return texts.group_other;
+  if (floor.group === 'outdoors') return texts.group_outdoors;
+  return floor.name;
+}
+
 /**
  * The state of a card: `occupied` for true, `empty` for false, else never
  * empty (ADR-0004): `silent` when one of its sensors (objects with
- * `offline_since`) is silent, `none` when no sensor sees it, otherwise `unknown`.
+ * `offline_since`) is silent, `none` when neither a sensor nor a signal sees
+ * it, otherwise `unknown`.
  */
-export function cardState(occupied, sensors) {
+export function cardState(occupied, sensors, signals = []) {
   if (occupied === true) return 'occupied';
   if (occupied === false) return 'empty';
-  if (sensors.length === 0) return 'none';
+  if (sensors.length === 0 && signals.length === 0) return 'none';
   return sensors.some(isSilent) ? 'silent' : 'unknown';
 }
 
@@ -103,6 +122,7 @@ export function cardsOf(floor) {
   const all = floor.sensors ?? [];
   const seeing = (ids) => ids.map((id) => all.find((sensor) => sensor.id === id) ?? { id });
   if (!floor.rooms?.length) {
+    if (!hasPlan(floor)) return [];
     const sensors = all;
     return [
       {
@@ -118,7 +138,7 @@ export function cardsOf(floor) {
   }
   return floor.rooms.map((room) => {
     const sensors = seeing(room.sensors ?? []);
-    const state = cardState(room.occupied, sensors);
+    const state = cardState(room.occupied, sensors, room.signals ?? []);
     const offline = sensors.filter(isSilent).map((sensor) => sensor.offline_since);
     return {
       id: room.id,
@@ -126,6 +146,7 @@ export function cardsOf(floor) {
       name: room.name,
       icon: room.icon,
       level: null,
+      signals: room.signals ?? [],
       state,
       since: state === 'silent' ? Math.min(...offline) : known(room.occupied) ? room.since : null,
     };
@@ -145,8 +166,12 @@ export function cardWord(card, hass, now = Date.now()) {
 export function floorLine(floor, hass) {
   const texts = textsOf(TEXTS, hass);
   if (!floor?.loaded) return texts.line_not_loaded;
-  if ((floor.sensors?.length ?? 0) === 0) return texts.line_no_sensor;
   const rooms = floor.rooms ?? [];
+  const sees =
+    rooms.length === 0
+      ? (floor.sensors?.length ?? 0) > 0
+      : rooms.some((room) => (room.sensors?.length ?? 0) > 0 || (room.signals?.length ?? 0) > 0);
+  if (!sees) return texts.line_no_sensor;
   if (rooms.length === 0) return '';
   const occupied = rooms.filter((room) => room.occupied === true).length;
   if (occupied > 0) return fill(texts.line_occupied, { count: occupied });
@@ -172,6 +197,7 @@ function shapeKey(floors) {
       floor.name,
       floor.icon ?? null,
       floor.level ?? null,
+      floor.group ?? null,
       Boolean(floor.loaded),
       floor.loaded ? (floor.rooms ?? []).map((room) => [room.id, room.name, room.icon ?? null]) : null,
     ]),
@@ -259,7 +285,7 @@ function createFloor(floor, index) {
   return {
     node,
     update(current, context) {
-      setText(name, current.name);
+      setText(name, floorName(current, context.hass));
       setText(line, floorLine(current, context.hass));
       if (!current.loaded) return;
       cardsOf(current).forEach((card, i) => cards[i].update(card, context));

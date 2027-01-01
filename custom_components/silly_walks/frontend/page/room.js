@@ -3,7 +3,7 @@
 // counts now: the sensors that see it and its places. A floor without rooms has
 // such a page too, under the id of the floor. No count of people (ADR-0008),
 // never unknown shown as empty (ADR-0004). Names are written with `textContent`.
-import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, sinceText } from './house.js';
+import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPlan, sinceText } from './house.js';
 import { symbol } from './icons.js';
 import { planHref } from './plan.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -21,7 +21,15 @@ export const TEXTS = {
     place_empty: 'Empty',
     place_unknown: 'Unknown',
     why_silent: 'Its sensor is silent',
-    why_none: 'No sensor sees this room',
+    why_none: 'Nothing here recognises anybody.',
+    signal_on: 'On',
+    signal_off: 'Quiet',
+    signal_missing: 'Not available',
+    signal_stuck: 'Stuck',
+    signal: 'A signal reports somebody',
+    signal_recent: 'A signal reported somebody a moment ago',
+    signal_held: 'Nothing reports somebody, but something holds the room',
+    quiet: 'No signal since',
     why_unknown: 'No sensor can say it right now',
     seen: 'Somebody is seen',
     place: 'One of its places is occupied',
@@ -47,7 +55,15 @@ export const TEXTS = {
     place_empty: 'Leer',
     place_unknown: 'Unbekannt',
     why_silent: 'Der Sensor meldet sich nicht',
-    why_none: 'Kein Sensor sieht diesen Raum',
+    why_none: 'Hier gibt es nichts, das jemanden erkennt.',
+    signal_on: 'An',
+    signal_off: 'Ruhig',
+    signal_missing: 'Nicht verfügbar',
+    signal_stuck: 'Hängt',
+    signal: 'Ein Signal meldet jemanden',
+    signal_recent: 'Eben hat ein Signal jemanden gemeldet',
+    signal_held: 'Nichts meldet jemanden, aber etwas hält den Raum',
+    quiet: 'Seither kein Signal',
     why_unknown: 'Im Moment kann es kein Sensor sagen',
     seen: 'Jemand wird gesehen',
     place: 'Einer der Orte ist belegt',
@@ -76,7 +92,14 @@ export const REASONS = [
   'timeout',
   'nobody_home',
   'emergency_exit',
+  'signal',
+  'signal_recent',
+  'signal_held',
+  'quiet',
 ];
+
+/** The states of a signal the page has a word for. */
+const SIGNAL_WORDS = { on: 'signal_on', off: 'signal_off', missing: 'signal_missing', stuck: 'signal_stuck' };
 
 const isSilent = (sensor) => sensor?.offline_since !== null && sensor?.offline_since !== undefined;
 const known = (value) => value === true || value === false;
@@ -93,15 +116,29 @@ export function findRoom(overview, id) {
     const all = floor.sensors ?? [];
     const rooms = floor.rooms ?? [];
     if (rooms.length === 0) {
-      if (floor.id !== id) continue;
-      return { floor, card: cardsOf(floor)[0], reason: floor.reason, sensors: all, places: floor.places ?? [] };
+      if (floor.id !== id || !hasPlan(floor)) continue;
+      return {
+        floor,
+        card: cardsOf(floor)[0],
+        reason: floor.reason,
+        sensors: all,
+        signals: [],
+        places: floor.places ?? [],
+      };
     }
     const room = rooms.find((candidate) => candidate.id === id);
     if (!room) continue;
     const card = cardsOf(floor).find((candidate) => candidate.id === id);
     const ids = new Set(room.sensors ?? []);
     const places = (floor.places ?? []).filter((place) => place.room === id);
-    return { floor, card, reason: room.reason, sensors: all.filter((s) => ids.has(s.id)), places };
+    return {
+      floor,
+      card,
+      reason: room.reason,
+      sensors: all.filter((s) => ids.has(s.id)),
+      signals: room.signals ?? [],
+      places,
+    };
   }
   return null;
 }
@@ -157,6 +194,26 @@ function createSensorRow() {
         value,
         silent ? fill(texts.silent_since, { when: sinceText(sensor.offline_since, hass) }) : texts.reports,
       );
+    },
+  };
+}
+
+function createSignalRow() {
+  const node = element('div', 'row');
+  const lead = element('span');
+  lead.setAttribute('aria-hidden', 'true');
+  lead.appendChild(symbol('radar'));
+  const text = element('div', 'text');
+  const name = element('strong');
+  text.appendChild(name);
+  const value = element('span', 'value');
+  node.append(lead, text, value);
+  return {
+    node,
+    update(signal, hass) {
+      const texts = textsOf(TEXTS, hass);
+      setText(name, signal.name ?? '');
+      setText(value, texts[SIGNAL_WORDS[signal.state] ?? 'signal_missing']);
     },
   };
 }
@@ -246,7 +303,7 @@ export function create(id) {
       return;
     }
     const { card } = found;
-    const name = card.whole ? found.floor.name : card.name;
+    const name = card.whole ? floorName(found.floor, hass) : card.name;
     setText(heading, name);
     heading.hidden = false;
     result.nodes = [back, status, box];
@@ -272,12 +329,14 @@ export function create(id) {
     setText(boxHeading, texts.counts_now);
     const wanted = [
       ...found.sensors.map((sensor) => ['sensor', sensor.id, sensor]),
+      ...(found.signals ?? []).map((signal, i) => ['signal', String(i), signal]),
       ...found.places.map((place) => ['place', place.id, place]),
     ];
     const next = JSON.stringify(wanted.map(([kind, rowId]) => [kind, rowId]));
     if (next !== rowKey) {
       rowKey = next;
-      rows = new Map(wanted.map(([kind, rowId]) => [`${kind}:${rowId}`, kind === 'sensor' ? createSensorRow() : createPlaceRow()]));
+      const make = { sensor: createSensorRow, signal: createSignalRow, place: createPlaceRow };
+      rows = new Map(wanted.map(([kind, rowId]) => [`${kind}:${rowId}`, make[kind]()]));
       setChildren(list, [...rows.values()].map((row) => row.node));
     }
     for (const [kind, rowId, item] of wanted) rows.get(`${kind}:${rowId}`).update(item, hass);
@@ -285,6 +344,9 @@ export function create(id) {
     none.hidden = wanted.length !== 0;
     setText(none, texts.why_none);
     setText(onPlan, texts.on_plan);
+    // Only a floor with a plan has one to go to.
+    const planned = hasPlan(found.floor);
+    if (actions.hidden === planned) actions.hidden = !planned;
     onPlan.setAttribute('href', planHref(prefix, found.floor.id));
   }
 

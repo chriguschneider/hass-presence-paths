@@ -51,15 +51,20 @@ function fill(text, values) {
 export function roomCounts(overview) {
   const counts = { floors: 0, rooms: 0, occupied: 0, unknown: 0, floorOnly: false, bare: 0, bareUnknown: 0 };
   for (const floor of overview?.floors ?? []) {
-    if (!floor.loaded) continue;
+    // Outdoors never counts (ADR-0012).
+    if (!floor.loaded || floor.group === 'outdoors') continue;
     counts.floors += 1;
     const rooms = floor.rooms ?? [];
-    if (rooms.length === 0) {
+    // Only floors with a plan can be a room of their own; a group without rooms is nothing.
+    if (rooms.length === 0 && floor.plan !== false) {
       counts.bare += 1;
       if (floor.occupied !== true && floor.occupied !== false) counts.bareUnknown += 1;
     }
     let occupied = 0;
     for (const room of rooms) {
+      // A room without a sensor and a signal knows nothing and is no room here.
+      const nothing = (room.sensors?.length ?? 0) === 0 && (room.signals?.length ?? 0) === 0;
+      if (nothing && room.occupied !== true && room.occupied !== false) continue;
       counts.rooms += 1;
       if (room.occupied === true) occupied += 1;
       else if (room.occupied !== false) counts.unknown += 1;
