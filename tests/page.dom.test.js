@@ -155,7 +155,7 @@ describe('the address', () => {
     expect(spy.stops).toBe(1);
     expect($(page, '.watched-today')).toBeNull();
     expect(current(page).getAttribute('href')).toBe('/silly_walks/plan');
-    expect($(page, '.panel .empty')).not.toBeNull();
+    expect($(page, '.panel silly-walks-card')).not.toBeNull();
   });
 
   it('leaves Setup when the rights are taken away', () => {
@@ -192,13 +192,13 @@ describe('the frame', () => {
   });
 
   it('shows the empty tab with the icon and one sentence', () => {
-    const page = mount({ path: '/plan' });
+    const page = mount({ path: '/setup' });
     const empty = $(page, '.panel .empty');
     expect(empty.querySelector('svg.logo')).not.toBeNull();
     expect(empty.querySelector('p').textContent).toBe('Nothing here yet.');
   });
 
-  it.each(['/plan', '/setup'])('%s is empty for now', (path) => {
+  it.each(['/setup'])('%s is empty for now', (path) => {
     const page = mount({ path });
     expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
   });

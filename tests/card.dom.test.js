@@ -310,6 +310,21 @@ describe('drawing', () => {
     expect(style).toContain('var(--ha-card-background, var(--card-background-color, #fff))');
   });
 
+  it('asks the page first, each rule with the old value as its fallback', async () => {
+    const card = await mount();
+    const flat = $(card, 'style').textContent.replace(/\s+/g, ' ');
+    for (const rule of [
+      /\.room-fill\.occupied \{ fill: var\(--silly-walks-occupied, var\(--success-color, #43a047\)\); fill-opacity: var\(--silly-walks-room-opacity, 0\.1\); \}/,
+      /\.place\.occupied rect \{ fill: var\(--silly-walks-occupied, var\(--success-color, #43a047\)\); fill-opacity: var\(--silly-walks-place-opacity, 0\.35\); \}/,
+      /\.held \{ fill: none; stroke: var\(--silly-walks-held, var\(--success-color, #43a047\)\);/,
+      /max-height: var\(--silly-walks-plan-max-height, none\);/,
+      /ha-card:not\(:defined\) \{[^}]*border-radius: var\(--ha-card-border-radius, 12px\)/,
+      /ha-card:not\(:defined\) \.card-content \{ padding: 16px; \}/,
+    ]) {
+      expect(flat).toMatch(rule);
+    }
+  });
+
   it('draws a sensor as a dot and a fan in its heading, not in the primary colour', async () => {
     const card = await mount();
     connection.last.callback(LAYOUT);
@@ -362,8 +377,8 @@ describe('rooms', () => {
     expect(layers.indexOf('sensors')).toBeLessThan(layers.indexOf('people'));
     // Lighter than an occupied place.
     const style = $(card, 'style').textContent;
-    const roomOpacity = Number(/\.room-fill\.occupied \{[^}]*fill-opacity: ([0-9.]+)/.exec(style)[1]);
-    const placeOpacity = Number(/\.place\.occupied rect \{[^}]*fill-opacity: ([0-9.]+)/.exec(style)[1]);
+    const roomOpacity = Number(/\.room-fill\.occupied \{[^}]*fill-opacity: (?:var\(--[\w-]+, )?([0-9.]+)/.exec(style)[1]);
+    const placeOpacity = Number(/\.place\.occupied rect \{[^}]*fill-opacity: (?:var\(--[\w-]+, )?([0-9.]+)/.exec(style)[1]);
     expect(roomOpacity).toBeLessThan(placeOpacity / 2);
   });
 

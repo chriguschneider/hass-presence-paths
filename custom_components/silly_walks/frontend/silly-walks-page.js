@@ -180,6 +180,7 @@ export class SillyWalksPage extends Base {
     const tabs = TABS.filter((tab) => tab.visible({ hass, overview, data, path: [], narrow }));
     if (tabs.length === 0) return;
     const { tab, path } = openTab(tabs, this._route);
+    const prefix = this._route?.prefix || PAGE_PATH;
     const frame = {
       language: languageOf(hass),
       dark: Boolean(hass.themes?.darkMode),
@@ -187,14 +188,14 @@ export class SillyWalksPage extends Base {
       menu: menuShown(hass, narrow),
       tabs: tabs.map((candidate) => candidate.id).join(' '),
       open: tab.id,
-      prefix: this._route?.prefix || PAGE_PATH,
+      prefix,
     };
     const key = JSON.stringify(frame);
     if (key !== this._frame) {
       this._frame = key;
       this._drawFrame(dom, frame, tabs);
     }
-    this._drawCounts(tabs, { hass, overview, data, path, narrow });
+    this._drawCounts(tabs, { hass, overview, data, path, narrow, prefix });
     if (data.otherVersion) {
       this._closeTab();
       this._showVersion(dom, hass);
@@ -207,7 +208,7 @@ export class SillyWalksPage extends Base {
       this._tabId = tab.id;
       dom.panel.appendChild(this._tab.node);
     }
-    this._tab.update({ hass, overview, data, path, narrow });
+    this._tab.update({ hass, overview, data, path, narrow, prefix });
   }
 
   /** The card's sentences for another version, and nothing else below the header. */
