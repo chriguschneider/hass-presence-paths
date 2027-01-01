@@ -1,14 +1,19 @@
 """A floor's config entry and its subentries as the engine's `FloorConfig`.
 
 Nothing is dropped silently: a subentry that cannot be used is reported with
-its name, and a place whose sensors were all removed stays in the config as
-unknown (ADR-0004) instead of being covered by every sensor.
+its name, and a place that no sensor covers stays in the config as unknown
+(ADR-0004).
+
+Which room a place lies in, which sensors see a room and which cover a place
+are worked out at each load from the stored rooms (ADR-0008). No subentry is
+rewritten for it, so a floor stored before rooms existed works unchanged.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import MISSING, dataclass, field, fields
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import MISSING, dataclass, field, fields, replace
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -27,6 +32,7 @@ from .const import (
     CONF_IGNORE,
     CONF_KIND,
     CONF_RELEASE_DELAY_S,
+    CONF_ROOMS,
     CONF_SENSORS,
     CONF_WITNESSES,
     CONF_X,
@@ -44,6 +50,7 @@ from .const import (
 from .engine.floor import FloorConfig
 from .engine.geometry import Box, Pose, Sensor
 from .engine.places import PlaceConfig
+from .engine.rooms import RoomConfig
 
 
 @dataclass(frozen=True)
@@ -57,7 +64,7 @@ class Invalid:
 
 @dataclass(frozen=True)
 class Room:
-    """A named area of the floor, for the map card only (ADR-0007)."""
+    """A named area of the floor with one or more boxes (ADR-0008)."""
 
     id: str
     name: str
@@ -68,11 +75,13 @@ class Room:
 class FloorModel:
     """Everything the engine and the coordinator need from one entry.
 
-    Sensor and place ids are subentry ids, so renaming keeps them. `offline`
-    are sensor ids that places still refer to but that are no longer on the
+    Sensor, place and room ids are subentry ids, so renaming keeps them.
+    `offline` are sensor ids that places refer to but that are not on the
     floor: the caller reports them offline in every step, which keeps those
-    places unknown. `without_sensor` names the places that have no sensor
-    left, `witnesses` lists the witness entities of each place.
+    places unknown. `without_sensor` names the places that no sensor covers,
+    `rooms_without_sensor` the rooms that no sensor sees, and `outside_rooms`
+    the places of a floor with rooms that lie in none of them. `witnesses`
+    lists the witness entities of each place.
     """
 
     config: FloorConfig
@@ -82,6 +91,8 @@ class FloorModel:
     without_sensor: Mapping[str, str] = field(default_factory=dict)
     invalid: tuple[Invalid, ...] = ()
     rooms: tuple[Room, ...] = ()
+    rooms_without_sensor: Mapping[str, str] = field(default_factory=dict)
+    outside_rooms: Mapping[str, str] = field(default_factory=dict)
 
 
 def to_box(raw: Mapping[str, Any]) -> Box:
@@ -92,6 +103,66 @@ def to_box(raw: Mapping[str, Any]) -> Box:
         float(raw[CONF_X_TO]),
         float(raw[CONF_Y_TO]),
     )
+
+
+def _area(box: Box) -> float:
+    return max(box.x_max - box.x_min, 0.0) * max(box.y_max - box.y_min, 0.0)
+
+
+def _covered(box: Box, boxes: Iterable[Box]) -> float:
+    """The area of `box` that `boxes` cover together, overlaps counted once."""
+    parts = [
+        Box(
+            max(box.x_min, b.x_min),
+            max(box.y_min, b.y_min),
+            min(box.x_max, b.x_max),
+            min(box.y_max, b.y_max),
+        )
+        for b in boxes
+    ]
+    parts = [p for p in parts if _area(p) > 0]
+    xs = sorted({x for p in parts for x in (p.x_min, p.x_max)})
+    area = 0.0
+    for x0, x1 in zip(xs, xs[1:], strict=False):
+        spans = sorted(
+            (p.y_min, p.y_max) for p in parts if p.x_min <= x0 and p.x_max >= x1
+        )
+        length = 0.0
+        top = -math.inf
+        for y0, y1 in spans:
+            if y1 > top:
+                length += y1 - max(y0, top)
+                top = y1
+        area += (x1 - x0) * length
+    return area
+
+
+# Areas closer than this count as equal (square metres): float noise.
+_AREA_EPSILON = 1e-9
+
+
+def is_inside(box: Box, room: Room | RoomConfig) -> bool:
+    """Whether the room's boxes together cover the whole `box`.
+
+    A place across the two boxes of an L-shaped room is inside.
+    """
+    area = _area(box)
+    if area == 0:
+        centre = ((box.x_min + box.x_max) / 2, (box.y_min + box.y_max) / 2)
+        return any(b.contains(centre) for b in room.boxes)
+    return _covered(box, room.boxes) >= area - _AREA_EPSILON
+
+
+def room_of[R: (Room, RoomConfig)](box: Box, rooms: Iterable[R]) -> R | None:
+    """The room that covers most of `box`, the first one when two cover the
+    same; None when no room overlaps it (ADR-0008)."""
+    best: R | None = None
+    best_area = 0.0
+    for room in rooms:
+        area = _covered(box, room.boxes)
+        if area > best_area + _AREA_EPSILON:
+            best, best_area = room, area
+    return best
 
 
 _ENGINE_DEFAULTS: dict[str, Any] = {
@@ -132,7 +203,26 @@ def place_data(kind: str, values: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sensor(data: Mapping[str, Any]) -> Sensor:
+def _sensor_rooms(value: Any, room_ids: Iterable[str]) -> frozenset[str]:
+    """The rooms a sensor names. Ids of rooms that are gone or cannot be read
+    are left out; nothing left means the sensor sees everywhere."""
+    if not isinstance(value, list | tuple):
+        return frozenset()
+    return frozenset(v for v in value if isinstance(v, str)) & frozenset(room_ids)
+
+
+def _stored_sensors(value: Any) -> frozenset[str] | None:
+    """The sensors a place stored, None when it stored none."""
+    if value is None:
+        return None
+    if not isinstance(value, list | tuple) or not all(
+        isinstance(v, str) for v in value
+    ):
+        raise TypeError(f"{CONF_SENSORS} is not a list of ids")
+    return frozenset(value) or None
+
+
+def _sensor(data: Mapping[str, Any], room_ids: Iterable[str]) -> Sensor:
     pose = Pose(
         float(data[CONF_X]),
         float(data[CONF_Y]),
@@ -140,10 +230,14 @@ def _sensor(data: Mapping[str, Any]) -> Sensor:
         float(data.get(CONF_DX, 0.0)),
         float(data.get(CONF_DY, 0.0)),
     )
-    return Sensor(pose, tuple(to_box(box) for box in data.get(CONF_IGNORE) or ()))
+    return Sensor(
+        pose,
+        tuple(to_box(box) for box in data.get(CONF_IGNORE) or ()),
+        rooms=_sensor_rooms(data.get(CONF_ROOMS), room_ids),
+    )
 
 
-def _place(subentry: ConfigSubentry, sensors: frozenset[str]) -> PlaceConfig:
+def _place(subentry: ConfigSubentry) -> PlaceConfig:
     data = place_values(subentry.data)
     return PlaceConfig(
         id=subentry.subentry_id,
@@ -153,7 +247,6 @@ def _place(subentry: ConfigSubentry, sensors: frozenset[str]) -> PlaceConfig:
         enter_s=int(data[CONF_ENTER_S]),
         enter_window_s=int(data[CONF_ENTER_WINDOW_S]),
         release_delay_s=float(data[CONF_RELEASE_DELAY_S]),
-        sensors=sensors,
     )
 
 
@@ -173,17 +266,12 @@ def _error(err: Exception) -> str:
 def build(entry: ConfigEntry) -> FloorModel:
     """Turn `entry` and its subentries into a `FloorModel`."""
     invalid: list[Invalid] = []
-    sensors: dict[str, Sensor] = {}
+    sensor_subentries: list[ConfigSubentry] = []
     place_subentries: list[ConfigSubentry] = []
     rooms: list[Room] = []
     for subentry in entry.subentries.values():
         if subentry.subentry_type == SUBENTRY_SENSOR:
-            try:
-                sensors[subentry.subentry_id] = _sensor(subentry.data)
-            except (KeyError, TypeError, ValueError) as err:
-                invalid.append(
-                    Invalid(subentry.subentry_id, subentry.title, _error(err))
-                )
+            sensor_subentries.append(subentry)
         elif subentry.subentry_type == SUBENTRY_PLACE:
             place_subentries.append(subentry)
         elif subentry.subentry_type == SUBENTRY_ROOM:
@@ -194,28 +282,61 @@ def build(entry: ConfigEntry) -> FloorModel:
                     Invalid(subentry.subentry_id, subentry.title, _error(err))
                 )
 
+    room_ids = [room.id for room in rooms]
+    sensors: dict[str, Sensor] = {}
+    for subentry in sensor_subentries:
+        try:
+            sensors[subentry.subentry_id] = _sensor(subentry.data, room_ids)
+        except (KeyError, TypeError, ValueError) as err:
+            invalid.append(Invalid(subentry.subentry_id, subentry.title, _error(err)))
+
+    # The sensors that see a room: those that name it; if none does, those
+    # without rooms, which see everywhere; if there are none either, nobody.
+    free = frozenset(sid for sid, sensor in sensors.items() if not sensor.rooms)
+    named_by = {
+        room_id: frozenset(sid for sid, s in sensors.items() if room_id in s.rooms)
+        for room_id in room_ids
+    }
+    room_sensors = {room_id: named_by[room_id] or free for room_id in room_ids}
+
     places: list[PlaceConfig] = []
     names: dict[str, str] = {}
     witnesses: dict[str, tuple[str, ...]] = {}
     offline: set[str] = set()
     without_sensor: dict[str, str] = {}
+    outside_rooms: dict[str, str] = {}
     for subentry in place_subentries:
         try:
-            wanted = frozenset(subentry.data[CONF_SENSORS])
-            if not wanted:
-                raise ValueError("no sensor")
-            present = wanted & sensors.keys()
-            # An empty set would mean "every sensor of the floor"; keeping the
-            # removed ids lets the caller report them offline.
-            place = _place(subentry, present or wanted)
+            place = _place(subentry)
+            stored = _stored_sensors(subentry.data.get(CONF_SENSORS))
             place_witnesses = tuple(subentry.data.get(CONF_WITNESSES) or ())
         except (KeyError, TypeError, ValueError) as err:
             invalid.append(Invalid(subentry.subentry_id, subentry.title, _error(err)))
             continue
-        if not present:
-            offline |= wanted
+        room = room_of(place.box, rooms)
+        room_id = room.id if room is not None else None
+        # The sensors that cover the place, first match (ADR-0008).
+        if room_id is not None and named_by[room_id]:
+            covering = named_by[room_id]
+        elif stored is not None:
+            # Every place from before rooms, exactly as before. Keeping the
+            # removed ids when none is left lets the caller report them
+            # offline, so the place stays unknown.
+            covering = stored & sensors.keys() or stored
+        elif room_id is not None:
+            covering = room_sensors[room_id]
+        else:
+            covering = frozenset(sensors)
+        if not covering:
+            # An empty set would mean every sensor of the floor: the place's
+            # own id stands for a sensor that never comes and is offline.
+            covering = frozenset({place.id})
+        if not covering & sensors.keys():
+            offline |= covering
             without_sensor[place.id] = subentry.title
-        places.append(place)
+        if rooms and room_id is None:
+            outside_rooms[place.id] = subentry.title
+        places.append(replace(place, sensors=covering, room=room_id))
         names[place.id] = subentry.title
         witnesses[place.id] = place_witnesses
 
@@ -224,6 +345,10 @@ def build(entry: ConfigEntry) -> FloorModel:
         box=to_box(floor_box) if floor_box else None,
         sensors=sensors,
         places=tuple(places),
+        rooms=tuple(
+            RoomConfig(room.id, room.boxes, sensors=room_sensors[room.id])
+            for room in rooms
+        ),
     )
     return FloorModel(
         config=config,
@@ -233,4 +358,8 @@ def build(entry: ConfigEntry) -> FloorModel:
         without_sensor=without_sensor,
         invalid=tuple(invalid),
         rooms=tuple(rooms),
+        rooms_without_sensor={
+            room.id: room.name for room in rooms if not room_sensors[room.id]
+        },
+        outside_rooms=outside_rooms,
     )

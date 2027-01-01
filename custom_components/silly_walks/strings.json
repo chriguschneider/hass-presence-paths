@@ -286,7 +286,15 @@
   "issues": {
     "place_without_sensor": {
       "title": "{place} has no sensor",
-      "description": "Every sensor that covered the place {place} on {floor} was removed. The place is unknown until you choose a sensor for it: open the floor and change the place."
+      "description": "No sensor sees the place {place} on {floor}, so it is unknown. Open the floor, change a sensor that sees the place and choose the place's room there. If the place lies in no room yet, add the room first."
+    },
+    "room_without_sensor": {
+      "title": "No sensor sees {room}",
+      "description": "No sensor sees the room {room} on {floor}, so it is unknown. Open the floor, change a sensor that sees the room and choose the room there."
+    },
+    "place_outside_rooms": {
+      "title": "{place} lies in no room",
+      "description": "{floor} has rooms, but the place {place} lies in none of them. It goes on working. Move the place into a room, or draw the room around it."
     },
     "invalid_subentry": {
       "title": "{name} cannot be used",

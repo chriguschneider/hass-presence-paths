@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from homeassistant.const import CONF_HOST, CONF_NAME
@@ -38,6 +39,7 @@ from custom_components.silly_walks.engine import Engine
 from custom_components.silly_walks.engine.floor import FloorConfig
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
 from custom_components.silly_walks.engine.places import PlaceConfig, Reason
+from custom_components.silly_walks.engine.rooms import RoomConfig
 from custom_components.silly_walks.model import Invalid, Room, build
 
 
@@ -254,7 +256,7 @@ async def test_invalid_subentries_are_reported_by_name(hass: HomeAssistant) -> N
         sensor("study", "Study"),
         {**sensor("hall", "Hall"), "data": {CONF_HOST: "192.0.2.11"}},
         place("shower", "Shower", **{CONF_EXIT_AFTER_S: 0.0}),
-        place("bed", "Bed", **{CONF_SENSORS: []}),
+        place("bed", "Bed", **{CONF_SENSORS: "study"}),
         place("desk", "Desk"),
     )
     model = build(entry)
@@ -269,7 +271,7 @@ async def test_invalid_subentries_are_reported_by_name(hass: HomeAssistant) -> N
     assert model.invalid[0] == Invalid("hall", "Hall", f"missing {CONF_X}")
 
 
-async def test_rooms_are_in_the_model_and_change_nothing_for_the_engine(
+async def test_rooms_are_in_the_model_and_in_the_engine_config(
     hass: HomeAssistant,
 ) -> None:
     plain = build(floor(hass, sensor("study", "Study"), place("desk", "Desk")))
@@ -297,7 +299,16 @@ async def test_rooms_are_in_the_model_and_change_nothing_for_the_engine(
             (Box(0.0, 0.0, 4.0, 3.0), Box(4.0, 0.0, 5.0, 1.5)),
         ),
     )
-    assert model.config == plain.config
+    assert model.config.rooms == (
+        RoomConfig(
+            "living",
+            (Box(0.0, 0.0, 4.0, 3.0), Box(4.0, 0.0, 5.0, 1.5)),
+            sensors=frozenset({"study"}),
+        ),
+    )
+    (desk,) = model.config.places
+    assert desk == replace(plain.config.places[0], room="living")
+    assert model.config.sensors == plain.config.sensors
     assert model.names == plain.names
     assert model.invalid == ()
     assert plain.rooms == ()

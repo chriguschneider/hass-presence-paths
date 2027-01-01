@@ -9,9 +9,10 @@ VERSION = "0.1.0-beta.1"
 # Subentries of a floor (ADR-0005).
 SUBENTRY_SENSOR = "sensor"
 SUBENTRY_PLACE = "place"
-# Rooms are drawn on the map card only; no engine rule reads them (ADR-0007).
 SUBENTRY_ROOM = "room"
 CONF_BOXES = "boxes"
+# A sensor's rooms: subentry ids of the rooms it sees (ADR-0008).
+CONF_ROOMS = "rooms"
 
 # A sensor's pose on the plan (docs/engine.md, section 1).
 CONF_X = "x"

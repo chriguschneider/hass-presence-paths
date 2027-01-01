@@ -286,7 +286,15 @@
   "issues": {
     "place_without_sensor": {
       "title": "{place} hat keinen Sensor",
-      "description": "Jeder Sensor, der den Ort {place} auf {floor} sah, wurde entfernt. Der Ort ist unbekannt, bis du einen Sensor dafür wählst: das Stockwerk öffnen und den Ort ändern."
+      "description": "Kein Sensor sieht den Ort {place} auf {floor}, darum ist er unbekannt. Öffne das Stockwerk, ändere einen Sensor, der den Ort sieht, und wähle dort den Raum des Orts. Liegt der Ort noch in keinem Raum, füge den Raum zuerst hinzu."
+    },
+    "room_without_sensor": {
+      "title": "Kein Sensor sieht {room}",
+      "description": "Kein Sensor sieht den Raum {room} auf {floor}, darum ist er unbekannt. Öffne das Stockwerk, ändere einen Sensor, der den Raum sieht, und wähle dort den Raum."
+    },
+    "place_outside_rooms": {
+      "title": "{place} liegt in keinem Raum",
+      "description": "{floor} hat Räume, aber der Ort {place} liegt in keinem davon. Er funktioniert weiter. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
     },
     "invalid_subentry": {
       "title": "{name} kann nicht verwendet werden",

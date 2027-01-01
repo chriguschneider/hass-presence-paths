@@ -51,6 +51,7 @@ from .const import (
     CONF_KIND,
     CONF_PEOPLE,
     CONF_RELEASE_DELAY_S,
+    CONF_ROOMS,
     CONF_SENSORS,
     CONF_WITNESSES,
     CONF_X,
@@ -136,6 +137,8 @@ SENSOR_RULES: Rules = {
     CONF_DX: None,
     CONF_DY: None,
     CONF_IGNORE: _sizes,
+    # Subentry ids, not names.
+    CONF_ROOMS: _keep,
 }
 PLACE_RULES: Rules = {
     CONF_BOX: _size,

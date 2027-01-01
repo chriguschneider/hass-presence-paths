@@ -163,10 +163,27 @@ async def _async_update_listener(
 def _async_update_issues(
     hass: HomeAssistant, entry: ConfigEntry, model: FloorModel
 ) -> None:
-    """One repair issue per place without a sensor and per unusable subentry."""
+    """One repair issue per place or room without a sensor, per place outside
+    every room and per unusable subentry (ADR-0008)."""
     # A full recording is not about the configuration; a new one clears it.
     keep: set[str] = {recording_full_issue(entry.entry_id)}
+    for room_id, name in model.rooms_without_sensor.items():
+        issue_id = f"{entry.entry_id}_{room_id}_without_sensor"
+        keep.add(issue_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="room_without_sensor",
+            translation_placeholders={"room": name, "floor": entry.title},
+        )
+    place_rooms = {place.id: place.room for place in model.config.places}
     for place_id, name in model.without_sensor.items():
+        # The room's own repair already says what to do.
+        if place_rooms.get(place_id) in model.rooms_without_sensor:
+            continue
         issue_id = f"{entry.entry_id}_{place_id}_without_sensor"
         keep.add(issue_id)
         ir.async_create_issue(
@@ -176,6 +193,18 @@ def _async_update_issues(
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key="place_without_sensor",
+            translation_placeholders={"place": name, "floor": entry.title},
+        )
+    for place_id, name in model.outside_rooms.items():
+        issue_id = f"{entry.entry_id}_{place_id}_outside_rooms"
+        keep.add(issue_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="place_outside_rooms",
             translation_placeholders={"place": name, "floor": entry.title},
         )
     for invalid in model.invalid:
