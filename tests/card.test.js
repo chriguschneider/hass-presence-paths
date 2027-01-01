@@ -1029,10 +1029,24 @@ describe('names on the plan', () => {
     expect(table.box.x + table.box.width).toBeLessThanOrEqual(5 + EPS);
   });
 
+  it('moves a name to the left of its box before it cuts it', () => {
+    const layout = {
+      floor: { name: 'Loft', box: box(0, 0, 8, 6) },
+      rooms: [],
+      places: [place('chair', 'Reading chair', box(4, 3, 5, 4)), place('bed', 'Bed', box(5.2, 1, 7.5, 5))],
+      sensors: [],
+    };
+    const { places } = expectReadable(layout);
+    expect(places.get('chair').text).toBe('Reading chair');
+    expect(places.get('chair').x).toBeLessThan(4);
+  });
+
   it('cuts a name that is too long with "…", never below three letters', () => {
     expect(nameCuts('Bed')).toEqual(['Bed']);
-    expect(nameCuts('Sofa')).toEqual(['Sofa', 'Sof…']);
-    expect(nameCuts('ab cd')).toEqual(['ab cd', 'ab c…']);
+    // "…" is as wide as the one letter it would stand for.
+    expect(nameCuts('Sofa')).toEqual(['Sofa']);
+    expect(nameCuts('Study')).toEqual(['Study', 'Stu…']);
+    expect(nameCuts('ab cd')).toEqual(['ab cd']);
     const name = 'A very long name for a place that no small plan can ever show';
     const layout = {
       floor: { name: 'Box room', box: box(0, 0, 2, 1.5) },

@@ -341,11 +341,14 @@ export function estimateWidth(text, size) {
   return em * size;
 }
 
-/** A name, then shorter and shorter with "…", down to NAME_MIN letters. */
+/**
+ * A name, then shorter and shorter with "…", down to NAME_MIN letters. One
+ * letter less is no cut: "…" is as wide, "Hal…" says less than "Hall".
+ */
 export function nameCuts(name) {
   const chars = Array.from(String(name ?? ''));
   const cuts = [chars.join('')];
-  for (let n = chars.length - 1; n >= NAME_MIN; n -= 1) {
+  for (let n = chars.length - 2; n >= NAME_MIN; n -= 1) {
     const head = chars.slice(0, n).join('').trimEnd();
     if (Array.from(head).length >= NAME_MIN) cuts.push(`${head}…`);
   }
@@ -458,15 +461,17 @@ export function labelLayout(layout, view, size, measure = (text) => estimateWidt
     };
     return contains(rect, spot.box) && !touchesCircle(spot.box, middle) ? spot : null;
   };
-  const outside = (rect, where) => (text) => {
+  const outside = (rect, where, align = 0) => (text) => {
     const width = measure(text) + reserve;
     const baseline =
       where === 'above'
         ? rect.y - (NAME_GAP + NAME_DESCENT) * s
         : rect.y + rect.height + (NAME_GAP + NAME_ASCENT) * s;
-    // Wider than its box, it runs to the right, or to the left at the plan's edge.
+    // Starts with its box (0), in the middle of it (0.5) or ends with it (1);
+    // at the plan's edge it moves in.
     const right = view.x + view.width - NAME_STROKE * s - width;
-    const x = Math.max(view.x + NAME_STROKE * s, Math.min(rect.x, right));
+    const from = rect.x + (rect.width - width) * align;
+    const x = Math.max(view.x + NAME_STROKE * s, Math.min(from, right));
     return make(text, x, baseline, where);
   };
   const corner = (box, right, bottom) => (text) => {
@@ -510,7 +515,10 @@ export function labelLayout(layout, view, size, measure = (text) => estimateWidt
 
   for (const place of rest) {
     const rect = placeRects.get(place.id);
-    const spots = [inside(rect), outside(rect, 'above'), outside(rect, 'below')];
+    const spots = [
+      inside(rect),
+      ...['above', 'below'].flatMap((where) => [0, 0.5, 1].map((align) => outside(rect, where, align))),
+    ];
     let spot = choose(nameCuts(place.name), spots, (f) => free(f, place.id));
     if (!spot) {
       // Cut to the box; above it, or below when only there no name lies.
