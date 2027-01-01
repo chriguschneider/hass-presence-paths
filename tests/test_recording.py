@@ -37,13 +37,15 @@ from custom_components.silly_walks.coordinator import (
     IntegrationCoordinator,
     recording_full_issue,
 )
-from custom_components.silly_walks.engine import Step
+from custom_components.silly_walks.engine import Engine, Step
 from custom_components.silly_walks.engine.floor import FloorConfig
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor, Sighting
 from custom_components.silly_walks.engine.places import PlaceConfig
 from custom_components.silly_walks.engine.recording import (
+    changes,
     config_from_json,
     config_to_json,
+    published,
     step_from_json,
     step_to_json,
 )
@@ -551,6 +553,19 @@ async def test_replay_skips_a_cut_last_line(
     assert f"line {len(lines)} cannot be read" in captured.err
 
 
+def test_published_and_changes_know_rooms_only_when_there_are_some() -> None:
+    plain = Engine(FloorConfig()).step(0.0, ())
+    assert set(published(plain)) == {"floor", "places"}
+
+    cfg = FloorConfig(rooms=(RoomConfig("study", (Box(0.0, 0.0, 4.0, 4.0),)),))
+    first = published(Engine(cfg).step(0.0, ()))
+    assert set(first["rooms"]) == {"study"}
+    assert changes(first, first) == {}
+    assert changes(None, first)["rooms"] == first["rooms"]
+    other = {**first, "rooms": {"study": {**first["rooms"]["study"], "count": 3}}}
+    assert changes(first, other) == {"rooms": other["rooms"]}
+
+
 def test_config_and_steps_round_trip() -> None:
     config = FloorConfig(
         box=Box(0.0, 0.0, 10.0, 6.0),
@@ -580,17 +595,37 @@ def test_config_and_steps_round_trip() -> None:
     assert "rooms" not in header
     assert all("rooms" not in s for s in header["sensors"].values())
 
+    assert all("room" not in p for p in header["places"])
+
     with_rooms = FloorConfig(
         sensors={"a": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"y", "x"}))},
+        places=(
+            PlaceConfig(
+                id="p", box=Box(0.0, 0.0, 1.0, 1.0), exit_after_s=900.0, room="x"
+            ),
+        ),
         rooms=(
-            RoomConfig("x", (Box(0.0, 0.0, 1.0, 1.0), Box(1.0, 0.0, 2.0, 1.0))),
+            RoomConfig(
+                "x",
+                (Box(0.0, 0.0, 1.0, 1.0), Box(1.0, 0.0, 2.0, 1.0)),
+                frozenset({"a"}),
+                hold_s=90.0,
+            ),
             RoomConfig("y", (Box(2.0, 0.0, 3.0, 1.0),)),
         ),
     )
     raw = json.loads(json.dumps(config_to_json(with_rooms)))
     assert raw["sensors"]["a"]["rooms"] == ["x", "y"]
     assert raw["rooms"][0]["id"] == "x"
+    assert raw["rooms"][0]["sensors"] == ["a"]
+    assert raw["rooms"][0]["hold_s"] == 90.0
+    assert raw["places"][0]["room"] == "x"
     assert config_from_json(raw) == with_rooms
+
+    # A header written before rooms had sensors and a hold still reads.
+    del raw["rooms"][0]["sensors"], raw["rooms"][0]["hold_s"], raw["places"][0]["room"]
+    old = config_from_json(raw)
+    assert old.rooms[0].sensors == frozenset() and old.places[0].room is None
 
     step = Step(
         1767225600.25,

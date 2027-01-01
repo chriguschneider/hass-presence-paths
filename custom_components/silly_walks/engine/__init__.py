@@ -7,13 +7,14 @@ recording replays exactly like the live stream.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .floor import Floor, FloorConfig, FloorState
 from .fusion import fuse
 from .geometry import Sighting, to_plan
 from .places import Place, PlaceState
+from .rooms import Rooms, RoomState
 from .tracks import Track, Tracker
 
 __all__ = ["Engine", "EngineState", "Step", "known_places", "replay"]
@@ -26,6 +27,7 @@ class EngineState:
     floor: FloorState
     places: Mapping[str, PlaceState]
     tracks: tuple[Track, ...]
+    rooms: Mapping[str, RoomState] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,10 @@ class Engine:
                 saved_place,
                 new=saved_place is None and place.id not in known,
             )
+        saved_rooms = saved.get("rooms")
+        self._rooms = Rooms(
+            config.rooms, saved_rooms if isinstance(saved_rooms, Mapping) else None
+        )
         saved_floor = saved.get("floor")
         self._floor = Floor(
             config, saved_floor if isinstance(saved_floor, Mapping) else None
@@ -120,6 +126,13 @@ class Engine:
             )
             for pid, place in self._places.items()
         }
+        in_room: dict[str, list[PlaceState]] = {}
+        for place_cfg in cfg.places:
+            if place_cfg.room is not None:
+                in_room.setdefault(place_cfg.room, []).append(places[place_cfg.id])
+        room_states = self._rooms.step(
+            now, tracks, in_room, home=home, offline=offline, waiting=waiting
+        )
         floor = self._floor.step(
             now,
             tracks,
@@ -129,14 +142,20 @@ class Engine:
             door_closed=door_closed,
             waiting=waiting,
         )
-        return EngineState(floor, places, tracks)
+        return EngineState(floor, places, tracks, room_states)
 
     def snapshot(self) -> dict[str, Any]:
-        """Plain JSON types to restore after a restart. Never a position."""
-        return {
+        """Plain JSON types to restore after a restart. Never a position.
+
+        The key `rooms` is there only when the floor has rooms.
+        """
+        out: dict[str, Any] = {
             "floor": self._floor.snapshot(),
             "places": {pid: p.snapshot() for pid, p in self._places.items()},
         }
+        if self.config.rooms:
+            out["rooms"] = self._rooms.snapshot()
+        return out
 
 
 def known_places(snapshot: Any) -> frozenset[str]:

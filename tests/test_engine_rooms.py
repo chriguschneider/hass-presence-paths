@@ -10,11 +10,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping
+from dataclasses import replace
 
 import pytest
 
-from custom_components.silly_walks.engine.geometry import Box
-from custom_components.silly_walks.engine.places import PlaceState, Reason
+from custom_components.silly_walks.engine import Engine
+from custom_components.silly_walks.engine.floor import FloorConfig
+from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor, Sighting
+from custom_components.silly_walks.engine.places import (
+    PlaceConfig,
+    PlaceState,
+    Reason,
+)
 from custom_components.silly_walks.engine.rooms import (
     RoomConfig,
     RoomReason,
@@ -404,3 +411,67 @@ def test_a_room_has_its_own_hold() -> None:
     assert study[89].reason is RoomReason.TIMEOUT
     with pytest.raises(ValueError):
         RoomConfig("study", STUDY.boxes, hold_s=0)
+
+
+# The engine's step, snapshot and config (issue #77).
+
+# Heading 90 makes sensor coordinates the plan's own.
+SENSOR = Sensor(Pose(0.0, 0.0, 90.0))
+DESK = PlaceConfig(id="desk", box=Box(1.0, 1.0, 3.0, 3.0), exit_after_s=900.0)
+
+
+def test_rooms_no_sensor_names_change_nothing_for_the_floor() -> None:
+    plain = FloorConfig(sensors={"s1": SENSOR}, places=(DESK,))
+    with_rooms = FloorConfig(
+        sensors={"s1": SENSOR}, places=(DESK,), rooms=(STUDY, HALL)
+    )
+    a, b = Engine(plain), Engine(with_rooms)
+    for t in range(120):
+        sightings = (Sighting("s1", *IN_STUDY),) if t < 40 else ()
+        one, two = a.step(float(t), sightings), b.step(float(t), sightings)
+        assert (one.floor, one.places, one.tracks) == (
+            two.floor,
+            two.places,
+            two.tracks,
+        )
+        assert one.rooms == {}
+        assert set(two.rooms) == {"study", "hall"}
+
+
+def test_a_floor_without_rooms_snapshots_as_before() -> None:
+    engine = Engine(FloorConfig(sensors={"s1": SENSOR}, places=(DESK,)))
+    for t in range(5):
+        engine.step(float(t), (Sighting("s1", *IN_STUDY),))
+    assert set(engine.snapshot()) == {"floor", "places"}
+
+
+def test_a_place_in_a_room_feeds_the_room_and_a_restart_goes_on() -> None:
+    cfg = FloorConfig(
+        sensors={"s1": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"study"}))},
+        places=(replace(DESK, room="study"),),
+        rooms=(STUDY,),
+    )
+    engine = Engine(cfg)
+    last = None
+    for t in range(30):
+        last = engine.step(float(t), (Sighting("s1", *IN_STUDY),))
+    assert last is not None
+    assert last.rooms["study"].occupied is True
+    snapshot = json.loads(json.dumps(engine.snapshot()))
+    assert "study" in snapshot["rooms"]
+    after = Engine(cfg, snapshot).step(30.0, ())
+    assert after.rooms["study"].occupied is True
+    assert after.rooms["study"].since == last.rooms["study"].since
+
+
+def test_a_saved_room_that_no_longer_exists_is_ignored() -> None:
+    cfg = FloorConfig(rooms=(STUDY,))
+    snapshot = {"rooms": {"gone": {"active": True}, "study": "broken"}}
+    assert set(Engine(cfg, snapshot).step(0.0, ()).rooms) == {"study"}
+
+
+def test_a_place_naming_a_missing_room_is_refused() -> None:
+    with pytest.raises(ValueError, match="room"):
+        FloorConfig(places=(replace(DESK, room="nowhere"),), rooms=(STUDY,))
+    with pytest.raises(ValueError, match="room"):
+        FloorConfig(places=(replace(DESK, room="study"),))

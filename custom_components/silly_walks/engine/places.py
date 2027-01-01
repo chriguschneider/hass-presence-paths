@@ -66,6 +66,7 @@ class PlaceConfig:
     enter_window_s: int = 10
     release_delay_s: float = 0.0
     sensors: frozenset[str] = frozenset()
+    room: str | None = None
 
     def __post_init__(self) -> None:
         if not self.exit_after_s > 0:

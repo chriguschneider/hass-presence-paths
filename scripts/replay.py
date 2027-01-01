@@ -90,6 +90,8 @@ def _flat(changes: Mapping[str, Any]) -> dict[str, Any]:
         flat["floor"] = changes["floor"]
     for place_id, value in (changes.get("places") or {}).items():
         flat[place_id] = value
+    for room_id, value in (changes.get("rooms") or {}).items():
+        flat[room_id] = value
     return flat
 
 

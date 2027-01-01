@@ -16,6 +16,7 @@ from .floor import FloorConfig
 from .geometry import Box, Pose, Sensor, Sighting
 from .places import PlaceConfig
 from .rooms import RoomConfig
+from .seen import HOLD_S
 
 FORMAT = 1
 
@@ -47,28 +48,36 @@ def config_to_json(config: FloorConfig) -> dict[str, Any]:
         if config.rooms:
             entry["rooms"] = sorted(sensor.rooms)
         sensors[sensor_id] = entry
+    places: list[dict[str, Any]] = []
+    for place in config.places:
+        entry = {
+            "id": place.id,
+            "box": box_to_json(place.box),
+            "exit_after_s": place.exit_after_s,
+            "capacity": place.capacity,
+            "enter_s": place.enter_s,
+            "enter_window_s": place.enter_window_s,
+            "release_delay_s": place.release_delay_s,
+            "sensors": sorted(place.sensors),
+        }
+        if config.rooms:
+            entry["room"] = place.room
+        places.append(entry)
     out: dict[str, Any] = {
         "box": None if config.box is None else box_to_json(config.box),
         "sensors": sensors,
-        "places": [
-            {
-                "id": place.id,
-                "box": box_to_json(place.box),
-                "exit_after_s": place.exit_after_s,
-                "capacity": place.capacity,
-                "enter_s": place.enter_s,
-                "enter_window_s": place.enter_window_s,
-                "release_delay_s": place.release_delay_s,
-                "sensors": sorted(place.sensors),
-            }
-            for place in config.places
-        ],
+        "places": places,
         "hold_s": config.hold_s,
         "exit_after_s": config.exit_after_s,
     }
     if config.rooms:
         out["rooms"] = [
-            {"id": room.id, "boxes": [box_to_json(b) for b in room.boxes]}
+            {
+                "id": room.id,
+                "boxes": [box_to_json(b) for b in room.boxes],
+                "sensors": sorted(room.sensors),
+                "hold_s": room.hold_s,
+            }
             for room in config.rooms
         ]
     return out
@@ -102,11 +111,17 @@ def config_from_json(raw: Mapping[str, Any]) -> FloorConfig:
                 enter_window_s=int(p["enter_window_s"]),
                 release_delay_s=float(p["release_delay_s"]),
                 sensors=frozenset(p["sensors"]),
+                room=p.get("room"),
             )
             for p in raw["places"]
         ),
         rooms=tuple(
-            RoomConfig(r["id"], tuple(box_from_json(b) for b in r["boxes"]))
+            RoomConfig(
+                r["id"],
+                tuple(box_from_json(b) for b in r["boxes"]),
+                frozenset(r.get("sensors") or ()),
+                float(r.get("hold_s", HOLD_S)),
+            )
             for r in raw.get("rooms") or ()
         ),
         hold_s=float(raw["hold_s"]),
@@ -162,10 +177,13 @@ def published(state: EngineState) -> Published:
             "reason": value.reason.value,
         }
 
-    return {
+    out: Published = {
         "floor": part(state.floor),
         "places": {pid: part(place) for pid, place in state.places.items()},
     }
+    if state.rooms:
+        out["rooms"] = {rid: part(room) for rid, room in state.rooms.items()}
+    return out
 
 
 def changes(before: Published | None, after: Published) -> Published:
@@ -174,11 +192,13 @@ def changes(before: Published | None, after: Published) -> Published:
     diff: Published = {}
     if after["floor"] != before["floor"]:
         diff["floor"] = after["floor"]
-    places = {
-        pid: value
-        for pid, value in after["places"].items()
-        if before["places"].get(pid) != value
-    }
-    if places:
-        diff["places"] = places
+    for key in ("places", "rooms"):
+        old = before.get(key) or {}
+        part = {
+            pid: value
+            for pid, value in (after.get(key) or {}).items()
+            if old.get(pid) != value
+        }
+        if part:
+            diff[key] = part
     return diff

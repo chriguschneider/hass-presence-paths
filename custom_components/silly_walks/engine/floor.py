@@ -62,6 +62,9 @@ class FloorConfig:
         room_ids = {r.id for r in self.rooms}
         if len(room_ids) != len(self.rooms):
             raise ValueError("room ids must be unique")
+        for place in self.places:
+            if place.room is not None and place.room not in room_ids:
+                raise ValueError(f"place {place.id} names a room that does not exist")
         for sensor_id, sensor in self.sensors.items():
             if not sensor.rooms <= room_ids:
                 raise ValueError(f"sensor {sensor_id} names a room that does not exist")

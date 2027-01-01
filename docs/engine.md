@@ -16,7 +16,17 @@ engine never reads a clock, never sleeps and never logs a position.
 - **Durations** (how long ago) use the `now` that is passed in, in seconds.
 - **"n of the last m seconds"** counts steps.
 
-Order within a step: geometry, fusion, tracks, places, floor.
+Order within a step: geometry, fusion, tracks, places, rooms, floor.
+
+The step returns the state of every room by id (`EngineState.rooms`, empty
+for a floor without rooms). A place names its room with `room`; a place that
+names a room that does not exist is refused when the floor is configured. The
+floor gets exactly what it got before: no room is passed to it (ADR-0008).
+`Engine.snapshot()` has a key `rooms` only when the floor has rooms, and a
+saved room that no longer exists is ignored. A recording writes a room's
+`sensors` and `hold_s` and a place's `room` in the header, and `rooms` in the
+published states and changes, only when the floor has rooms; a file without
+these keys still replays (`FORMAT` stays 1).
 
 ## 1. Geometry (`geometry.py`)
 
