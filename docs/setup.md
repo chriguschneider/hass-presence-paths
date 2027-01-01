@@ -95,10 +95,12 @@ right next to it. A place in that blind angle needs another sensor.
 
 ## 5. See it on the map
 
-The card shows the floor. On a dashboard, add a card and pick **Silly Walks**.
-Choose the *Floor*. The option *Room* limits the card to one room.
+The page shows the plan of each floor, and needs no dashboard: open **Silly
+Walks** in the sidebar and choose the tab *Plan* (step 11 describes the page).
+The card shows the same plan on a dashboard: add a card and pick **Silly
+Walks**. Choose the *Floor*. The option *Room* limits the card to one room.
 
-The card has three views.
+Page and card have three views, with the same colours.
 
 **Live.** A dot in the theme's colour with a thin ring is a person. An
 occupied room is light blue, an occupied place a stronger blue. Places appear
@@ -323,3 +325,56 @@ Each output line is the time, the place, and what it became:
 
 A recording shows how people live. Keep it private, and quote only the lines
 you need in an issue.
+
+## 11. The page
+
+**Silly Walks** in the sidebar (address `/silly_walks`) shows all floors at
+once. It shows; you set up in the forms of the integration. It has the tabs
+*Today*, *Plan* and, for admins, *Setup*.
+
+**Today** starts with the status, one sentence in the colour of the state:
+
+- "1 of 4 rooms occupied", or "No room occupied": counted over the rooms of
+  all floors. "Somebody is there" means a floor is held occupied, for example
+  by its door contact, while no room is. ", 2 unknown" adds the rooms that no
+  sensor sees right now.
+- "Nothing is known right now": every room is unknown, never empty (step 8).
+- The second line says "All sensors report", "One sensor is silent" or how many
+  things need you.
+- "No data since …" with "What you see is from then." means the page lost its
+  connection to Home Assistant for more than 10 s. It shows the last picture
+  until the connection is back.
+
+**The house** shows the floors above each other, the highest first, and in each
+a window per room: a person sign for *Occupied*, a hatched window with "?" for
+*Unknown*, a plain one for *Empty*. The words stand in the window as well, so
+colour is never the only sign. A floor without rooms is one window, *Whole
+floor*. *Not available* is a floor that is not running, and *No sensor* a floor
+without any sensor. The people of rooms are not added up.
+
+**Needs you** appears only when something does: a repair of Silly Walks, a
+sensor that has been silent ("… is silent", with the floor and for how long;
+the others go on, but the floor is unknown until it is back), or a floor that
+is not running. *View* opens the repairs or the integration's page. The number on the tab *Today* is the
+number of these things; it disappears at 0.
+
+**Plan** shows the floor you choose, with the card of step 5.
+
+**Setup**, for admins only, has a link to the forms for floors, rooms and
+sensors, and two settings:
+
+- *Show in the sidebar*. Off, the page stays at `/silly_walks`, for example for
+  a link on a dashboard.
+- *Who sees this page*: *Admins* (the start) or *Everybody*. Changing anything
+  stays with admins.
+
+**"Admins" keeps the page tidy; it does not protect anything.** In Home
+Assistant every user can read the entities. *Everybody* shows a user the floors
+they may read anyway. Everybody can hide the page for themselves by editing
+their own sidebar.
+
+**The order of the floors** follows Home Assistant's floors (*Settings →
+Areas*): the one with the highest *Level* comes first. Silly Walks finds the
+floor of an entry by its name or an alias; otherwise by the areas of the
+entry's devices, the floor with most of them. A floor without a *Level* comes
+after those with one, and one that is not found stands at the bottom.
