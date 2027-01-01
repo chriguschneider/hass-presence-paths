@@ -158,11 +158,12 @@ sensors fails, the others go on, so "off" can then be wrong: the condition
 
 ## The card
 
-The Silly Walks card shows a floor live: its rooms, places and sensors, and
-the people the sensors see, and which room is occupied. The option *Room*
-shows one room. With the heat map on, it shows where people stay
-and walk, and what each sensor sees. It comes with the integration; on a
-dashboard, add a card, pick **Silly Walks** and choose the floor.
+The Silly Walks card shows a floor live: its rooms, places, sensors and the
+people seen. It comes with the integration; on a dashboard, add a card, pick
+**Silly Walks** and choose the floor. The
+[setup guide](docs/setup.md#5-see-it-on-the-map) also covers the heat map.
+
+![The card: a plan of an invented flat, a dot for each person, an occupied room in light green.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 
 ## Recording a scene
 
@@ -187,7 +188,7 @@ python3 scripts/replay.py <file>            # every change of a place
 python3 scripts/replay.py <file> --compare  # only where it differs
 ```
 
-The [setup guide](docs/setup.md#9-when-a-place-was-wrong) explains how to read
+The [setup guide](docs/setup.md#10-when-a-place-was-wrong) explains how to read
 its output.
 
 ## AI-assisted development

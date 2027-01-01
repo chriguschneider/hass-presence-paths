@@ -71,7 +71,7 @@ third form asks for the *Rooms it sees*.
 - **Viewing direction:** where it looks, in degrees **counter-clockwise from
   the plan's x axis**: 0 looks right, 90 up, 180 left, 270 (or -90) down.
   The direction belongs to your plan, not to the compass.
-- **Correction x, y:** leave 0 for now; step 5 works it out.
+- **Correction x, y:** leave 0 for now; step 5 shows whether it is needed and step 6 works it out.
 - **Rooms it sees:** every room the sensor looks into, also through an
   opening such as a door. Leave it empty and it counts everywhere.
 
@@ -88,10 +88,58 @@ A sensor in the upper right corner looking towards the lower left would be
 The sensor sees about 60 degrees to each side of where it looks, and not much
 right next to it. A place in that blind angle needs another sensor.
 
-## 5. Check it with a test place
+## 5. See it on the map
 
-Do this before you add real places: a wrong viewing direction shows up only as
-places that never fill.
+The card shows the floor. On a dashboard, add a card and pick **Silly Walks**.
+Choose the *Floor*. The option *Room* limits the card to one room.
+
+The card has three views.
+
+**Live.** A dot is a person. An occupied room is very light green. An occupied
+place is marked too. A dashed circle, "Not seen, still there", is somebody the
+engine keeps in a place although no sensor sees them. A hatched area with "?"
+is unknown: no sensor is available, Silly Walks just started, or the place is
+new. A sensor that is offline is a dashed ring without its fan.
+
+![The Live view: a plan of an invented flat with dots for people, an occupied
+room in light green and a sensor with its fan.](images/card-live.png)
+
+**Heat map.** It shows where people stayed and where they walked.
+
+![The Heat map view: the same plan, darker where people stayed
+longer.](images/card-heat-map.png)
+
+**Coverage.** The list below the plan says, per room and sensor, how much was
+"so far seen". That is the part where somebody has walked or sat since the
+heat map was switched on. It is not what the sensor could see. It grows with
+the days. A white spot means nobody was seen there yet. It stays below 100 %
+because nobody walks on furniture.
+
+![The Coverage view: the same plan with the spots each sensor saw, and a list
+of the share seen per room and sensor.](images/card-coverage.png)
+
+*Heat map* and *Coverage* need the floor's option *Heat map*. It is off until
+you switch it on; what it keeps is described in step 2. After you moved or
+turned a sensor, press *Delete heat map*: the old numbers are from the old
+position.
+
+### Is my sensor measured in well?
+
+Use the *Live* view. You need no place and no heat map.
+
+1. Stand on a spot you know, for example the middle of the desk chair. Compare
+   the dot with the plan.
+2. Walk along a wall. The dot must follow the wall on the plan.
+3. Walk where two sensors overlap. One person must be one dot, not two.
+
+If the dot is in the wrong place, correct the *Viewing direction* or the
+*Correction x, y*, as step 6 explains.
+
+## 6. Check it with a test place
+
+The map is the quicker way. The test place is for one sensor alone, and only
+while that sensor alone names the room. Do it before you add real places: a
+wrong viewing direction shows up only as places that never fill.
 
 1. *Add place*, kind *Other*. Name it "Test" and give it a box of 1 x 1 m
    around a spot on the floor that the sensor sees, a little to one side of
@@ -132,7 +180,7 @@ Two sensors disagree by 0.4 to 0.7 m about the same person, and sightings
 less than 1 m apart are merged, so do not chase less than half a metre. Check
 each sensor on its own, then delete the test place (⋮ → *Delete*).
 
-## 6. Ignore boxes
+## 7. Ignore boxes
 
 Rooms already keep out what lies behind a wall. Ignore boxes are only for
 reflections and ghosts in the middle of a room. A mirror, a window or a glass
@@ -143,7 +191,7 @@ glass. Ignore boxes are in plan coordinates and apply only to the sensor they
 belong to. A bundle of cables that looks like a person who never moves is
 another case for one.
 
-## 7. Places
+## 8. Places
 
 *Add place* asks for the kind first. The kind fills in the next form, and every
 value can be changed there:
@@ -194,7 +242,7 @@ A new place is unknown for up to 10 minutes, until its sensors have seen that
 nobody is inside; its room and the floor stay what they are. Places may
 overlap.
 
-## 8. From the first beta
+## 9. From the first beta
 
 In the first beta there were no rooms, and every place had sensors of its own.
 A floor that exists keeps working as it is; nothing has to be done at once.
@@ -216,7 +264,7 @@ deleted: its places go to the room that now covers most of them, or lie in no
 room, and sensors forget it. A sensor that has no room left counts everywhere
 again.
 
-## 9. When a place was wrong
+## 10. When a place was wrong
 
 1. Look at the place's *Reason* in its history: it says why the place was
    occupied or empty at each moment (`seen`, `held`, `witness`, `path_out`,
