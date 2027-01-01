@@ -434,11 +434,14 @@ describe('the number on Today', () => {
 
 describe('many messages', () => {
   it('100 messages with other states add no node', () => {
+    // The same things need somebody in each state, so the rows stay; what
+    // changes are the rooms and the second line of the status.
+    const needy = { repairs: [repair('flat', 'error')] };
     const states = [
-      FLAT,
-      message({ floors: [floor('flat', { rooms: [room('study', true), room('bedroom', null)] })] }),
-      message({ floors: [floor('flat', { rooms: [room('study', null), room('bedroom', null)] })], repairs: [repair('flat', 'error')] }),
-      message({ floors: [floor('flat', { occupied: true, rooms: [room('study', false), room('bedroom', false)], sensors: [sensor('s', 4)] })] }),
+      message({ floors: [floor('flat', { rooms: [room('study', false), room('bedroom', false)], sensors: [sensor('s', 4), sensor('t')] })], ...needy }),
+      message({ floors: [floor('flat', { rooms: [room('study', true), room('bedroom', null)], sensors: [sensor('s', 4), sensor('t')] })], ...needy }),
+      message({ floors: [floor('flat', { rooms: [room('study', null), room('bedroom', null)], sensors: [sensor('s', 4), sensor('t')] })], ...needy }),
+      message({ floors: [floor('flat', { occupied: true, rooms: [room('study', false), room('bedroom', false)], sensors: [sensor('s', 4), sensor('t')] })], ...needy }),
     ];
     const { page, connection } = mount();
     for (const state of states) connection.send(state);
