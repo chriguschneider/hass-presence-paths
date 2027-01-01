@@ -420,6 +420,18 @@ describe('one room', () => {
     expect(edge.cells).toEqual([[39, 0, 60, 0]]);
   });
 
+  it('gives a room the same coverage as the whole floor, also on its wall', () => {
+    // The study ends at x = 4. Block 13 (cells 39 to 41) lies on the wall: 2 s
+    // on this side and 3 s beyond it make the 5 s of a seen block.
+    const study = LAYOUT.rooms[0];
+    const coverage = { s: [[39, 0, 2], [40, 0, 3], [42, 0, 60]] };
+    const heat = roomHeat({ ...HEAT, coverage }, study);
+    expect(heat.coverage).toEqual({ s: [[39, 0, 2], [40, 0, 3]] });
+    const floor = roomCoverage(coverage, 0.1, study, ['s']);
+    expect(floor.all).toBeGreaterThan(0);
+    expect(roomCoverage(heat.coverage, 0.1, study, ['s'])).toEqual(floor);
+  });
+
   it('finds the room of a device by its silly_walks identifier', () => {
     const hass = {
       devices: {

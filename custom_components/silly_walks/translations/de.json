@@ -37,7 +37,7 @@
       },
       "floor_outside": {
         "title": "Orte ausserhalb des Stockwerks",
-        "description": "Diese Orte liegen nicht ganz im neuen Rechteck des Stockwerks: {places}. Sichtungen ausserhalb des Stockwerks werden verworfen, diese Teile sehen also nie jemanden. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
+        "description": "Diese Orte liegen nicht ganz im neuen Rechteck des Stockwerks: {places}. Sichtungen ausserhalb des Stockwerks werden verworfen, in diesen Teilen wird also nie jemand gezählt. Speichere es trotzdem mit der Schaltfläche unten, oder schliesse diesen Dialog, um nichts zu speichern."
       }
     },
     "error": {
@@ -97,7 +97,7 @@
         },
         "rooms": {
           "title": "Räume, in die er sieht",
-          "description": "Personen zählen in diesen Räumen und bis 0,5 m um sie herum, nie in einem anderen Raum. Wähle jeden Raum, in den der Sensor sieht, auch durch eine Öffnung. Ohne Auswahl zählt alles, was er sieht. Räume können auch später gezeichnet werden.",
+          "description": "Personen zählen in diesen Räumen und bis 0.5 m um sie herum, nie in einem anderen Raum. Wähle jeden Raum, in den der Sensor sieht, auch durch eine Öffnung. Ohne Auswahl zählt alles, was er sieht. Räume können auch später gezeichnet werden.",
           "data": {
             "rooms": "Räume, in die er sieht"
           }
@@ -127,7 +127,7 @@
       "step": {
         "user": {
           "title": "Ort hinzufügen",
-          "description": "Was für ein Ort ist es? Die Art füllt das nächste Formular aus, dort lässt sich jeder Wert ändern. Werte, die du behältst, folgen der Art, wenn ihre Vorgaben besser werden.",
+          "description": "Was für ein Ort ist es? Die Art füllt das nächste Formular aus, dort lässt sich jeder Wert ändern. Was du nicht änderst, passt sich an, wenn ein Update bessere Vorgaben bringt.",
           "data": {
             "kind": "Art"
           }
@@ -147,7 +147,7 @@
             "exit_after": "Notausgangszeit"
           },
           "data_description": {
-            "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, folgen der Art, wenn ihre Vorgaben besser werden.",
+            "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, passen sich an, wenn ein Update bessere Vorgaben bringt.",
             "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
             "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Solange einer an ist, wird der Ort weder durch einen Weg hinaus noch dadurch, dass alle woanders gesehen werden, noch durch die Notausgangszeit leer; nur wenn niemand zu Hause ist, wird er trotzdem leer. Ein Zeuge macht einen Ort nie belegt.",
             "exit_after": "Der Ort wird leer, wenn so lange niemand darin gesehen wurde und kein Zeuge an war."
@@ -163,18 +163,18 @@
               "data_description": {
                 "enter_s": "Jemand muss so viele Sekunden darin gesehen werden ...",
                 "enter_window_s": "... innerhalb so vieler Sekunden, bevor der Ort ihn zählt.",
-                "release_delay_s": "Ein leerer Ort wird erst nach so vielen Sekunden gemeldet, und gar nicht, wenn vorher wieder jemand da ist."
+                "release_delay_s": "Der Ort wird erst nach so vielen Sekunden als leer gemeldet, und gar nicht, wenn vorher wieder jemand da ist."
               }
             }
           }
         },
         "outside_floor": {
           "title": "Ausserhalb des Stockwerks",
-          "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, dieser Teil des Orts sieht also nie jemanden. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
+          "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, in diesem Teil des Orts wird also nie jemand gezählt. Speichere es trotzdem mit der Schaltfläche unten, oder schliesse diesen Dialog, um nichts zu speichern."
         },
         "across_rooms": {
           "title": "Über mehrere Räume",
-          "description": "Das Rechteck von {place} liegt nicht ganz in einem Raum. Der Ort gehört zu {room}, dem Raum, der am meisten davon abdeckt, und die Sensoren, die {room} sehen, decken ihn ab. Ein Teil mehr als 0,5 m ausserhalb jedes Raums macht den Ort unbekannt, weil dort kein Sensor ihn sieht. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
+          "description": "Das Rechteck von {place} liegt nicht ganz in einem Raum. Der Ort gehört zu {room}, dem Raum, der am meisten davon abdeckt, und die Sensoren, die {room} sehen, decken ihn ab. Liegt ein Teil mehr als 0.5 m ausserhalb jedes Raums, ist der Ort unbekannt, weil ihn dort kein Sensor sieht. Speichere es trotzdem mit der Schaltfläche unten, oder schliesse diesen Dialog, um nichts zu speichern."
         }
       },
       "error": {
@@ -215,7 +215,7 @@
         },
         "room_overlaps": {
           "title": "Räume überlappen sich",
-          "description": "{room} überlappt {rooms}. Wo sich Räume überlappen, zählt eine Sichtung für beide, und es ist unklar, in welchem Raum ein Ort liegt. Räume sollen ohne Lücken aneinandergrenzen, und eine Wand gehört zu einem von ihnen. Speichere es trotzdem mit der Taste unten, oder schliesse diesen Dialog, um nichts zu speichern."
+          "description": "{room} überlappt {rooms}. Wo sich Räume überlappen, zählt eine Sichtung für beide, und es ist unklar, in welchem Raum ein Ort liegt. Räume sollen ohne Lücken aneinandergrenzen, und eine Wand gehört zu einem von ihnen. Speichere es trotzdem mit der Schaltfläche unten, oder schliesse diesen Dialog, um nichts zu speichern."
         }
       },
       "error": {
@@ -302,7 +302,7 @@
   "issues": {
     "place_without_sensor": {
       "title": "{place} hat keinen Sensor",
-      "description": "Kein Sensor sieht den Ort {place} auf {floor}, darum ist er unbekannt. Öffne das Stockwerk, ändere einen Sensor, der den Ort sieht, und wähle dort den Raum des Orts. Liegt der Ort noch in keinem Raum, füge den Raum zuerst hinzu."
+      "description": "Kein Sensor ist für den Ort {place} auf {floor} zuständig. Solange dort niemand gesehen wird, ist er unbekannt, nie leer. Öffne das Stockwerk, ändere einen Sensor, der den Ort sieht, und wähle dort den Raum des Orts. Liegt der Ort noch in keinem Raum, füge den Raum zuerst hinzu."
     },
     "room_without_sensor": {
       "title": "Kein Sensor sieht {room}",
@@ -313,8 +313,8 @@
       "description": "{floor} hat Räume, aber der Ort {place} liegt in keinem davon. Er funktioniert weiter. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
     },
     "place_not_seen": {
-      "title": "Kein Sensor darf {place} ganz sehen",
-      "description": "Kein Sensor darf den ganzen Ort {place} auf {floor} sehen, darum ist er unbekannt. Ein Sensor mit Räumen sieht nur diese und bis 0,5 m um sie herum. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
+      "title": "Kein Sensor deckt {place} ganz ab",
+      "description": "Kein Sensor deckt den ganzen Ort {place} auf {floor} ab. Solange dort niemand gesehen wird, ist er unbekannt, nie leer. Ein Sensor mit Räumen sieht nur diese und bis 0.5 m um sie herum. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
     },
     "invalid_subentry": {
       "title": "{name} kann nicht verwendet werden",

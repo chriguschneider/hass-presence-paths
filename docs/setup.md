@@ -165,10 +165,11 @@ value can be changed there:
   them, so a place is unknown, never empty, while no sensor may see all of
   it. Three repairs can appear, at most one per place:
   - "has no sensor": no sensor sees the place's room, so the place is
-    unknown. Choose the room in a sensor.
-  - "No sensor may see all of": the place, or a part of it, lies in no room
-    and more than 0.5 m from the rooms its sensors see, so it is unknown. Move
-    the place into a room, or draw the room around it.
+    unknown while nobody is seen there. Choose the room in a sensor.
+  - "No sensor covers all of": the place, or a part of it, lies in no room
+    and more than 0.5 m from the rooms its sensors see, so it is unknown while
+    nobody is seen there. Move the place into a room, or draw the room around
+    it.
   - "lies in no room": a sensor sees it all the same, so it goes on working.
     Move it into a room, or draw the room around it.
 - **When a sensor fails,** the others go on. The place is unknown only when

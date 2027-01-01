@@ -1245,10 +1245,10 @@ describe('coverage per room', () => {
   it('shows only the room of the option Room, with the cells drawn in it', async () => {
     const card = await mountCoverage({ room: 'dev_study' });
     // The hall sensor names no room and is not drawn, but saw into the study.
-    // The door sensor's block comes from a cell in the bedroom, which the
-    // room's picture leaves out, and so does its number.
+    // The door sensor's block reaches over the wall from the bedroom: the same
+    // numbers as on the card of the whole floor.
     expect(rows(card)).toEqual([
-      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 0 %']],
+      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 1 %']],
     ]);
   });
 

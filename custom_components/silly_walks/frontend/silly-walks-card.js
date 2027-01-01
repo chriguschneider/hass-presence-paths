@@ -761,18 +761,28 @@ export function nearRoom(room, x, y, margin = ROOM_MARGIN_M) {
   });
 }
 
+/** How many cells of `cellM` a coverage block of `blockM` is wide. */
+const blockFactor = (cellM, blockM = COVERAGE_BLOCK_M) =>
+  Math.max(1, Math.round(blockM / cellM));
+
 /**
- * A heat map answer with only the cells whose middle lies in the room, in the
- * heat map and in every sensor's coverage: the legend's longest stay is then
- * the room's.
+ * A heat map answer with only the cells whose middle lies in the room: the
+ * legend's longest stay is then the room's. The coverage keeps every block
+ * that reaches into the room whole: its seconds beyond the wall decide with
+ * the others whether it was seen, so the room has the floor card's numbers.
  */
 export function roomHeat(heat, room) {
   if (!heat?.enabled) return heat;
   const c = heat.cell_m ?? CELL_M;
   const inRoom = ([ix, iy]) =>
     (room?.boxes ?? []).some((box) => inBox(box, (ix + 0.5) * c, (iy + 0.5) * c));
+  const factor = blockFactor(c);
+  const blockOf = ([ix, iy]) => `${Math.floor(ix / factor)},${Math.floor(iy / factor)}`;
+  const blocks = new Set(roomCells(room, c).map(blockOf));
   const coverage = {};
-  for (const [id, cells] of Object.entries(heat.coverage ?? {})) coverage[id] = cells.filter(inRoom);
+  for (const [id, cells] of Object.entries(heat.coverage ?? {})) {
+    coverage[id] = cells.filter((cell) => blocks.has(blockOf(cell)));
+  }
   return { ...heat, cells: (heat.cells ?? []).filter(inRoom), coverage };
 }
 
@@ -1026,7 +1036,7 @@ export function coveragePixels(coverage, bounds, sensor = null, ramp = BLUE_RAMP
  * each once.
  */
 export function coverageBlocks(coverage, cellM = CELL_M, blockM = COVERAGE_BLOCK_M) {
-  const factor = Math.max(1, Math.round(blockM / cellM));
+  const factor = blockFactor(cellM, blockM);
   const blocks = {};
   for (const [id, cells] of Object.entries(coverage ?? {})) {
     const sums = new Map();
