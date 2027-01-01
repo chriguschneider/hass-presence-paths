@@ -182,3 +182,41 @@ least 44 px high; content at most 1240 px wide, a plan may take the whole width.
   needs commands of its own and an amendment.
 - A change of the shared look is decided for all sibling integrations, not here
   alone.
+
+## Amendment 2027-01-01 (#158, #159)
+
+**The look has one source now:**
+[repo-standard, docs/design.md](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md),
+for all sibling integrations. The values above stay here because agents on GitHub
+cannot open the link. Where they differ from the following, this counts:
+
+- **Names of the variables:** `--page-accent` is
+  `var(--ha-family-accent, #44739e)`, `--page-accent-text` is
+  `var(--ha-family-accent-text, #44739e)`, in the dark with the fallback
+  `#84d1fd`. A theme sets the `--ha-family-…` ones, for all pages at once. They
+  replace `--silly-walks-accent`, `--sw-accent` and `--sw-accent-text`.
+- **Tabs are a `tablist`** with arrow keys, Home and End. Each tab stays a link,
+  so it has an address and Home Assistant routes it. The gear of *Setup* is
+  `mdi:cog`.
+- **Sizes:** text has only 13, 15 and 18 px, also under the symbols at the
+  bottom; weight 400 and 600. Nothing scrolls sideways at 320 px. Numbers that
+  change use `font-variant-numeric: tabular-nums`. Boxes have no shadow.
+- **Today, from top to bottom:** status field, *Needs you* (only when there is
+  something), people (later, ADR-0010), the house.
+- **Words:** the state between fine and problem is called *Notice* ("Hinweis").
+
+**A symbol of its own in the sidebar**, `silly-walks:walk` instead of `mdi:walk`:
+the figure of the icon in one colour, [`docs/images/sidebar.svg`](../images/sidebar.svg).
+It never changes and shows no state. A small module without imports puts it into
+`window.customIcons`; the server adds the module with `add_extra_js_url` before it
+registers the panel and removes it with the panel.
+
+Tried out on Home Assistant 2026.10.4 in a desktop browser, wide and narrow: the
+module is normally there before the sidebar draws. When it comes later, the place
+stays empty for good, because Home Assistant does not ask again. So the module
+looks once for its own entry in the sidebar and, when that is drawn already, sets
+its symbol again. It changes nothing else there, and does nothing when Home
+Assistant is built differently one day. When the module cannot be loaded at all,
+only the name shows until the next reload.
+
+Written by Claude for the maintainer.
