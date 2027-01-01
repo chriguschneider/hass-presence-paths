@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from homeassistant.components.binary_sensor import ENTITY_ID_FORMAT
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
     ConfigEntry,
@@ -36,6 +37,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
 from .areas import area_of
 from .binary_sensor import OccupiedBinarySensor
@@ -429,6 +431,12 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         self._added.add(subentry_id)
         entity = OccupiedBinarySensor(self, subentry_id, room.title, SECTION_ROOMS)
         self._entities[subentry_id] = entity
+        # The device is named like the area and lies in it, so Home Assistant
+        # would put the name in the id twice. This is a suggestion for a new
+        # registry entry only; an existing entry keeps its id. An empty slug
+        # leaves the choice to Home Assistant.
+        if slug := slugify(room.title):
+            entity.entity_id = ENTITY_ID_FORMAT.format(f"{slug}_occupied")
         self._add_entities([entity], config_subentry_id=subentry_id)
 
     async def async_claims_changed(self) -> None:
@@ -555,9 +563,8 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
                 self._rooms[subentry_id] = room
                 self._ensure_entity(subentry_id)
                 continue
-            renamed = (
-                room.title != subentry.title
-                or room.area_id != subentry.data.get(CONF_AREA)
+            renamed = room.title != subentry.title or room.area_id != subentry.data.get(
+                CONF_AREA
             )
             if room.stored != stored or renamed:
                 self._rooms[subentry_id] = self._rebuild(room, subentry, now)

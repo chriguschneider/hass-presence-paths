@@ -100,9 +100,7 @@ def _area(hass: HomeAssistant, name: str) -> str:
 
 
 def _subentry_id(entry: MockConfigEntry, area: str) -> str:
-    return next(
-        s.subentry_id for s in entry.subentries.values() if s.unique_id == area
-    )
+    return next(s.subentry_id for s in entry.subentries.values() if s.unique_id == area)
 
 
 def _entity_id(hass: HomeAssistant, subentry_id: str) -> str | None:
@@ -483,6 +481,64 @@ async def test_area_renamed_and_removed(hass: HomeAssistant) -> None:
     assert _entity_id(hass, subentry_id) is None
     assert _device(hass, entry, subentry_id) is None
     assert rooms.data == {"rooms": {}}
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Library", "library"), ("Café Süd", "cafe_sud")],
+)
+async def test_new_room_id_has_the_area_once(
+    hass: HomeAssistant, name: str, expected: str
+) -> None:
+    _motion(hass, "off")
+    area = _area(hass, name)
+    entry = _entry(hass, _room(area, name, _signal(MOTION)))
+    await _start(hass, entry)
+    assert _entity_id(hass, _subentry_id(entry, area)) == (
+        f"binary_sensor.{expected}_occupied"
+    )
+
+
+async def test_taken_room_id_gets_a_suffix(hass: HomeAssistant) -> None:
+    _motion(hass, "off")
+    er.async_get(hass).async_get_or_create(
+        "binary_sensor",
+        "demo",
+        "other",
+        suggested_object_id="library_occupied",
+    )
+    area = _area(hass, "Library")
+    entry = _entry(hass, _room(area, "Library", _signal(MOTION)))
+    await _start(hass, entry)
+    assert (
+        _entity_id(hass, _subentry_id(entry, area))
+        == "binary_sensor.library_occupied_2"
+    )
+
+
+async def test_existing_room_id_is_kept(hass: HomeAssistant) -> None:
+    _motion(hass, "off")
+    area = _area(hass, "Library")
+    entry = _entry(hass, _room(area, "Library", _signal(MOTION)))
+    subentry_id = _subentry_id(entry, area)
+    er.async_get(hass).async_get_or_create(
+        "binary_sensor",
+        DOMAIN,
+        f"{subentry_id}_occupied",
+        suggested_object_id="reading_nook",
+        config_entry=entry,
+        config_subentry_id=subentry_id,
+    )
+    await _start(hass, entry)
+    assert _entity_id(hass, subentry_id) == "binary_sensor.reading_nook"
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _entity_id(hass, subentry_id) == "binary_sensor.reading_nook"
+
+    ar.async_get(hass).async_update(area, name="Study")
+    await hass.async_block_till_done()
+    assert _entity_id(hass, subentry_id) == "binary_sensor.reading_nook"
 
 
 async def test_entity_id_renamed(hass: HomeAssistant) -> None:
