@@ -267,6 +267,8 @@ async def test_reload_keeps_occupied_place(
     hass_storage: dict[str, Any],
     mock_upstream,
 ) -> None:
+    # Whole seconds: a random fraction could spell a coordinate.
+    freezer.move_to(whole_second())
     entry = _study(hass, _desk())
     coordinator = await _setup(hass, entry)
     await _occupy_desk(hass, freezer, mock_upstream)

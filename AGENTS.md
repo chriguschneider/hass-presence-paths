@@ -153,7 +153,10 @@ custom_components/silly_walks/
 │   ├── fusion.py        # same person seen by several sensors -> one point
 │   ├── tracks.py        # points -> paths
 │   ├── places.py        # boxes, witnesses, emergency exit (ADR-0004)
+│   ├── rooms.py         # occupied or empty per room (ADR-0008)
 │   ├── floor.py         # the whole floor, door contact
+│   ├── seen.py          # recent sightings and the hold, for floor and rooms
+│   ├── coverage.py      # which sensors really see a place (ADR-0004)
 │   ├── heatmap.py       # sums per cell, read by no other rule (ADR-0007)
 │   └── recording.py     # steps and config as JSON lines (ADR-0006)
 ├── sources/             # one module per sensor type (ADR-0002)
