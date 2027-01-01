@@ -28,6 +28,7 @@ from .coordinator import (
 )
 from .entity import create_devices
 from .model import FloorModel, build
+from .overview import async_setup_overview
 from .services import async_setup_services
 from .websocket import async_setup_websocket
 
@@ -46,11 +47,12 @@ _CARD_USERS = f"{DOMAIN}_card_users"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the recording actions and the card's live subscription,
-    whether a floor is loaded or not."""
+    """Register the recording actions, the card's live subscription and the
+    page's overview, whether a floor is loaded or not."""
     await page.async_serve_frontend(hass)
     async_setup_services(hass)
     async_setup_websocket(hass)
+    async_setup_overview(hass)
     return True
 
 
