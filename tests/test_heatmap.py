@@ -7,10 +7,14 @@ only while the floor's option is on (ADR-0007).
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import SOURCE_RECONFIGURE
 from homeassistant.const import (
     CONF_NAME,
     EVENT_HOMEASSISTANT_STOP,
@@ -18,6 +22,7 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
@@ -25,15 +30,30 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.silly_walks.const import CONF_HEAT_MAP, DOMAIN
+from custom_components.silly_walks.const import (
+    CONF_DX,
+    CONF_HEADING,
+    CONF_HEAT_MAP,
+    CONF_IGNORE,
+    CONF_ROOMS,
+    CONF_X,
+    CONF_X_FROM,
+    CONF_X_TO,
+    CONF_Y_FROM,
+    CONF_Y_TO,
+    DOMAIN,
+    SUBENTRY_SENSOR,
+)
 from custom_components.silly_walks.coordinator import (
     IntegrationCoordinator,
     heat_map_storage_key,
     storage_key,
 )
+from custom_components.silly_walks.sources.shelly import DeviceInfo
 
 from .conftest import FakeUpstream
 from .test_coordinator import AT_DESK, AWAY, _desk, _run, _setup, _study, whole_second
+from .test_model import _box, room
 
 # A date nobody would mistake for today, to find it in a dump.
 OLD_SINCE = "2026-03-14"
@@ -340,6 +360,7 @@ async def test_websocket_enabled(
     assert answer == {
         "enabled": True,
         "since": OLD_SINCE,
+        "moved": False,
         **json.loads(json.dumps(coordinator.heat_map.view())),
     }
     assert answer["cell_m"] == 0.1
@@ -416,3 +437,170 @@ async def test_diagnostics_with_it_off(
     await _setup(hass, entry)
     result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     assert result["heat_map"] == {"enabled": False, "cells": None}
+
+
+# A moved sensor (ADR-0007, amendment of 2027-01-01)
+
+
+@pytest.fixture
+def probe() -> Iterator[AsyncMock]:
+    """The sensor's form finds the study sensor at its host."""
+    device = DeviceInfo(
+        id="shellypresence-study", model="S4SN-0U61X", firmware="2.2.2", name=None
+    )
+    with patch(
+        "custom_components.silly_walks.config_flow.async_probe",
+        new=AsyncMock(return_value=device),
+    ) as mock:
+        yield mock
+
+
+async def _change_sensor(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    rooms: list[str] | None = None,
+    **changes: Any,
+) -> None:
+    """Change the study sensor with its form; the floor reloads."""
+    subentry = entry.subentries["study"]
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_SENSOR),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": "study"},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"host": subentry.data["host"]}
+    )
+    assert result["step_id"] == "details"
+    data = {
+        CONF_NAME: subentry.title,
+        **{k: v for k, v in subentry.data.items() if k not in ("host", CONF_ROOMS)},
+        **changes,
+    }
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], data
+    )
+    if rooms is not None:
+        assert result["step_id"] == "rooms"
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {CONF_ROOMS: rooms}
+        )
+    assert result["type"] is FlowResultType.ABORT, result
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{CONF_X: 0.5}, {CONF_HEADING: 180.0}, {CONF_DX: 0.05}],
+    ids=["position", "direction", "correction"],
+)
+async def test_a_moved_sensor_is_in_the_answer_and_the_file(
+    hass: HomeAssistant,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+    probe: AsyncMock,
+    changes: dict[str, Any],
+) -> None:
+    entry = _floor(hass)
+    _store_heat_map(hass_storage, entry, {"since": OLD_SINCE, "map": {}})
+    coordinator = await _setup(hass, entry)
+    await _walk(hass, freezer, mock_upstream)
+    stay = coordinator.heat_map.view()["cells"]
+    assert coordinator.heat_map.moved is False
+
+    await _change_sensor(hass, entry, **changes)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.heat_map.moved is True
+    # What the sensor saw before is dropped, the stay and the walks are not.
+    assert coordinator.heat_map.view()["coverage"] == {}
+    assert coordinator.heat_map.view()["cells"] == stay
+
+    result = await _ask(await hass_ws_client(hass), entry.entry_id)
+    assert result["success"], result
+    assert result["result"]["moved"] is True
+    assert result["result"]["since"] == OLD_SINCE
+
+    # Nobody was seen since; the next save still writes the flag.
+    assert "moved" not in _saved(hass_storage, entry)["map"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    saved = _saved(hass_storage, entry)
+    assert saved["map"]["moved"] is True
+    assert saved["since"] == OLD_SINCE
+
+
+async def test_moved_back_stays_moved_and_the_button_resets_it(
+    hass: HomeAssistant,
+    hass_ws_client,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+    probe: AsyncMock,
+) -> None:
+    entry = _floor(hass)
+    coordinator = await _setup(hass, entry)
+    await _walk(hass, freezer, mock_upstream)
+    await _change_sensor(hass, entry, **{CONF_HEADING: 180.0})
+    await _change_sensor(hass, entry, **{CONF_HEADING: 90.0})
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.heat_map.moved is True
+
+    await hass.services.async_call(
+        "button", "press", {"entity_id": _button(hass, entry)}, blocking=True
+    )
+    assert coordinator.heat_map.moved is False
+    assert "moved" not in _saved(hass_storage, entry)["map"]
+    result = await _ask(await hass_ws_client(hass), entry.entry_id)
+    assert result["result"]["moved"] is False
+
+
+async def test_ignore_boxes_and_rooms_are_no_move(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    mock_upstream: FakeUpstream,
+    probe: AsyncMock,
+) -> None:
+    entry = _study(
+        hass,
+        _desk(),
+        room("room_study", "Study", [_box(0.0, 0.0, 5.0, 5.0)]),
+        **{CONF_HEAT_MAP: True},
+    )
+    coordinator = await _setup(hass, entry)
+    await _walk(hass, freezer, mock_upstream)
+    coverage = coordinator.heat_map.view()["coverage"]
+    assert coverage
+
+    box = {CONF_X_FROM: 4.0, CONF_Y_FROM: 4.0, CONF_X_TO: 5.0, CONF_Y_TO: 5.0}
+    await _change_sensor(hass, entry, rooms=["room_study"], **{CONF_IGNORE: [box]})
+    coordinator = entry.runtime_data.coordinator
+    assert entry.subentries["study"].data[CONF_ROOMS] == ["room_study"]
+    assert coordinator.heat_map.moved is False
+    assert coordinator.heat_map.view()["coverage"] == coverage
+    await _change_sensor(hass, entry, rooms=[], **{CONF_IGNORE: []})
+    assert entry.runtime_data.coordinator.heat_map.moved is False
+
+
+async def test_diagnostics_say_nothing_of_a_moved_sensor(
+    hass: HomeAssistant,
+    hass_client,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream: FakeUpstream,
+    probe: AsyncMock,
+) -> None:
+    entry = _floor(hass)
+    await _setup(hass, entry)
+    await _walk(hass, freezer, mock_upstream)
+    await _change_sensor(hass, entry, **{CONF_X: 0.5})
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.heat_map.moved is True
+
+    result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert result["heat_map"] == {
+        "enabled": True,
+        "cells": coordinator.heat_map.cell_count,
+    }
+    assert "moved" not in json.dumps(result)

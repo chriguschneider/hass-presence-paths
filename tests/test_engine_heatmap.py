@@ -305,3 +305,109 @@ def test_cell_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     for t, x in enumerate((0.05, 0.15, 0.25, 0.05)):
         heat.step(float(t), [Track(1, x, 0.05, frozenset())])
     assert cells(heat) == {(0, 0): (2, 0), (1, 0): (1, 0)}
+
+
+# --- A moved sensor (ADR-0007, amendment of 2027-01-01) -----------------------
+
+AWAY = {**POSES, "a": Pose(0.0, 0.5, 0.0)}
+
+
+def restored(poses: dict[str, Pose]) -> HeatMap:
+    return HeatMap(poses, busy().snapshot())
+
+
+def test_nothing_moved_with_the_same_poses() -> None:
+    assert busy().moved is False
+    heat = restored(POSES)
+    assert heat.moved is False
+    assert "moved" not in heat.snapshot()
+
+
+@pytest.mark.parametrize(
+    "pose",
+    [
+        Pose(0.5, 0.0, 0.0),  # position
+        Pose(0.0, -0.5, 0.0),
+        Pose(0.0, 0.0, 10.0),  # direction
+        Pose(0.0, 0.0, 0.0, 0.05, 0.0),  # correction
+        Pose(0.0, 0.0, 0.0, 0.0, -0.05),
+    ],
+)
+def test_a_changed_pose_sets_moved(pose: Pose) -> None:
+    heat = restored({**POSES, "a": pose})
+    assert heat.moved is True
+    assert heat.snapshot()["moved"] is True
+    # The cells of that sensor are still dropped, the rest stays.
+    assert set(heat.snapshot()["seen"]) == {"b"}
+    assert heat.view()["cells"] == busy().view()["cells"]
+
+
+def test_added_removed_or_unseen_sensors_do_not_set_it() -> None:
+    assert restored({**POSES, "c": Pose(9.0, 9.0, 45.0)}).moved is False
+    assert restored({"a": POSES["a"]}).moved is False
+    assert restored({}).moved is False
+    # "b" saw nobody yet: it has no stored pose to differ from.
+    only_a = collect(Scene(person(stand((1.05, 1.05), 0, 2), sensors=("a",))), 2)
+    assert set(only_a.snapshot()["seen"]) == {"a"}
+    moved_b = {**POSES, "b": Pose(1.0, 1.0, 0.0)}
+    assert HeatMap(moved_b, only_a.snapshot()).moved is False
+
+
+def test_moved_while_running() -> None:
+    poses = dict(POSES)
+    heat = HeatMap(poses)
+    track = [Track(1, 1.05, 1.05, frozenset({"a"}))]
+    heat.step(0.0, track)
+    assert heat.moved is False
+    poses["a"] = Pose(1.0, 1.0, 0.0)
+    heat.step(1.0, track)
+    assert heat.moved is True
+    assert heat.snapshot()["moved"] is True
+
+
+def test_moved_away_and_back_stays_moved() -> None:
+    away = restored(AWAY)
+    # While away, "a" collects again at its new pose.
+    for t in range(3):
+        away.step(float(t), [Track(1, 1.05, 1.05, frozenset({"a"}))])
+    assert HeatMap(POSES, json.loads(json.dumps(away.snapshot()))).moved is True
+    # Also when nothing of it was stored at the new pose.
+    assert HeatMap(POSES, restored(AWAY).snapshot()).moved is True
+
+
+def test_a_new_map_is_not_moved() -> None:
+    assert restored(AWAY).moved is True
+    assert HeatMap(AWAY).moved is False
+
+
+@pytest.mark.parametrize("value", [False, None, "true", 1, 1.0, [True], {"a": True}])
+def test_a_moved_that_is_not_exactly_true_is_false(value: Any) -> None:
+    heat = HeatMap(POSES, {**busy().snapshot(), "moved": value})
+    assert heat.moved is False
+    assert "moved" not in heat.snapshot()
+
+
+def test_moved_round_trip() -> None:
+    snapshot = restored(AWAY).snapshot()
+    assert set(snapshot) == {"cells", "seen", "moved"}
+    text = json.loads(json.dumps(snapshot))
+    assert HeatMap(AWAY, text).snapshot() == snapshot
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        None,
+        "broken",
+        {},
+        {"pose": "x", "cells": {"1,1": 5}},
+        {"pose": [1.0, 2.0, 3.0, 4.0], "cells": {"1,1": 5}},
+        {"pose": [1.0, 2.0, 3.0, 4.0, "x"], "cells": {"1,1": 5}},
+        {"pose": [1.0, 2.0, 3.0, 4.0, float("nan")], "cells": {"1,1": 5}},
+        {"pose": [True, 0, 0, 0, 0], "cells": {"1,1": 5}},
+    ],
+)
+def test_a_broken_entry_is_no_moved_sensor(entry: Any) -> None:
+    heat = HeatMap(POSES, {"cells": {}, "seen": {"a": entry}})
+    assert heat.moved is False
+    assert heat.snapshot()["seen"] == {}

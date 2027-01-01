@@ -273,6 +273,10 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if heat_map_store is not None:
             raw_map, since = _stored_heat_map(heat_map_stored)
             self.heat_map = HeatMap(self._poses(), raw_map)
+            if self.heat_map.moved and (raw_map or {}).get("moved") is not True:
+                # Just noticed: written at the next save, even if nobody is
+                # seen before it.
+                self._heat_map_changed = True
             if since is None:
                 # The first start: the date is written at the next save.
                 since = _today()

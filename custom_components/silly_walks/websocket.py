@@ -178,7 +178,13 @@ def heat_map_message(entry: IntegrationConfigEntry) -> dict[str, Any]:
     heat_map = coordinator.heat_map
     if heat_map is None:
         return {"enabled": False}
-    return {"enabled": True, "since": coordinator.heat_map_since, **heat_map.view()}
+    return {
+        "enabled": True,
+        "since": coordinator.heat_map_since,
+        # A sensor was moved since `since`: part of the map is from before.
+        "moved": heat_map.moved,
+        **heat_map.view(),
+    }
 
 
 @websocket_api.websocket_command(

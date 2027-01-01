@@ -53,6 +53,7 @@ import {
   roomOptions,
   roomOutline,
   sensorTransform,
+  movedText,
   sinceText,
   textsFor,
   toSvg,
@@ -947,6 +948,28 @@ describe('heat map texts', () => {
     expect(sinceText(TEXTS.en, '2027-01-02', 'not a locale!')).toBe('since January 2, 2027');
     expect(sinceText(TEXTS.en, null, 'en')).toBe('');
     expect(sinceText(TEXTS.en, '2 Jan', 'en')).toBe('');
+  });
+
+  it('says a sensor was moved only for an exact true, with the date when there is one', () => {
+    const heat = { since: '2027-01-02', moved: true };
+    expect(movedText(TEXTS.en, heat, 'en-GB')).toMatch(/^A sensor was moved since 2 January 2027\. /);
+    expect(movedText(TEXTS.de, heat, 'de')).toMatch(/^Seit 2\. Januar 2027 wurde ein Sensor /);
+    expect(movedText(TEXTS.en, { moved: true }, 'en')).toBe(TEXTS.en.moved);
+    expect(movedText(TEXTS.de, { since: 'x', moved: true }, 'de')).toBe(TEXTS.de.moved);
+    for (const value of [false, undefined, 'true', 1]) {
+      expect(movedText(TEXTS.en, { since: '2027-01-02', moved: value }, 'en')).toBe('');
+    }
+    expect(movedText(TEXTS.en, null, 'en')).toBe('');
+  });
+
+  it('names the button as its translation does', () => {
+    const name = (language) =>
+      JSON.parse(read(`custom_components/silly_walks/translations/${language}.json`)).entity
+        .button.delete_heat_map.name;
+    expect(TEXTS.de.moved).toContain(`«${name('de')}»`);
+    expect(TEXTS.de.moved_since).toContain(`«${name('de')}»`);
+    expect(TEXTS.en.moved).toContain(`button ${name('en')} starts`);
+    expect(TEXTS.en.moved_since).toContain(`button ${name('en')} starts`);
   });
 
   it('names the longest stay by its place, not by coordinates', () => {
