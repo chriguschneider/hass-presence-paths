@@ -65,6 +65,11 @@ and is not used. Places that existed before keep working.
 
 ### Changed
 
+- **The plan draws a place only where it lies in its room.** Places are set
+  larger than their room on purpose, because sensors are inexact; they no
+  longer stick out over the walls. A person counted in a room is drawn inside
+  it, and the heat map and coverage are cut at the outer walls. Display only:
+  rules, entities and stored values keep using the whole box; requires restart.
 - **A place has no sensors of its own any more.** It lies in a room, and the
   sensors that see that room cover it. **What you need to do:** nothing at
   once. Without rooms, existing places keep the list of sensors stored in them
