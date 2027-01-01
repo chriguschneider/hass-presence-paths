@@ -140,6 +140,59 @@ export const STYLE = `
   .plan.quiet .room-name .mark, .plan.quiet .room-fills { display: none; }
   .plan.quiet .place.occupied .fill, .plan.quiet .place.unknown .fill { fill: transparent; }
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
+  /* A plan with a picture (ADR-0013). The picture may be a light technical
+     plan, so light lines get a dark line below them (.casing, 2 px wider) and
+     names a dark plate (.plate, sized in card.js). Colours are fixed: they must
+     work on any picture, not on the theme's surface. */
+  .plan.pictured .casing {
+    fill: none; stroke: rgba(22, 25, 29, 0.55); stroke-width: 4px;
+    vector-effect: non-scaling-stroke; pointer-events: none;
+  }
+  .plan.pictured .room-casing { display: none; }
+  .plan.pictured .room-casing.occupied { display: inline; stroke-width: 7px; }
+  .plan.pictured .room-fill.occupied {
+    fill: #84d1fd; fill-opacity: 0.1; stroke: #84d1fd; stroke-width: 5px;
+    vector-effect: non-scaling-stroke;
+  }
+  .plan.pictured .place .line {
+    stroke: #fff; stroke-width: 2px; stroke-dasharray: 6 4;
+  }
+  .plan.pictured .place .casing { stroke-dasharray: 6 4; }
+  .plan.pictured .place.occupied .line { stroke: #a8deff; stroke-dasharray: none; }
+  .plan.pictured .place.occupied .casing { stroke-dasharray: none; }
+  .plan.pictured:not(.quiet) .place.occupied .fill { fill: #84d1fd; fill-opacity: 0.5; }
+  .plan.pictured .held { stroke: #fff; stroke-dasharray: 4 3; }
+  .plan.pictured .held-casing { stroke-dasharray: 4 3; }
+  .plan.pictured .person { stroke: #fff; stroke-width: 2px; }
+  .plan.pictured .sensor .dot { fill: #555e64; stroke: #fff; }
+  .plan.pictured .fan-stop { stop-color: #555e64; stop-opacity: 0.45; }
+  .plan.pictured .fan-stop:last-child { stop-opacity: 0; }
+  .plan.pictured text { stroke: none; fill: #fff; }
+  .plan.pictured .plate {
+    fill: rgba(22, 25, 29, 0.76); stroke: none; pointer-events: none;
+  }
+  .plan.pictured .hatch-back { fill: rgba(20, 22, 26, 0.35); }
+  .plan.pictured .hatch line { stroke: #fff; stroke-opacity: 0.6; }
+  /* The picture shows through the cells; a walked path stays orange, a cell blue. */
+  .plan.pictured image.heat { opacity: 0.8; }
+  .plan.pictured.quiet .place.occupied .casing { stroke-dasharray: 6 4; }
+  .plan.pictured.quiet .place.occupied .line { stroke: #fff; stroke-dasharray: 6 4; }
+  /* The legend shows the same signs; its icons lie on a dark plate like names. */
+  .legend.pictured svg { border-radius: 4px; background: rgba(22, 25, 29, 0.76); }
+  .legend.pictured .casing {
+    fill: none; stroke: rgba(22, 25, 29, 0.55); stroke-width: 4px;
+  }
+  .legend.pictured .room-casing { stroke-width: 7px; }
+  .legend.pictured .place .line { stroke: #fff; stroke-width: 2px; stroke-dasharray: 6 4; }
+  .legend.pictured .place.occupied .line { stroke: #a8deff; stroke-dasharray: none; }
+  .legend.pictured .place.occupied .fill { fill: #84d1fd; fill-opacity: 0.5; }
+  .legend.pictured .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.1; stroke: #84d1fd; stroke-width: 3px; }
+  .legend.pictured .held { stroke: #fff; }
+  .legend.pictured .person { stroke: #fff; }
+  .legend.pictured .sensor .dot { fill: #555e64; stroke: #fff; stroke-width: 1px; }
+  .legend.pictured .sensor .fan { fill: #fff; fill-opacity: 0.35; }
+  .legend.pictured .hatch line { stroke: #fff; stroke-opacity: 0.6; }
+  .legend.pictured text { fill: #fff; stroke: none; }
   .plan.coverage .sensor { cursor: pointer; }
   .plan.coverage .sensor.dimmed { opacity: 0.35; }
   .room-coverage { margin-top: 8px; color: var(--secondary-text-color, #727272); font-size: 13px; }

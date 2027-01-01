@@ -203,3 +203,76 @@ describe('the card with a picture', () => {
     expect(subscriptions.filter((t) => t === 'silly_walks/picture')).toHaveLength(2);
   });
 });
+
+describe('the plan with a picture stays readable (ADR-0013, 4/6)', () => {
+  const names = (card) => $$(card, '.plan .names text').length;
+
+  it('puts a plate behind every name with a picture, and none without', async () => {
+    const card = await mount();
+    expect($$(card, '.plan .plate')).toHaveLength(0);
+    expect($$(card, '.plan .casing')).toHaveLength(0);
+    pictureCallback(MESSAGE);
+    const plates = $$(card, '.plan .plate');
+    expect(names(card)).toBeGreaterThan(0);
+    expect(plates).toHaveLength(names(card));
+    for (const plate of plates) {
+      expect(Number(plate.getAttribute('width'))).toBeGreaterThan(0);
+      expect(Number(plate.getAttribute('rx'))).toBeCloseTo(Number(plate.getAttribute('height')) / 2, 2);
+    }
+    // The plates lie below every text.
+    expect($(card, '.plan .names').firstElementChild.classList.contains('plates')).toBe(true);
+    pictureCallback({ day: null, night: null, points: null });
+    expect($$(card, '.plan .plate')).toHaveLength(0);
+    expect($$(card, '.plan .casing')).toHaveLength(0);
+  });
+
+  it('draws casing under the lines only with a picture', async () => {
+    const card = await mount();
+    pictureCallback(MESSAGE);
+    for (const place of $$(card, '.plan .place')) {
+      expect(place.querySelectorAll('.casing')).toHaveLength(1);
+      expect(place.querySelector('.casing').nextElementSibling.classList.contains('line')).toBe(true);
+    }
+    expect($$(card, '.plan .room-casing')).toHaveLength(2);
+    expect($$(card, '.plan .held-casing')).toHaveLength(2);
+    expect($$(card, '.plan .hatch-back')).toHaveLength(1);
+  });
+
+  it('makes the legend follow', async () => {
+    const card = await mount();
+    expect($(card, '.legend.live').classList.contains('pictured')).toBe(false);
+    expect($$(card, '.legend .casing')).toHaveLength(0);
+    pictureCallback(MESSAGE);
+    expect($(card, '.legend.live').classList.contains('pictured')).toBe(true);
+    expect($$(card, '.legend .casing').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the quiet views quiet', async () => {
+    const card = await mount();
+    pictureCallback(MESSAGE);
+    expect($(card, '.plan').classList.contains('quiet')).toBe(false);
+    $$(card, '.views button')[1].click();
+    await flush();
+    const quiet = $(card, '.plan');
+    expect(quiet.classList.contains('pictured')).toBe(true);
+    expect(quiet.classList.contains('quiet')).toBe(true);
+    expect($$(card, '.plan .plate').length).toBeGreaterThan(0);
+  });
+});
+
+describe('the rules of a plan with a picture', () => {
+  it('all start with .plan.pictured or the legend of it', async () => {
+    const { STYLE } = await import('../custom_components/silly_walks/frontend/style.js');
+    const start = STYLE.lastIndexOf('/*', STYLE.indexOf('A plan with a picture (ADR-0013)'));
+    const end = STYLE.indexOf('.plan.coverage .sensor');
+    const rest = STYLE.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...rest.matchAll(/(^|\})\s*([^{}]+)\{/g)].map((m) => m[2].trim());
+    const mine = selectors.filter((s) => s.includes('pictured'));
+    expect(mine.length).toBeGreaterThan(10);
+    for (const list of mine) {
+      for (const selector of list.split(',')) {
+        expect(selector.trim()).toMatch(/^(\.plan\.pictured|\.legend\.pictured)/);
+      }
+    }
+  });
+});
