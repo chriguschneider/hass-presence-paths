@@ -58,10 +58,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) -> bool:
     """Set up Silly Walks from a config entry."""
-    # First, so the card can say what is wrong when the setup fails.
-    # async_on_unload also runs when setup is retried.
+    # First, so the card and the page can say what is wrong when the setup
+    # fails. async_on_unload also runs when setup is retried. The page is not
+    # released at unload (see page.async_remove_page).
     await _async_register_card(hass, entry)
     entry.async_on_unload(lambda: _async_release_card(hass, entry))
+    await page.async_register_page(hass)
 
     model = build(entry)
     _async_update_issues(hass, entry, model)
@@ -120,7 +122,10 @@ async def async_unload_entry(
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the repair issues, the saved state and the heat map of a floor
-    that is gone."""
+    that is gone; the page goes with the last floor."""
+    # The removed entry is not in the list any more; switched off ones are.
+    if not hass.config_entries.async_entries(DOMAIN):
+        page.async_remove_page(hass)
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
     await _heat_map_store(hass, entry).async_remove()
