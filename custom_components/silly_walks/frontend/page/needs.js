@@ -1,4 +1,4 @@
-// Section Needs you of Today: the left column, only when something needs
+// Section Needs you of Today: the whole width, only when something needs
 // somebody (ADR-0011): the repairs of Silly Walks, sensors that are silent and
 // floors that are not running. One small function makes the rows of each kind,
 // so later slices can add kinds. The number of rows is the number `needs()` of
@@ -194,7 +194,7 @@ function createRow() {
 }
 
 function create() {
-  const node = element('section', 'box');
+  const node = element('section', 'box wide');
   const heading = element('h2');
   const list = element('div');
   list.setAttribute('role', 'list');
@@ -277,7 +277,6 @@ function create() {
 
 export const section = {
   id: 'needs',
-  place: 'left',
   create,
   visible: (context) => needs(context.overview).count > 0,
 };

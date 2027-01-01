@@ -4,18 +4,36 @@
 // Assistant that the tests drive by hand.
 import { CARD_VERSION } from '../custom_components/silly_walks/frontend/version.js';
 
-/** A room as overview.py sends it; `occupied` is true, false or null (unknown). */
-export function room(id, occupied) {
-  return { id, name: id[0].toUpperCase() + id.slice(1), occupied };
+/**
+ * A room as overview.py sends it; `occupied` is true, false or null (unknown).
+ * `sensors` is left out unless given: `floor()` lets the first sensor of the
+ * floor see the room.
+ */
+export function room(id, occupied, extra = {}) {
+  return { id, name: id[0].toUpperCase() + id.slice(1), icon: null, occupied, since: null, ...extra };
 }
 
 export function sensor(id, offlineSince = null) {
   return { id, name: `Sensor ${id}`, offline_since: offlineSince };
 }
 
-export function floor(id, { rooms = [], occupied = false, sensors = [sensor(`${id}_1`)], loaded = true } = {}) {
-  if (!loaded) return { id, name: id, loaded: false, occupied: null, rooms: [], sensors: [] };
-  return { id, name: id, loaded: true, occupied, rooms, sensors };
+export function floor(
+  id,
+  { rooms = [], occupied = false, sensors = [sensor(`${id}_1`)], loaded = true, icon = null, level = null, since = null } = {},
+) {
+  if (!loaded) return { id, name: id, icon, level, loaded: false, occupied: null, since: null, rooms: [], sensors: [] };
+  const seen = sensors.slice(0, 1).map((one) => one.id);
+  return {
+    id,
+    name: id,
+    icon,
+    level,
+    loaded: true,
+    occupied,
+    since,
+    rooms: rooms.map((one) => ({ sensors: seen, ...one })),
+    sensors,
+  };
 }
 
 export function repair(floorId, severity = 'warning') {

@@ -132,63 +132,16 @@ input.switch:checked::before { left: 20px; width: 18px; height: 18px; background
 .shapes > .status-shape { height: 70px; }
 .shapes > .box-shape { height: 240px; }
 
-/* ---------- The house of Today, until .rooms of design.css takes its place ---------- */
+/* ---------- Today: the floors and their room cards ---------- */
 
-/* The window of a room: a part of a box. Occupied filled without a line,
-   unknown hatched with its words on the card's background. */
-.window {
-  min-width: 0;
-  padding: var(--s2);
-  border: 1px solid var(--divider-color);
-  border-radius: var(--part);
-  background: var(--card-background-color);
-}
-.window.occupied { border-color: transparent; background: var(--ok-soft); }
-.window.unknown > * { width: fit-content; max-width: 100%; background: var(--card-background-color); }
-/* Unknown is hatched, never drawn as empty. */
-.window.unknown { background-image: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px); }
-
-/* The floors below a roof, each a row whose whole area is the link to its
-   plan; the rooms as windows, at least 96 x 84 px. They share the whole width
-   of the row and wrap when there is no space. */
-.roof {
-  display: block;
-  width: 100%;
-  height: var(--s4);
-  fill: none;
-  stroke: var(--divider-color);
-  stroke-width: 2px;
-  overflow: visible;
-}
-.roof polyline { vector-effect: non-scaling-stroke; }
-.floors, .windows { margin: 0; padding: 0; list-style: none; }
-.floor {
-  position: relative;
-  display: grid;
-  gap: var(--s2);
-  padding: var(--s2) 0;
-  border-top: 1px solid var(--divider-color);
-}
-.floor:first-child { border-top: 0; }
-.floor > .text { min-width: 0; }
-.floor > .text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.floor-name { color: inherit; font-size: 15px; font-weight: 600; text-decoration: none; }
-.floor-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--part); }
-.floor-name:focus-visible { outline: none; }
-.floor-name:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.windows { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.windows > .window { flex: 1 1 96px; display: grid; align-content: start; gap: var(--s1); min-height: 84px; }
-.window > .shape { display: grid; place-items: center start; height: 20px; font-weight: 600; }
-/* A long name takes two lines; the title has all of a longer one. */
-.window > .name {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 15px;
-  font-weight: 600;
-  hyphens: auto;
-  overflow-wrap: anywhere;
-}
-.window > .word { font-size: 13px; }
+/* .top, .rooms, .room, .round, .mark and .unknown-area come from design.css. */
+.floor-list { display: grid; gap: var(--s4); }
+.narrow .floor-list { gap: var(--s3); }
+.top h2 { display: flex; align-items: center; gap: var(--s2); overflow-wrap: anywhere; }
+ul.rooms { margin: 0; padding: 0; list-style: none; }
+.rooms > li { display: grid; min-width: 0; } /* all cards of a row are equally high */
+a.room { color: inherit; text-decoration: none; }
+.room .small { white-space: nowrap; }
+/* The symbol chosen in Home Assistant: the one element of it the page uses. */
+ha-icon.symbol { display: block; flex: none; width: 20px; height: 20px; --mdc-icon-size: 20px; }
 `;

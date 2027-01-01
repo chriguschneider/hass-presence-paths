@@ -109,10 +109,43 @@ export const SYMBOLS = {
     'M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z',
   problem: 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
 };
+// The fallbacks of rooms and floors, the same ones Home Assistant draws.
+SYMBOLS.area =
+  'M20 2H4C2.9 2 2 2.9 2 4V20C2 21.11 2.9 22 4 22H20C21.11 22 22 21.11 22 20V4C22 2.9 21.11 2 20 2M4 6L6 4H10.9L4 10.9V6M4 13.7L13.7 4H18.6L4 18.6V13.7M20 18L18 20H13.1L20 13.1V18M20 10.3L10.3 20H5.4L20 5.4V10.3Z';
+SYMBOLS.home = 'M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z';
+SYMBOLS.floor0 =
+  'M11,10H13V16H11V10M22,12H19V20H5V12H2L12,3L22,12M15,10A2,2 0 0,0 13,8H11A2,2 0 0,0 9,10V16A2,2 0 0,0 11,18H13A2,2 0 0,0 15,16V10Z';
+SYMBOLS.floor1 = 'M12,3L2,12H5V20H19V12H22L12,3M10,8H14V18H12V10H10V8Z';
+SYMBOLS.floor2 =
+  'M12,3L2,12H5V20H19V12H22L12,3M9,8H13A2,2 0 0,1 15,10V12A2,2 0 0,1 13,14H11V16H15V18H9V14A2,2 0 0,1 11,12H13V10H9V8Z';
+SYMBOLS.floor3 =
+  'M12,3L22,12H19V20H5V12H2L12,3M15,11.5V10C15,8.89 14.1,8 13,8H9V10H13V12H11V14H13V16H9V18H13A2,2 0 0,0 15,16V14.5A1.5,1.5 0 0,0 13.5,13A1.5,1.5 0 0,0 15,11.5Z';
+SYMBOLS['floor-1'] = 'M12,3L2,12H5V20H19V12H22L12,3M11,15H7V13H11V15M15,18H13V10H11V8H15V18Z';
 /** The floor plan is the symbol of the tab Plan. */
 SYMBOLS.floor = SYMBOLS.plan;
 
 /** A symbol of SYMBOLS in the colour of its text. */
 export function symbol(name) {
   return drawing('0 0 24 24', [['path', { d: SYMBOLS[name] }]], { class: 'symbol' });
+}
+
+/**
+ * The symbol chosen in Home Assistant (`mdi:sofa`), or `symbol(fallback)`.
+ * `ha-icon` is the one element of Home Assistant the page uses: only it can
+ * draw any name (ADR-0011, amendment).
+ */
+export function chosenSymbol(name, fallback) {
+  if (typeof name === 'string' && name.includes(':') && globalThis.customElements?.get('ha-icon')) {
+    const node = document.createElement('ha-icon');
+    node.className = 'symbol';
+    node.setAttribute('aria-hidden', 'true');
+    node.icon = name;
+    return node;
+  }
+  return symbol(fallback);
+}
+
+/** The fallback symbol of a floor by its level. */
+export function floorFallback(level) {
+  return [0, 1, 2, 3, -1].includes(level) ? `floor${level}` : 'home';
 }
