@@ -135,12 +135,12 @@ is where now, and, when the user wants it, where people stay and walk
 (ADR-0007).
 
 Its own page in the sidebar shows all floors at once, what needs attention, and
-the plan of each floor (ADR-0011). It shows; setting up happens in
-the forms.
+the plan of each floor (ADR-0011). Admins set up rooms without a
+presence sensor there (ADR-0012); floors, sensors and places are set up in the
+forms.
 
 It is **not** a light controller (it reports, automations act), not a tracker
-that knows who somebody is, not a camera, not a floor plan editor, and not
-for sensors that only report motion.
+that knows who somebody is, not a camera and not a floor plan editor.
 
 **No personal data in this repo.** It is public. Examples, tests, fixtures,
 issues and screenshots use invented people and rooms ("Alex", "Study"), never
@@ -205,6 +205,10 @@ docs/upstream.md         # measured facts about the sensors
 
 Not built: exits (ADR-0005), the door contact of a single place (ADR-0004),
 an `event` platform and fixture files under `tests/fixtures/`.
+
+Being built: rooms from signals (ADR-0012, #186), with `signal_rooms.py`,
+`areas.py`, `setup_commands.py`, `preview.py`, `engine/signals.py` and
+`frontend/page/room-setup.js`. The tree gets them when the stage is done.
 
 ### Non-negotiables from the ADRs
 

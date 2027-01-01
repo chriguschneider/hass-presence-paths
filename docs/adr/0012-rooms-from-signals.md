@@ -1,6 +1,6 @@
 # ADR-0012: Rooms from signals
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2027-01-01
 
 ## Context
@@ -122,24 +122,21 @@ area ids, as the address of a room, and the names and states of signals. A room
 from signals is in it for who may read its *Occupied*; an area without signals
 for everybody.
 
-## Open questions
+## Decided on acceptance
 
-1. **How long may "only holds" go on?** Recommended: 4 hours after the last
-   *present* signal, not configurable for now.
-2. **Detectors without setup?** Recommended: nothing is made by itself; one
-   button under *Setup* takes over the detectors of all areas.
-3. **Is it right that a room that gets a presence sensor keeps its entity and
-   gains *People*?** Recommended: yes (as above).
+- **"Only holds" ends 4 hours after the last *present* signal.** The time is
+  fixed, not configurable.
+- **Nothing is made by itself.** One button under *Setup* takes over the
+  detectors of all areas.
+- **A room that gets a presence sensor keeps its entity** and gains *People*.
+
+Decided by: owner.
 
 ## Consequences
 
 - Amends ADR-0005 (a second kind of entry), ADR-0008 (a room need not have
   boxes) and ADR-0011 (commands that change something, the content of the
-  overview, the order). The amendment sections are added when this ADR is
-  accepted, as are these lines of `AGENTS.md`: "not for sensors that only
-  report motion" goes, setting up rooms happens on the page as well, and the
-  tree names `signal_rooms.py`, `areas.py`, `setup_commands.py`, `preview.py`,
-  `engine/signals.py` and `page/room-setup.js`.
+  overview, the order); see their amendments of 2027-01-01.
 - `recorder` becomes an `after_dependencies` of the manifest. Without a
   recorder there is no trial, everything else works. Entities the recorder
   excludes have no past in the trial.

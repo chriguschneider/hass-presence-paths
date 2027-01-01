@@ -121,3 +121,15 @@ other sensor of the floor steps in: nobody said that it sees the place. Floors
 without rooms, and floors whose sensors name none, are not affected.
 
 Written by Claude for the maintainer after the test of 2027-01-01.
+
+## Amendment 2027-01-01 (#186)
+
+A room need not have boxes. A room from signals is an area of Home Assistant
+without boxes, sensor or floor entry, and no subentry of a floor. "The order"
+above holds for drawn rooms.
+
+A drawn room of the same area takes over its *Occupied*. The signals then only
+hold it, beyond the 5 minutes: at most 4 hours after somebody was last seen
+steadily, and a path into another room ends this hold too.
+
+Decided by: ADR-0012.
