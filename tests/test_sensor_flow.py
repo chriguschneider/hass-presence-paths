@@ -21,6 +21,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.silly_walks.const import (
+    CONF_BOXES,
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
@@ -29,6 +30,7 @@ from custom_components.silly_walks.const import (
     CONF_HEADING,
     CONF_IGNORE,
     CONF_PEOPLE,
+    CONF_ROOMS,
     CONF_X,
     CONF_X_FROM,
     CONF_X_TO,
@@ -36,6 +38,7 @@ from custom_components.silly_walks.const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     DOMAIN,
+    SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
 )
 from custom_components.silly_walks.sources.shelly import (
@@ -403,3 +406,110 @@ async def test_floor_box_is_refused(hass: HomeAssistant, floor, box, error) -> N
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
     assert CONF_FLOOR_BOX not in floor.data
+
+
+def _room(name: str) -> ConfigSubentry:
+    box = {CONF_X_FROM: 0.0, CONF_Y_FROM: 0.0, CONF_X_TO: 4.0, CONF_Y_TO: 3.0}
+    return ConfigSubentry(
+        data=MappingProxyType({CONF_BOXES: [box]}),
+        subentry_type=SUBENTRY_ROOM,
+        title=name,
+        unique_id=None,
+    )
+
+
+async def _add_rooms(hass: HomeAssistant, entry, *names: str) -> list[str]:
+    ids = []
+    for name in names:
+        room = _room(name)
+        hass.config_entries.async_add_subentry(entry, room)
+        ids.append(room.subentry_id)
+    await hass.async_block_till_done()
+    return ids
+
+
+def _sensors(entry) -> list[ConfigSubentry]:
+    return [s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_SENSOR]
+
+
+async def _through_details(hass: HomeAssistant, floor, subentry_id: str):
+    """Change a sensor up to and including the second form's input."""
+    result = await _reconfigure(hass, floor, subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_HOST: HOST}
+    )
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], POSE)
+
+
+async def test_floor_without_rooms_has_no_rooms_step(
+    hass: HomeAssistant, floor, probe
+) -> None:
+    result = await _start(hass, floor)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], POSE
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (subentry,) = _sensors(floor)
+    assert CONF_ROOMS not in subentry.data
+
+
+async def test_one_room_is_suggested_and_none_can_be_chosen(
+    hass: HomeAssistant, floor, probe
+) -> None:
+    (living,) = await _add_rooms(hass, floor, "Living room")
+    result = await _start(hass, floor)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], POSE
+    )
+    assert result["step_id"] == "rooms"
+    assert _suggested(result, CONF_ROOMS) == [living]
+
+    # The field is optional: an empty choice is saved as no rooms.
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (subentry,) = _sensors(floor)
+    assert CONF_ROOMS not in subentry.data
+
+
+async def test_two_rooms_suggest_nothing_and_keep_the_order(
+    hass: HomeAssistant, floor, probe
+) -> None:
+    living, study = await _add_rooms(hass, floor, "Living room", "Study")
+    result = await _start(hass, floor)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], POSE
+    )
+    assert result["step_id"] == "rooms"
+    assert not _suggested(result, CONF_ROOMS)
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_ROOMS: [study, living]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (subentry,) = _sensors(floor)
+    assert subentry.data[CONF_ROOMS] == [study, living]
+
+
+async def test_rooms_are_changed_later_and_gone_rooms_drop_out(
+    hass: HomeAssistant, floor, probe
+) -> None:
+    living, study = await _add_rooms(hass, floor, "Living room", "Study")
+    subentry = _sensor(STUDY.id, **{CONF_ROOMS: [living, study, "gone"]})
+    hass.config_entries.async_add_subentry(floor, subentry)
+    await hass.async_block_till_done()
+
+    result = await _through_details(hass, floor, subentry.subentry_id)
+    assert result["step_id"] == "rooms"
+    # A room that is gone is not offered.
+    assert _suggested(result, CONF_ROOMS) == [living, study]
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_ROOMS: [study]}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert floor.subentries[subentry.subentry_id].data[CONF_ROOMS] == [study]
+
+    # Emptied: the key disappears.
+    result = await _through_details(hass, floor, subentry.subentry_id)
+    await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert CONF_ROOMS not in floor.subentries[subentry.subentry_id].data

@@ -90,7 +90,14 @@
             "heading": "Degrees, counter-clockwise: 0 looks right, 90 looks up.",
             "dx": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
             "dy": "Leave 0 at first. The setup guide shows how to work it out with a test place.",
-            "ignore": "Sightings of this sensor inside these boxes are dropped, for example reflections behind a wall."
+            "ignore": "Sightings of this sensor inside these boxes are dropped: reflections, and things that look like a person in the middle of a room. What lies behind a wall is left out by the rooms."
+          }
+        },
+        "rooms": {
+          "title": "Rooms it sees",
+          "description": "People count in these rooms and up to 0.5 m around them, never in another room. Choose every room the sensor looks into, also through an opening. With none chosen, everything it sees counts. Rooms can also be drawn later.",
+          "data": {
+            "rooms": "Rooms it sees"
           }
         }
       },
@@ -187,7 +194,7 @@
       "step": {
         "user": {
           "title": "Add a room",
-          "description": "Metres as on a plan seen from above. A room that is not a rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on the card; they change nothing about who is where.",
+          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes.",
           "data": {
             "name": "Name",
             "boxes": "Boxes"
@@ -195,11 +202,15 @@
         },
         "reconfigure": {
           "title": "Change the room",
-          "description": "Metres as on a plan seen from above. A room that is not a rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on the card; they change nothing about who is where.",
+          "description": "Metres as on a plan seen from above. Rooms decide what counts for a sensor. They touch each other without gaps, a wall belongs to one of them, and corridors need a room too. A room that is not a rectangle, such as an L-shaped one, needs two boxes.",
           "data": {
             "name": "Name",
             "boxes": "Boxes"
           }
+        },
+        "room_overlaps": {
+          "title": "Rooms overlap",
+          "description": "{room} overlaps {rooms}. Where rooms overlap, a sighting counts for both, and which room holds a place is unclear. Rooms should touch each other without gaps, and a wall belongs to one of them. Submit to save it anyway, or close this dialog to save nothing."
         }
       },
       "error": {

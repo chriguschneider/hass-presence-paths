@@ -73,12 +73,16 @@ export const TEXTS = {
     legend_person: 'Person',
     legend_held: 'Not seen, still there',
     legend_occupied: 'Occupied place',
-    legend_unknown: 'Unknown, a sensor is offline or just started',
+    legend_room_occupied: 'Occupied room',
+    legend_unknown: 'Unknown, no sensor available or just started',
     legend_sensor: 'Sensor and its direction',
     aria_floor: 'Plan of {floor}.',
     aria_nobody: 'Nobody seen.',
     aria_one: '1 person seen.',
     aria_many: '{count} people seen.',
+    aria_rooms_occupied: 'Occupied rooms: {rooms}.',
+    aria_no_room_occupied: 'No room occupied.',
+    aria_rooms_unknown: 'Unknown rooms: {rooms}.',
     aria_occupied: 'Occupied: {places}.',
     aria_none_occupied: 'No place occupied.',
     aria_unknown: 'Unknown: {places}.',
@@ -118,12 +122,16 @@ export const TEXTS = {
     legend_person: 'Person',
     legend_held: 'Nicht gesehen, noch da',
     legend_occupied: 'Belegter Ort',
-    legend_unknown: 'Unbekannt, ein Sensor ist offline oder startet gerade',
+    legend_room_occupied: 'Belegter Raum',
+    legend_unknown: 'Unbekannt, kein Sensor verfügbar oder startet gerade',
     legend_sensor: 'Sensor und seine Richtung',
     aria_floor: 'Plan von {floor}.',
     aria_nobody: 'Niemand gesehen.',
     aria_one: '1 Person gesehen.',
     aria_many: '{count} Personen gesehen.',
+    aria_rooms_occupied: 'Belegte Räume: {rooms}.',
+    aria_no_room_occupied: 'Kein Raum belegt.',
+    aria_rooms_unknown: 'Unbekannte Räume: {rooms}.',
     aria_occupied: 'Belegt: {places}.',
     aria_none_occupied: 'Kein Ort belegt.',
     aria_unknown: 'Unbekannt: {places}.',
@@ -310,6 +318,19 @@ export function roomOutline(boxes) {
   return segments;
 }
 
+/**
+ * The boxes of a room as one SVG path of rectangles, all drawn the same way
+ * round: filled as one shape, the boxes show no seam and no darker overlap.
+ */
+export function boxesPath(boxes) {
+  return (boxes ?? [])
+    .map((box) => {
+      const r = boxToSvg(box);
+      return `M${r.x} ${r.y}h${r.width}v${r.height}h${-r.width}Z`;
+    })
+    .join('');
+}
+
 /** The segments of roomOutline as an SVG path in SVG coordinates. */
 export function outlinePath(segments) {
   return segments
@@ -374,13 +395,27 @@ export function isOccupied(state, placeId) {
 }
 
 /**
- * Whether a place of the state message is unknown: `occupied` is null while a
- * sensor that covers it is offline (ADR-0004). Without a state nothing is
- * known yet, and nothing is drawn as unknown either.
+ * Whether a place of the state message is unknown: `occupied` is null while no
+ * sensor that covers it is available, or just after a start (ADR-0004).
+ * Without a state nothing is known yet, and nothing is drawn as unknown either.
  */
 export function isUnknown(state, placeId) {
   const place = state?.places?.[placeId];
   return place !== undefined && place !== null && place.occupied === null;
+}
+
+/** Whether a room of the state message is occupied. */
+export function isRoomOccupied(state, roomId) {
+  return state?.rooms?.[roomId]?.occupied === true;
+}
+
+/**
+ * Whether a room of the state message is unknown (ADR-0008). A state without
+ * `rooms` (an older server, a floor without rooms) has no unknown room.
+ */
+export function isRoomUnknown(state, roomId) {
+  const room = state?.rooms?.[roomId];
+  return room !== undefined && room !== null && room.occupied === null;
 }
 
 /** Whether the floor of the state message is unknown. */
@@ -400,7 +435,10 @@ export function heldPlaces(layout, state, people) {
     .map((place) => place.id);
 }
 
-/** The SVG's label: the floor, how many people, which places are occupied. */
+/**
+ * The SVG's label: the floor, how many people, which rooms and then which
+ * places are occupied or unknown.
+ */
 export function ariaText(texts, layout, state, people) {
   const count = [...(people ?? [])].length;
   const occupied = (layout?.places ?? [])
@@ -410,6 +448,18 @@ export function ariaText(texts, layout, state, people) {
   if (count === 0) parts.push(texts.aria_nobody);
   else if (count === 1) parts.push(texts.aria_one);
   else parts.push(format(texts.aria_many, { count }));
+  const rooms = layout?.rooms ?? [];
+  // Only a state that has rooms speaks of them: an older one says what it said.
+  if (rooms.length && state?.rooms) {
+    const full = rooms.filter((room) => isRoomOccupied(state, room.id)).map((room) => room.name);
+    parts.push(
+      full.length
+        ? format(texts.aria_rooms_occupied, { rooms: full.join(', ') })
+        : texts.aria_no_room_occupied,
+    );
+    const open = rooms.filter((room) => isRoomUnknown(state, room.id)).map((room) => room.name);
+    if (open.length) parts.push(format(texts.aria_rooms_unknown, { rooms: open.join(', ') }));
+  }
   parts.push(
     occupied.length
       ? format(texts.aria_occupied, { places: occupied.join(', ') })
@@ -657,6 +707,11 @@ const STYLE = `
     stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linecap: square;
   }
   .room text { fill: var(--secondary-text-color, #727272); }
+  /* Much lighter than an occupied place: the room is the background. */
+  .room-fill { fill: transparent; stroke: none; }
+  .room-fill.occupied { fill: var(--success-color, #43a047); fill-opacity: 0.1; }
+  .room-fill.unknown { fill: url(#sw-hatch); }
+  .legend .room-fill.occupied { stroke: var(--divider-color, #e0e0e0); stroke-width: 1px; }
   .place rect {
     fill: transparent; stroke: var(--primary-text-color, #212121);
     stroke-width: 1px; vector-effect: non-scaling-stroke;
@@ -725,6 +780,7 @@ const STYLE = `
   .plan image.heat { image-rendering: pixelated; }
   /* People and occupancy are live; the heat map and coverage leave them out. */
   .plan.quiet .people, .plan.quiet .held-places, .plan.quiet .count { display: none; }
+  .plan.quiet .room .mark, .plan.quiet .room-fills { display: none; }
   .plan.quiet .place.occupied rect, .plan.quiet .place.unknown rect { fill: transparent; }
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }
@@ -1287,16 +1343,30 @@ export class SillyWalksCard extends Base {
     );
     defs.appendChild(fan);
 
+    // Every fill lies below every outline: a neighbour's fill does not cover
+    // the line between two rooms.
+    this._rooms = new Map();
     const rooms = svg('g', { class: 'rooms' });
+    const fills = svg('g', { class: 'room-fills' });
+    rooms.appendChild(fills);
     for (const room of layout.rooms ?? []) {
+      const fill = svg('path', { class: 'room-fill', d: boxesPath(room.boxes) });
+      fills.appendChild(fill);
       const group = svg('g', { class: 'room' });
       group.appendChild(svg('path', { d: outlinePath(roomOutline(room.boxes)) }));
       const first = room.boxes?.[0];
+      let mark = null;
       if (first) {
         const rect = boxToSvg(first);
-        group.appendChild(label(room.name, rect.x + size * 0.4, rect.y + size * 1.2, size));
+        const text = label('', rect.x + size * 0.4, rect.y + size * 1.2, size);
+        const name = svg('tspan', { class: 'name' });
+        name.textContent = room.name;
+        mark = svg('tspan', { class: 'mark', dx: size * 0.4 });
+        text.append(name, mark);
+        group.appendChild(text);
       }
       rooms.appendChild(group);
+      this._rooms.set(room.id, { fill, mark });
     }
 
     // Unknown floor: hatched under everything else, and a "?" in its corner.
@@ -1408,6 +1478,10 @@ export class SillyWalksCard extends Base {
     const fill = svg('g', { class: 'place occupied' });
     fill.appendChild(svg('rect', { x: 1, y: 1, width: 12, height: 12 }));
     item(fill, texts.legend_occupied);
+    if (this._layout?.rooms?.length) {
+      const room = svg('path', { class: 'room-fill occupied', d: 'M1 1h12v12h-12Z' });
+      item(room, texts.legend_room_occupied);
+    }
     const unknown = svg('g', { class: 'place unknown' });
     const defs = svg('defs');
     defs.appendChild(hatchPattern('sw-hatch-legend', 4));
@@ -1436,6 +1510,12 @@ export class SillyWalksCard extends Base {
     const state = this._state;
     const people = [...this._people.values()];
 
+    for (const [id, nodes] of this._rooms) {
+      const unknown = isRoomUnknown(state, id);
+      nodes.fill.classList.toggle('occupied', isRoomOccupied(state, id));
+      nodes.fill.classList.toggle('unknown', unknown);
+      if (nodes.mark) nodes.mark.textContent = unknown ? '?' : '';
+    }
     for (const place of layout.places ?? []) {
       const nodes = this._places.get(place.id);
       const occupied = isOccupied(state, place.id);
