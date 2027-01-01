@@ -27,3 +27,12 @@ sensor above a kitchen table. The room must be configuration, not code.
 ## Not built (2026-12-31)
 
 Exits are not built; sensors and places are the only subentries.
+
+## Amendment 2027-01-01 (#186)
+
+Not every entry is a floor. One more entry, "Rooms", holds the rooms made of
+signals, with one subentry per area. It is created by the first save from the
+page and applies changes in place, without a reload. Whatever walks over the
+entries for floors leaves it out.
+
+Decided by: ADR-0012.

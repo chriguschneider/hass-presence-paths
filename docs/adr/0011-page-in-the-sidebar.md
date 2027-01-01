@@ -331,3 +331,21 @@ page draws the one Home Assistant falls back to: `mdi:texture-box` for an area, 
 house with the level for a floor. Nothing depends on `ha-icon` being there.
 
 Written by Claude for the maintainer.
+
+## Amendment 2027-01-01 (#186: rooms from signals)
+
+**The page sets up rooms without a presence sensor,** and which floors and areas
+are hidden or outdoors. Floors, sensors and places stay in the forms.
+
+**The new commands** (ADR-0012) are for admins only, also those that only read.
+They carry entity ids and history, which the overview and the logs still never
+do.
+
+**The overview** holds every floor of Home Assistant with its areas, also without
+a floor entry. It now holds area ids and the names and states of signals.
+
+**The order:** floors by `level`, highest first, then floors without one, floor
+entries without a floor of Home Assistant, areas without a floor, and everything
+outdoors. Rooms on a floor: presence sensor, detector, other signals, none.
+
+Decided by: ADR-0012.

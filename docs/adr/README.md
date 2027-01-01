@@ -51,5 +51,6 @@ becomes `Superseded by ADR-NNNN`.
 - [0008 — A floor is ordered from the top: rooms, then sensors, then places](0008-floor-rooms-sensors-places.md)
 - [0010 — The household is a separate, optional part that knows people](0010-household.md) (proposed)
 - [0011 — The integration brings its own page in the sidebar](0011-page-in-the-sidebar.md)
+- [0012 — Rooms from signals](0012-rooms-from-signals.md)
 
 0009 is reserved for a floor plan learned from everyday use.
