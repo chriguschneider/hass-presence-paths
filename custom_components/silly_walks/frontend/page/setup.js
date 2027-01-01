@@ -4,11 +4,14 @@
 // except when it was saved.
 import { DEFAULT_PREFIX } from './house.js';
 import { symbol } from './icons.js';
+import { LAUGH_MS, createJoke } from './quips.js';
 import * as areaSetup from './setup-areas.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** The panel settings are stored by Home Assistant under this address. */
 export const PANEL = 'silly_walks';
+/** The command that saves whether the page keeps to plain words (admins only). */
+export const COMMAND_PAGE_SAVE = 'silly_walks/page/save';
 /** The integration's page, where floors, rooms and sensors are set up. */
 export const FORMS_PATH = '/config/integrations/integration/silly_walks';
 /** A new element made this long after a save shows "Saved" again. */
@@ -39,6 +42,10 @@ export const TEXTS = {
     help_everybody: '"Everybody" shows the floors a user may read anyway. Changing something stays with admins.',
     help_sidebar: 'Without the sidebar the page stays at /silly_walks, for example for a link on a dashboard.',
     help_hide: 'Everybody can hide the page for themselves by editing their own sidebar.',
+    humour: 'I have no sense of humour',
+    humour_help: 'Plain words only.',
+    saved_plain_on: 'Saved. The funniest joke in the world is locked away. Nobody was hurt.',
+    saved_plain_off: 'Saved. Careful, a deadly joke: read one word at a time.',
   },
   de: {
     areas: 'Bereiche',
@@ -65,6 +72,10 @@ export const TEXTS = {
       '«Alle» zeigt die Stockwerke, die ein Benutzer ohnehin lesen darf. Etwas ändern bleibt den Admins vorbehalten.',
     help_sidebar: 'Ohne Seitenleiste bleibt die Seite unter /silly_walks, zum Beispiel für einen Link auf einem Dashboard.',
     help_hide: 'Alle können die Seite für sich ausblenden, indem sie ihre eigene Seitenleiste bearbeiten.',
+    humour: 'Ich verstehe keinen Humor',
+    humour_help: 'Nur klare Worte.',
+    saved_plain_on: 'Gespeichert. Der tödlichste Witz der Welt ist weggesperrt. Es gab keine Verletzten.',
+    saved_plain_off: 'Gespeichert. Vorsicht, tödlicher Witz: nur Wort für Wort lesen.',
   },
 };
 
@@ -201,6 +212,19 @@ function createPage(getContext) {
   group.append(...choices.map((choice) => choice.label));
   whoRow.append(legend, whoText, group);
 
+  // "I have no sense of humour": on means plain words only, the joke locked away.
+  const humourRow = element('label', 'row toggle');
+  const joke = createJoke();
+  const humourText = element('span', 'text');
+  const humourTitle = element('strong');
+  const humourHelp = element('span', 'small');
+  humourText.append(humourTitle, humourHelp);
+  const humour = element('input', 'switch');
+  humour.type = 'checkbox';
+  humour.setAttribute('role', 'switch');
+  humour.addEventListener('change', () => getContext().change('plain', humour.checked));
+  humourRow.append(joke, humourText, humour);
+
   // What came of a change. Without anything to say it has no children, so
   // that .answer:empty takes no room; it stays, as a live region must.
   const line = element('p', 'answer');
@@ -211,9 +235,33 @@ function createPage(getContext) {
   const help = [element('p', 'small'), element('p', 'small'), element('p', 'small')];
   const helps = element('div', 'stack');
   helps.append(...help);
-  node.append(heading, sidebarRow, whoRow, line, helps);
+  node.append(heading, sidebarRow, whoRow, humourRow, line, helps);
 
   let markKind = null;
+  // What the sheet shows follows `plain`; a change made here laughs first.
+  let sheetPlain = null;
+  let laughTimer = null;
+  function setSheet(state) {
+    if (joke.getAttribute('data-state') !== state) joke.setAttribute('data-state', state);
+  }
+  function followSheet(plain) {
+    if (plain === sheetPlain) return;
+    const first = sheetPlain === null;
+    sheetPlain = plain;
+    if (laughTimer !== null) clearTimeout(laughTimer);
+    laughTimer = null;
+    if (!plain) {
+      setSheet('open');
+    } else if (first || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      setSheet('locked');
+    } else {
+      setSheet('laughing');
+      laughTimer = setTimeout(() => {
+        laughTimer = null;
+        setSheet('locked');
+      }, LAUGH_MS);
+    }
+  }
   return {
     node,
     update(context, view) {
@@ -228,12 +276,17 @@ function createPage(getContext) {
       const busy = view.saving || !view.known;
       sidebar.disabled = busy;
       for (const choice of choices) choice.input.disabled = busy;
+      // Not disabled while it saves: a disabled switch would lose the focus.
+      setText(humourTitle, texts.humour);
+      setText(humourHelp, texts.humour_help);
+      humour.checked = view.plain;
+      followSheet(view.plain);
       const status = view.status;
       const message = status
         ? status.kind === 'saving'
           ? texts.saving
           : status.kind === 'saved'
-            ? texts.saved
+            ? (status.plain === undefined ? texts.saved : texts[status.plain ? 'saved_plain_on' : 'saved_plain_off'])
             : [texts.not_saved, status.reason || texts.no_answer].join(' ')
         : '';
       const icon = status?.kind === 'saved' ? 'check' : status?.kind === 'error' ? 'problem' : null;
@@ -262,6 +315,8 @@ export function create() {
   /** What was chosen and not yet seen in `hass.panels`, with the panels it was chosen against. */
   let chosen = {};
   let chosenPanels = null;
+  /** What was chosen for `plain` until the overview says so too; null when nothing is pending. */
+  let chosenPlain = null;
   let saving = false;
   let stopped = false;
 
@@ -283,6 +338,7 @@ export function create() {
     // Home Assistant has sent new panels: what it stored counts again.
     if (context.hass?.panels !== chosenPanels && !saving) chosen = {};
     const pick = (key, fallback) => (key in chosen ? chosen[key] : (panel?.[key] ?? fallback));
+    if (chosenPlain !== null && !saving && (context.overview?.plain === true) === chosenPlain) chosenPlain = null;
     areas.update(context);
     page.update(context, {
       known: Boolean(panel),
@@ -290,10 +346,36 @@ export function create() {
       status,
       sidebar: pick('show_in_sidebar', true) === true,
       requireAdmin: pick('require_admin', true) === true,
+      plain: chosenPlain ?? context.overview?.plain === true,
     });
   }
 
+  /** `plain` is stored by Silly Walks for everybody, not by Home Assistant's panel settings. */
+  async function changePlain(value) {
+    const hass = context?.hass;
+    if (!hass || saving) {
+      render();
+      return;
+    }
+    saving = true;
+    status = { kind: 'saving' };
+    savedAt = null;
+    chosenPlain = value;
+    render();
+    try {
+      await hass.callWS({ type: COMMAND_PAGE_SAVE, plain: value });
+      status = { kind: 'saved', plain: value };
+      savedAt = Date.now();
+    } catch (error) {
+      chosenPlain = null;
+      status = { kind: 'error', reason: reasonOf(error) };
+    }
+    saving = false;
+    if (!stopped) render();
+  }
+
   async function change(key, value) {
+    if (key === 'plain') return changePlain(value);
     const hass = context?.hass;
     if (!hass || saving) return;
     saving = true;

@@ -6,6 +6,7 @@
 import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPlan, roomHref, sinceText } from './house.js';
 import { symbol } from './icons.js';
 import { planHref } from './plan.js';
+import { createQuip, quipOf } from './quips.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 export const TEXTS = {
@@ -255,7 +256,7 @@ function createPlaceRow() {
  * section otherwise.
  */
 export function create(id) {
-  const back = element('div', 'wide back');
+  const back = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
   const heading = element('h2');
@@ -267,6 +268,10 @@ export function create(id) {
   const lead = { round: null };
   const lines = element('div', 'text');
   const first = element('strong');
+  // The plain word keeps its own node: `setText` never removes the expression.
+  const firstText = element('span');
+  const quip = createQuip();
+  first.append(firstText, quip.node);
   const second = element('p');
   lines.append(first, second);
 
@@ -325,7 +330,8 @@ export function create(id) {
       statusClass = className;
       status.className = className;
     }
-    setText(first, cardWord(card, hass, context.now));
+    setText(firstText, cardWord(card, hass, context.now));
+    quip.set(card.state === 'unknown' ? quipOf('unknown', hass, overview?.plain) : '');
     const why = whyText(found, hass);
     if (why !== null) setText(second, why);
     if (second.hidden !== (why === null)) second.hidden = why === null;

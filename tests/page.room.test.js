@@ -61,13 +61,13 @@ describe('the status field of a room', () => {
     const status = $(part, 'section.status');
     expect(status.className).toBe(className);
     expect(status.getAttribute('role')).toBe('status');
-    expect(status.querySelector('strong').textContent).toBe(en1);
+    expect(status.querySelector('strong > span:first-child').textContent).toBe(en1);
     expect(status.querySelector('p').textContent).toBe(en2);
     expect(status.querySelector('p').hidden).toBe(false);
     expect(status.querySelector('.mark').hidden).toBe(!marked);
     expect($$(part, '.box').some((box) => box.contains(status))).toBe(false);
     part.update(contextOf([flat([current])], ['study'], { hass: DE }));
-    expect(status.querySelector('strong').textContent).toBe(de1);
+    expect(status.querySelector('strong > span:first-child').textContent).toBe(de1);
     expect(status.querySelector('p').textContent).toBe(de2);
   });
 
@@ -193,7 +193,7 @@ describe('what counts now', () => {
 
     it('is not "no sensor" for a room with signals only', () => {
       const part = open(contextOf([withSignals({ sensors: [], occupied: null, reason: null })], ['hall']));
-      expect($(part, 'section.status strong').textContent).toBe('Unknown');
+      expect($(part, 'section.status strong > span:first-child').textContent).toBe('Unknown');
       expect($(part, '.box > p').hidden).toBe(true);
     });
 
@@ -353,12 +353,12 @@ describe('the focus', () => {
   it('goes to the heading when a room opens, and back to its card', () => {
     const part = open(contextOf(floors, []));
     part.update(contextOf(floors, ['study']));
-    const heading = $(part, '.back h2');
+    const heading = $(part, '.way-back h2');
     expect(heading.getAttribute('tabindex')).toBe('-1');
     expect(document.activeElement).toBe(heading);
     part.update(contextOf(floors, ['study']));
     part.update(contextOf(floors, ['hall']));
-    expect(document.activeElement).toBe($(part, '.back h2'));
+    expect(document.activeElement).toBe($(part, '.way-back h2'));
     part.update(contextOf(floors, []));
     const card = $(part, 'a.room[href="/silly_walks/today/hall"]');
     expect(document.activeElement).toBe(card);

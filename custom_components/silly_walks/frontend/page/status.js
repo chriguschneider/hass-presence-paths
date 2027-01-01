@@ -3,6 +3,7 @@
 // without a DOM. Unknown is never called empty (ADR-0004), and the people of
 // rooms are neither shown nor added up (ADR-0008).
 import { SYMBOLS, symbol } from './icons.js';
+import { createQuip, quipOf } from './quips.js';
 import { setText, textsOf } from './texts.js';
 
 export const TEXTS = {
@@ -184,6 +185,10 @@ export function create() {
   lines.className = 'text';
   const first = document.createElement('strong');
   const second = document.createElement('p');
+  // The plain line keeps its own node: `setText` never removes the expression.
+  const secondText = document.createElement('span');
+  const quip = createQuip();
+  second.append(secondText, quip.node);
   lines.append(first, second);
   node.append(mark, lines);
   let state = null;
@@ -205,7 +210,10 @@ export function create() {
     }
     setText(first, status.headline);
     // Without a second line the old text stays hidden, so no node goes.
-    if (status.text !== null) setText(second, status.text);
+    if (status.text !== null) setText(secondText, status.text);
+    // Only "fine" with its second line, and not for old data.
+    const happy = status.state === 'fine' && status.text !== null && (context.data?.since ?? null) === null;
+    quip.set(happy ? quipOf('fine', context.hass, context.overview?.plain) : '');
     if (second.hidden !== (status.text === null)) second.hidden = status.text === null;
   }
 

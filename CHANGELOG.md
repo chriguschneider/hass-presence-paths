@@ -63,6 +63,12 @@ and is not used. Places that existed before keep working.
   an admin can open it to everybody or take it out of the sidebar under
   *Setup* on the page; requires restart.
 
+- **A little humour on the page, beside the plain words, never instead of
+  them:** "All walks approved" when everything is fine, "How not to be seen"
+  on the page of an unknown room and "Groundhog Day" for a stuck detector.
+  Admins switch it off for everybody under *Setup*, "I have no sense of
+  humour"; requires restart.
+
 ### Changed
 
 - **The plan draws a place only where it lies in its room.** Places are set

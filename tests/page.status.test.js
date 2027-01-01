@@ -298,7 +298,7 @@ describe('the field', () => {
     expect(field.node.className).toBe('status wide ok');
     expect(field.node.querySelector('.mark').className).toBe('mark ok');
     expect(field.node.querySelector('strong').textContent).toBe('No room occupied');
-    expect(field.node.querySelector('p').textContent).toBe('All sensors report');
+    expect(field.node.querySelector('p > span').textContent).toBe('All sensors report');
 
     draw(field, OVERVIEWS[1]);
     expect(field.node.className).toBe('status wide problem');

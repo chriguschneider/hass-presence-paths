@@ -260,7 +260,7 @@ function createRow(onChange, onRemove) {
  * `nodes`, `heading`, `back`, `update(context)`, `stop()`.
  */
 export function create(id) {
-  const back = element('div', 'wide back');
+  const back = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
   const heading = element('h2');

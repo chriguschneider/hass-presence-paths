@@ -23,6 +23,8 @@ SUBENTRY_SIGNAL_ROOM = "signal_room"
 CONF_AREA = "area"
 CONF_SIGNALS = "signals"
 CONF_HIDDEN_FLOORS = "hidden_floors"
+# "I have no sense of humour": the page shows plain words only (ADR-0011).
+CONF_PLAIN = "plain"
 CONF_HIDDEN_AREAS = "hidden_areas"
 CONF_OUTDOOR_AREAS = "outdoor_areas"
 

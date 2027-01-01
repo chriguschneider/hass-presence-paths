@@ -79,7 +79,7 @@ function createSwitch(onChange) {
 /** The page of Setup > areas. Same interface as a tab. */
 export function create() {
   const node = element('div', 'content');
-  const head = element('div', 'wide back');
+  const head = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
   const heading = element('h2');

@@ -57,6 +57,7 @@ from .const import (
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
+    CONF_PLAIN,
     DOMAIN,
     ROOMS_UNIQUE_ID,
     VERSION,
@@ -656,8 +657,13 @@ def overview_message(
         )
         if element is not None:
             floors.append(element)
+    rooms_entry = hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, ROOMS_UNIQUE_ID
+    )
     return {
         "version": VERSION,
+        # Off from the start; one setting for everybody who sees the page.
+        "plain": rooms_entry is not None and rooms_entry.data.get(CONF_PLAIN) is True,
         "floors": floors,
         "repairs": _repairs(
             hass, [entry.entry_id for entry in entries], connection.user, ctx
