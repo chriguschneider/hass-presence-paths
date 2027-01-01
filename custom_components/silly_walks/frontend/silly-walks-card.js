@@ -867,8 +867,9 @@ export function ariaText(texts, layout, state, people) {
   else if (count === 1) parts.push(texts.aria_one);
   else parts.push(format(texts.aria_many, { count }));
   const rooms = layout?.rooms ?? [];
-  // A floor without rooms does not speak of them.
-  if (rooms.length) {
+  // Rooms are spoken of once a state says how they are; a floor without rooms
+  // does not speak of them.
+  if (rooms.length && state) {
     const full = rooms.filter((room) => isRoomOccupied(state, room.id)).map((room) => room.name);
     parts.push(
       full.length

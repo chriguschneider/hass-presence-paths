@@ -420,20 +420,6 @@ describe('rooms', () => {
     expect(marks(card)).toEqual(['', '']);
   });
 
-  it('draws what it drew before for a state without rooms', async () => {
-    const card = await mount();
-    connection.last.callback(LAYOUT);
-    const { rooms: _, ...older } = STATE;
-    connection.last.callback(older);
-    for (const fill of fills(card)) {
-      expect(has(fill, 'occupied')).toBe(false);
-      expect(has(fill, 'unknown')).toBe(false);
-    }
-    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
-      'Plan of Flat. 1 person seen. Occupied: Desk, Bed.',
-    );
-  });
-
   it('draws no fill and no legend entry on a floor without rooms', async () => {
     const card = await mount();
     connection.last.callback({ ...LAYOUT, rooms: [] });
@@ -512,34 +498,100 @@ describe('one room', () => {
     expect($$(card, '.views button')).toHaveLength(3);
   });
 
-  it('does not draw a person in the next room, only one at most 0.5 m beside it', async () => {
+  it('draws the people the engine counts in the room, also beside it, and no others', async () => {
     const card = await mountRoom('dev_study');
     connection.last.callback(LAYOUT);
     connection.last.callback(
       stateWith([
         { id: 1, x: 1, y: 1 },
         { id: 2, x: 6, y: 1 },
-        { id: 3, x: 4.4, y: 1 },
+        // Of the bedroom, 0.2 m beside the study: within its margin, not its.
+        { id: 3, x: 4.2, y: 2, room: 'room_bedroom' },
+        // Of the study, 0.4 m beside it in the bedroom: the plan has the margin.
+        { id: 4, x: 4.4, y: 1, room: 'room_study' },
+        // In no room, beside the floor.
+        { id: 5, x: -0.3, y: 1, room: null },
       ]),
     );
     expect(live(card).map((dot) => dot.style.transform)).toEqual([
       'translate(1px, -1px)',
       'translate(4.4px, -1px)',
     ]);
+    // The spoken text counts the people drawn.
     expect(aria(card)).toMatch(/^Plan of Study\. 2 people seen\./);
+  });
 
-    // Person 1 walks into the bedroom: the dot goes, person 3's stays.
-    const [walker] = live(card);
-    vi.advanceTimersByTime(1000);
+  it('lets a person go with the next message when the engine counts them in the next room', async () => {
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
     connection.last.callback(
       stateWith([
-        { id: 1, x: 6, y: 1 },
-        { id: 3, x: 4.4, y: 1 },
+        { id: 1, x: 3.9, y: 1 },
+        { id: 4, x: 4.4, y: 1, room: 'room_study' },
+      ]),
+    );
+    const [walker] = live(card);
+    vi.advanceTimersByTime(1000);
+    // Person 1 steps over the wall; the engine now counts them in the bedroom.
+    connection.last.callback(
+      stateWith([
+        { id: 1, x: 4.1, y: 1, room: 'room_bedroom' },
+        { id: 4, x: 4.4, y: 1, room: 'room_study' },
       ]),
     );
     expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(4.4px, -1px)']);
     expect(walker.classList.contains('gone')).toBe(true);
     expect(aria(card)).toMatch(/^Plan of Study\. 1 person seen\./);
+
+    // Missing from a message, person 4 keeps the study and its dot.
+    vi.advanceTimersByTime(1000);
+    connection.last.callback(stateWith([{ id: 1, x: 4.1, y: 1, room: 'room_bedroom' }]));
+    expect(live(card).map((dot) => dot.style.transform)).toEqual(['translate(4.4px, -1px)']);
+  });
+
+  it('draws a person in no room only on the card of the floor', async () => {
+    const people = [{ id: 5, x: -0.3, y: 1, room: null }];
+    const study = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    connection.last.callback(stateWith(people));
+    expect(live(study)).toHaveLength(0);
+    document.body.replaceChildren();
+
+    const floor = await mount();
+    connection.last.callback(LAYOUT);
+    connection.last.callback(stateWith(people));
+    expect(live(floor)).toHaveLength(1);
+  });
+
+  it('holds no place that somebody of the next room stands in', async () => {
+    // A sofa of the study that reaches over the wall into the bedroom.
+    const sofa = {
+      id: 'place_sofa',
+      name: 'Sofa',
+      kind: 'sofa',
+      box: { x_from: 3.5, y_from: 1, x_to: 4.5, y_to: 2 },
+      room: 'room_study',
+    };
+    const layout = { ...LAYOUT, places: [...LAYOUT.places, sofa] };
+    const state = stateWith([{ id: 3, x: 4.3, y: 1.5, room: 'room_bedroom' }]);
+    state.places.place_sofa = { count: 1, occupied: true };
+    const card = await mountRoom('dev_study');
+    connection.last.callback(layout);
+    connection.last.callback(state);
+    expect(live(card)).toHaveLength(0);
+    const circles = $$(card, '.plan circle.held').map((c) => c.getAttribute('visibility'));
+    // Desk, sofa: nobody at the desk, and the sofa is not held, somebody is in it.
+    expect(circles).toEqual(['hidden', 'hidden']);
+
+    // Once nobody stands in its box, the sofa is held.
+    vi.advanceTimersByTime(HOLD_MS + 1000);
+    const empty = stateWith([]);
+    empty.places.place_sofa = { count: 1, occupied: true };
+    connection.last.callback(empty);
+    expect($$(card, '.plan circle.held').map((c) => c.getAttribute('visibility'))).toEqual([
+      'hidden',
+      'visible',
+    ]);
   });
 
   it('hatches the whole plan when the room is unknown, not when only the floor is', async () => {
@@ -666,6 +718,68 @@ describe('reload', () => {
     expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
       'Plan of Flat. Nobody seen. No place occupied.',
     );
+  });
+});
+
+describe('version', () => {
+  const RELOAD_EN =
+    'The card and the integration have different versions. Reload the browser. ' +
+    'If that does not help, restart Home Assistant.';
+  const RELOAD_DE =
+    'Karte und Integration haben verschiedene Versionen. Lade den Browser neu. ' +
+    'Hilft das nicht, starte Home Assistant neu.';
+  const { version: _, ...unversioned } = LAYOUT;
+  const expectReload = (card, sentence) => {
+    expect($(card, 'svg.plan')).toBeNull();
+    expect($(card, '.views')).toBeNull();
+    expect($(card, '.legend')).toBeNull();
+    expect($(card, '.body').textContent).toBe(sentence);
+  };
+
+  it('asks to reload for another version, in English and German', async () => {
+    const card = await mount();
+    connection.last.callback({ ...LAYOUT, version: '0.0.1' });
+    connection.last.callback(STATE);
+    expectReload(card, RELOAD_EN);
+    document.body.replaceChildren();
+
+    const german = await mount({ floor: 'entry_flat' }, 'de');
+    connection.last.callback({ ...LAYOUT, version: '9.9.9' });
+    expectReload(german, RELOAD_DE);
+  });
+
+  it('asks to reload for a layout without a version', async () => {
+    const card = await mount();
+    connection.last.callback(unversioned);
+    connection.last.callback(STATE);
+    expectReload(card, RELOAD_EN);
+  });
+
+  it('follows the versions of an open page through an update and back', async () => {
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    connection.last.callback(LAYOUT);
+    await flush();
+    expect(heatCalls).toHaveLength(1);
+    expect($(card, 'svg.plan')).not.toBeNull();
+
+    // The connection subscribed again by itself and the integration is newer.
+    connection.last.callback({ ...LAYOUT, version: '9.9.9' });
+    connection.last.callback(STATE);
+    expectReload(card, RELOAD_EN);
+    // The heat map is not asked for meanwhile.
+    vi.advanceTimersByTime(HEAT_REFRESH_MS * 2);
+    expect(heatCalls).toHaveLength(1);
+
+    // The right version again: the plan, the buttons and the heat map are back.
+    connection.last.callback(LAYOUT);
+    await flush();
+    expect($(card, 'svg.plan')).not.toBeNull();
+    expect($$(card, '.views button')).toHaveLength(3);
+    expect(heatCalls).toHaveLength(2);
+    $(card, '.views button[data-view="live"]').click();
+    connection.last.callback(STATE);
+    expect(live(card)).toHaveLength(1);
+    expect(connection.subs).toHaveLength(1);
   });
 });
 
@@ -1143,6 +1257,37 @@ describe('views', () => {
     expect(heatCalls).toHaveLength(1);
   });
 
+  // The old timer must go: left running, it asks again early once the view
+  // is back, and the new timer then asks a second time.
+  it('forgets the timer when the view goes back to Live', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    await open(card, 'heat_map');
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    await open(card, 'live');
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 4);
+    await open(card, 'heat_map');
+    expect(heatCalls).toHaveLength(2);
+    // Past the first timer's time, before the second's.
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    expect(heatCalls).toHaveLength(2);
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    expect(heatCalls).toHaveLength(3);
+  });
+
+  it('forgets the timer when the card is removed', async () => {
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    card.remove();
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 4);
+    document.body.appendChild(card);
+    expect(heatCalls).toHaveLength(2);
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    expect(heatCalls).toHaveLength(2);
+    vi.advanceTimersByTime(HEAT_REFRESH_MS / 2);
+    expect(heatCalls).toHaveLength(3);
+  });
+
   it('stops asking when the card is removed, and asks again when it is back', async () => {
     const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
     expect(heatCalls).toHaveLength(1);
@@ -1209,10 +1354,10 @@ describe('coverage per room', () => {
       'The part of the drawn area where somebody has been seen so far. ' +
         'Nobody walks on furniture, so it stays below 100 %.',
     );
-    // A sensor without rooms only where it saw something; the bedroom
-    // sensor's cell in the study does not count; the door sensor in both.
+    // The sensors in each room's `sensors`: the door sensor in both. What the
+    // hall and the bedroom sensor saw in the study does not count.
     expect(rows(card)).toEqual([
-      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 1 %']],
+      ['Study: 48 % so far seen', ['Study sensor 48 %', 'Door sensor 1 %']],
       ['Bedroom: 75 % so far seen', ['Bedroom sensor 75 %', 'Door sensor 1 %']],
     ]);
     // A real list after the plan, and not in the picture's label.
@@ -1225,11 +1370,12 @@ describe('coverage per room', () => {
     );
   });
 
-  it('says so for a room no sensor names or has seen', async () => {
+  it('says so for a room no sensor sees', async () => {
     const hall = {
       id: 'room_hall',
       name: 'Hall',
       boxes: [{ x_from: 8, y_from: 0, x_to: 10, y_to: 5 }],
+      sensors: [],
     };
     const card = await mountCoverage({}, { ...LAYOUT_COVERAGE, rooms: [...LAYOUT.rooms, hall] });
     expect(rows(card).at(-1)).toEqual(['Hall: No sensor sees this room.', []]);
@@ -1244,11 +1390,12 @@ describe('coverage per room', () => {
 
   it('shows only the room of the option Room, with the cells drawn in it', async () => {
     const card = await mountCoverage({ room: 'dev_study' });
-    // The hall sensor names no room and is not drawn, but saw into the study.
     // The door sensor's block reaches over the wall from the bedroom: the same
     // numbers as on the card of the whole floor.
-    expect(rows(card)).toEqual([
-      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 1 %']],
+    expect(rows(card)).toEqual([['Study: 48 % so far seen', ['Study sensor 48 %', 'Door sensor 1 %']]]);
+    expect($$(card, '.plan .sensor title').map((t) => t.textContent)).toEqual([
+      'Study sensor',
+      'Door sensor',
     ]);
   });
 
