@@ -13,18 +13,26 @@ picture goes into diagnostics, logs, entities or repairs.
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import shutil
 import struct
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from aiohttp import web
+from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView, require_admin
+from homeassistant.components.http.auth import async_sign_path
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, is_rooms_entry
@@ -49,6 +57,18 @@ PICTURE_STORAGE_VERSION = 1
 PICTURES_DIR = (DOMAIN, "pictures")
 
 URL = "/api/silly_walks/picture/{entry_id}"
+
+COMMAND_PICTURE = f"{DOMAIN}/picture"
+COMMAND_ALIGN = f"{DOMAIN}/picture/align"
+
+# How long a signed address lives (ADR-0013).
+SIGN_FOR = timedelta(hours=24)
+
+# Limits of the two points that fit a picture to the plan. The picture is
+# measured in widths (u and v both divided by the width), the plan in metres.
+MAX_PLAN_M = 1000.0
+MIN_PICTURE_GAP = 0.05
+MIN_PLAN_GAP_M = 0.5
 
 # The headers of every picture that is served: never sniffed, never run as a
 # document, never shown inline when opened on its own.
@@ -231,9 +251,31 @@ def _floor(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
     return entry
 
 
+def _cache(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """What the stores hold, for code that cannot wait for a read."""
+    return hass.data.setdefault(f"{DOMAIN}_picture_cache", {})
+
+
+def picture_meta(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
+    """The floor's stored picture data as last loaded or saved; empty before."""
+    return _cache(hass).get(entry_id) or {}
+
+
 async def _load(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
-    """The floor's store: `revision`, `day`, `night` and later `points`."""
-    return await picture_store(hass, entry_id).async_load() or {}
+    """The floor's store: `revision`, `day`, `night` and `points`."""
+    stored = await picture_store(hass, entry_id).async_load() or {}
+    _cache(hass)[entry_id] = stored
+    return stored
+
+
+async def async_load(hass: HomeAssistant, entry_id: str) -> None:
+    """Read the floor's picture data once, so the overview can tell at once."""
+    await _load(hass, entry_id)
+
+
+async def _save(hass: HomeAssistant, entry_id: str, stored: dict[str, Any]) -> None:
+    await picture_store(hass, entry_id).async_save(stored)
+    _cache(hass)[entry_id] = stored
 
 
 async def async_save_picture(
@@ -263,7 +305,7 @@ async def async_save_picture(
         await hass.async_add_executor_job(_write, folder, kind, picture_kind, data)
         stored[kind] = meta
         stored["revision"] = revision + 1
-        await picture_store(hass, entry_id).async_save(stored)
+        await _save(hass, entry_id, stored)
     async_dispatcher_send(hass, signal(entry_id))
     return stored
 
@@ -274,7 +316,7 @@ async def async_delete_pictures(hass: HomeAssistant, entry_id: str) -> None:
     async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
         revision = int((await _load(hass, entry_id)).get("revision", 0))
         await hass.async_add_executor_job(_remove_folder, _folder(hass, entry_id))
-        await picture_store(hass, entry_id).async_save({"revision": revision + 1})
+        await _save(hass, entry_id, {"revision": revision + 1})
     async_dispatcher_send(hass, signal(entry_id))
 
 
@@ -284,6 +326,7 @@ async def async_remove_entry(hass: HomeAssistant, entry_id: str, last: bool) -> 
     await hass.async_add_executor_job(_remove_folder, _folder(hass, entry_id))
     await picture_store(hass, entry_id).async_remove()
     hass.data[f"{DOMAIN}_picture_stores"].pop(entry_id, None)
+    _cache(hass).pop(entry_id, None)
     _locks(hass).pop(entry_id, None)
     if last:
         await async_remove_empty_folders(hass)
@@ -371,7 +414,188 @@ class PicturesView(HomeAssistantView):
         return web.Response(status=204)
 
 
+def overview_picture(hass: HomeAssistant, entry_id: str) -> dict[str, bool] | None:
+    """What the overview says of a floor's picture: no address, name or size."""
+    stored = picture_meta(hass, entry_id)
+    if stored.get(DAY) is None:
+        return None
+    night = stored.get(NIGHT)
+    return {
+        "night": night is not None,
+        "night_fits": night is not None and bool(night.get("fits")),
+        "aligned": stored.get("points") is not None,
+    }
+
+
+def picture_message(
+    hass: HomeAssistant, entry_id: str, refresh_token_id: str | None
+) -> dict[str, Any]:
+    """Addresses an image element can load, and the two points."""
+    stored = picture_meta(hass, entry_id)
+    revision = int(stored.get("revision", 0))
+
+    def item(kind: str) -> dict[str, Any] | None:
+        meta = stored.get(kind)
+        if meta is None or (kind == NIGHT and not meta.get("fits")):
+            return None
+        # The revision is in the signed address: a replaced picture has a new one.
+        path = f"{URL.format(entry_id=entry_id)}/{kind}?v={revision}"
+        return {
+            "url": async_sign_path(
+                hass, path, SIGN_FOR, refresh_token_id=refresh_token_id
+            ),
+            "width": meta["width"],
+            "height": meta["height"],
+        }
+
+    day = item(DAY)
+    return {
+        "day": day,
+        "night": item(NIGHT) if day is not None else None,
+        "points": stored.get("points") if day is not None else None,
+    }
+
+
+def _number(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("Not a number")
+    if not math.isfinite(value):
+        raise ValueError("Not finite")
+    return float(value)
+
+
+def _pair(value: Any) -> tuple[float, float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError("Not a pair")
+    return _number(value[0]), _number(value[1])
+
+
+def check_points(points: Any, width: int, height: int) -> list[dict[str, list[float]]]:
+    """The two points that fit the picture to the plan; raises ValueError."""
+    if not isinstance(points, list) or len(points) != 2:
+        raise ValueError("Exactly two points")
+    checked = []
+    for point in points:
+        if not isinstance(point, dict) or set(point) != {"picture", "plan"}:
+            raise ValueError("A point has a picture and a plan part")
+        u, v = _pair(point["picture"])
+        x, y = _pair(point["plan"])
+        if not (0 <= u <= 1 and 0 <= v <= height / width):
+            raise ValueError("Picture point outside the picture")
+        if abs(x) > MAX_PLAN_M or abs(y) > MAX_PLAN_M:
+            raise ValueError("Plan point too far away")
+        checked.append({"picture": [u, v], "plan": [x, y]})
+    first, second = checked
+    if math.dist(first["picture"], second["picture"]) < MIN_PICTURE_GAP:
+        raise ValueError("Picture points too close")
+    if math.dist(first["plan"], second["plan"]) < MIN_PLAN_GAP_M:
+        raise ValueError("Plan points too close")
+    return checked
+
+
+async def async_save_points(hass: HomeAssistant, entry_id: str, points: Any) -> None:
+    """Keep the two points; no reload, only the signal. Raises PictureError."""
+    async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
+        stored = dict(await _load(hass, entry_id))
+        day = stored.get(DAY)
+        if day is None:
+            raise PictureError(404, "The floor has no picture")
+        try:
+            stored["points"] = check_points(points, day["width"], day["height"])
+        except ValueError as error:
+            raise PictureError(400, str(error)) from error
+        await _save(hass, entry_id, stored)
+    async_dispatcher_send(hass, signal(entry_id))
+
+
+def _readable_entry(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> ConfigEntry | None:
+    """The floor the user may read, else the error is sent (as `silly_walks/live`)."""
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN or is_rooms_entry(entry):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")
+        return None
+    if not may_read(hass, connection.user, entry.entry_id):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return None
+    return entry
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND_PICTURE, vol.Required("entry_id"): str}
+)
+@websocket_api.async_response
+async def ws_picture(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Subscribe to the pictures of a floor: at once, then after every change."""
+    msg_id = msg["id"]
+    entry = _readable_entry(hass, connection, msg)
+    if entry is None:
+        return
+    entry_id = entry.entry_id
+    await async_load(hass, entry_id)
+
+    @callback
+    def send() -> None:
+        # The floor may be gone and the right may have gone since the start.
+        if hass.config_entries.async_get_entry(entry_id) is None:
+            return
+        if not may_read(hass, connection.user, entry_id):
+            return
+        connection.send_message(
+            websocket_api.event_message(
+                msg_id, picture_message(hass, entry_id, connection.refresh_token_id)
+            )
+        )
+
+    # Closing the connection calls every unsubscribe in `subscriptions`.
+    connection.subscriptions[msg_id] = async_dispatcher_connect(
+        hass, signal(entry_id), send
+    )
+    connection.send_result(msg_id)
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_ALIGN,
+        vol.Required("entry_id"): str,
+        vol.Required("points"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_align(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Save the two points that fit the picture to the plan (admins only)."""
+    entry = _readable_entry(hass, connection, msg)
+    if entry is None:
+        return
+    try:
+        await async_save_points(hass, entry.entry_id, msg["points"])
+    except PictureError as error:
+        code = (
+            websocket_api.ERR_NOT_FOUND
+            if error.status == 404
+            else websocket_api.ERR_INVALID_FORMAT
+        )
+        connection.send_error(msg["id"], code, error.message)
+        return
+    connection.send_result(msg["id"])
+
+
 def async_setup_pictures(hass: HomeAssistant) -> None:
-    """Register the views once per run of Home Assistant."""
+    """Register the views and commands once per run of Home Assistant."""
+    websocket_api.async_register_command(hass, ws_picture)
+    websocket_api.async_register_command(hass, ws_align)
     hass.http.register_view(PictureView())
     hass.http.register_view(PicturesView())

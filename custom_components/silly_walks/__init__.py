@@ -72,6 +72,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     await _async_register_card(hass, entry)
     entry.async_on_unload(lambda: _async_release_card(hass, entry))
     await page.async_register_page(hass)
+    # The overview tells at once whether the floor has a picture.
+    await pictures.async_load(hass, entry.entry_id)
 
     model = build(entry)
     _async_update_issues(hass, entry, model)

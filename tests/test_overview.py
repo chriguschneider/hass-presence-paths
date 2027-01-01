@@ -209,6 +209,7 @@ async def test_two_floors(
         "level": None,
         "plan": True,
         "group": None,
+        "picture": None,
         "loaded": True,
         "occupied": False,
         "since": started,
@@ -358,6 +359,7 @@ async def test_reload(
         "level": None,
         "plan": True,
         "group": None,
+        "picture": None,
         "loaded": False,
         "occupied": None,
         "since": None,
@@ -1393,3 +1395,84 @@ async def test_rooms_from_signals_leak_no_entity_id(
         assert value not in entity_ids
         if isinstance(value, str):
             assert not any(entity_id in value for entity_id in entity_ids)
+
+
+async def test_picture_key_in_every_state(
+    hass: HomeAssistant,
+    hass_client,
+    hass_ws_client,
+    tmp_path,
+    mock_upstream: FakeUpstream,
+) -> None:
+    """One key per floor with a plan, sent again after every change; no
+    address, name or size in it (ADR-0013)."""
+    from custom_components.silly_walks import pictures
+
+    from .test_pictures import jpeg, png
+
+    hass.config.config_dir = str(tmp_path)
+    top = _top(hass)
+    await _setup(hass, top)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert _floor(await _event(client, msg_id), "Top floor")["picture"] is None
+
+    http = await hass_client()
+    url = f"/api/silly_walks/picture/{top.entry_id}"
+
+    async def next_picture() -> dict[str, Any] | None:
+        events = await _quiet(hass, client, msg_id)
+        assert len(events) == 1
+        return _floor(events[0], "Top floor")["picture"]
+
+    fits = {"night": True, "night_fits": True}
+    assert (await http.post(f"{url}/day", data=png(8, 4))).status == 200
+    assert await next_picture() == {
+        "night": False,
+        "night_fits": False,
+        "aligned": False,
+    }
+
+    assert (await http.post(f"{url}/night", data=png(16, 8))).status == 200
+    assert await next_picture() == {**fits, "aligned": False}
+
+    await pictures.async_save_points(
+        hass,
+        top.entry_id,
+        [
+            {"picture": [0.1, 0.1], "plan": [0.0, 0.0]},
+            {"picture": [0.9, 0.4], "plan": [8.0, 3.0]},
+        ],
+    )
+    assert await next_picture() == {**fits, "aligned": True}
+
+    # Another ratio: the night does not fit, the points are gone.
+    assert (await http.post(f"{url}/day", data=jpeg(8, 8))).status == 200
+    assert await next_picture() == {
+        "night": True,
+        "night_fits": False,
+        "aligned": False,
+    }
+
+    assert (await http.delete(url)).status == 204
+    assert await next_picture() is None
+
+
+async def test_picture_key_is_there_after_a_restart(
+    hass: HomeAssistant, hass_ws_client, tmp_path, mock_upstream: FakeUpstream
+) -> None:
+    """The picture data is read when the floor is set up."""
+    from custom_components.silly_walks import pictures
+
+    hass.config.config_dir = str(tmp_path)
+    top = _top(hass)
+    await pictures.picture_store(hass, top.entry_id).async_save(
+        {"revision": 1, "day": {"type": "png", "width": 8, "height": 4}}
+    )
+    # A run of Home Assistant that has not read it yet.
+    pictures._cache(hass).clear()
+    await _setup(hass, top)
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    picture = _floor(await _event(client, msg_id), "Top floor")["picture"]
+    assert picture == {"night": False, "night_fits": False, "aligned": False}

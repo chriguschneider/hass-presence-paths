@@ -496,3 +496,226 @@ async def test_nothing_of_a_picture_in_diagnostics_or_logs(
         if record.name.startswith("custom_components.silly_walks")
     ]
     assert not [line for line in ours if "picture" in line or "1234" in line]
+
+
+# --- the commands of card and page (ADR-0013, 2/6) -----------------------------
+
+POINTS = [
+    {"picture": [0.1, 0.1], "plan": [0.0, 0.0]},
+    {"picture": [0.9, 0.4], "plan": [8.0, 3.0]},
+]
+NOTHING = {"day": None, "night": None, "points": None}
+
+
+async def _subscribe(ws, entry_id: str) -> int:
+    await ws.send_json_auto_id({"type": "silly_walks/picture", "entry_id": entry_id})
+    result = await ws.receive_json()
+    assert result["success"], result
+    return result["id"]
+
+
+async def _event(ws, msg_id: int) -> dict:
+    msg = await ws.receive_json()
+    assert msg["id"] == msg_id and msg["type"] == "event", msg
+    return msg["event"]
+
+
+async def _align(ws, entry_id: str, points) -> dict:
+    await ws.send_json_auto_id(
+        {"type": "silly_walks/picture/align", "entry_id": entry_id, "points": points}
+    )
+    return await ws.receive_json()
+
+
+async def test_subscription_follows_upload_align_and_delete(
+    hass: HomeAssistant,
+    hass_client,
+    hass_client_no_auth,
+    hass_ws_client,
+    entry: MockConfigEntry,
+) -> None:
+    ws = await hass_ws_client(hass)
+    msg_id = await _subscribe(ws, entry.entry_id)
+    assert await _event(ws, msg_id) == NOTHING
+
+    client = await hass_client()
+    picture = png(8, 4)
+    await _upload(client, entry.entry_id, "day", picture)
+    first = await _event(ws, msg_id)
+    assert first["night"] is None and first["points"] is None
+    assert first["day"]["width"] == 8 and first["day"]["height"] == 4
+    # A signed address loads without a header.
+    response = await (await hass_client_no_auth()).get(first["day"]["url"])
+    assert response.status == 200
+    assert await response.read() == picture
+
+    await _upload(client, entry.entry_id, "night", png(16, 8))
+    second = await _event(ws, msg_id)
+    assert second["night"]["width"] == 16
+    night = await (await hass_client_no_auth()).get(second["night"]["url"])
+    assert night.status == 200
+
+    # The signal is sent before the result; either may arrive first.
+    await ws.send_json_auto_id(
+        {
+            "type": "silly_walks/picture/align",
+            "entry_id": entry.entry_id,
+            "points": POINTS,
+        }
+    )
+    messages = [await ws.receive_json(), await ws.receive_json()]
+    assert sorted(m["type"] for m in messages) == ["event", "result"]
+    assert all(m["success"] for m in messages if m["type"] == "result")
+    assert (
+        next(m for m in messages if m["type"] == "event")["event"]["points"] == POINTS
+    )
+
+    # A replaced picture has a new address; the points stay for the same ratio.
+    await _upload(client, entry.entry_id, "day", png(8, 4))
+    third = await _event(ws, msg_id)
+    assert third["day"]["url"] != second["day"]["url"]
+    assert third["points"] == POINTS
+
+    # Another ratio: the night does not fit and the points are gone.
+    await _upload(client, entry.entry_id, "day", png(8, 8))
+    fourth = await _event(ws, msg_id)
+    assert fourth["night"] is None and fourth["points"] is None
+
+    assert (await client.delete(_url(entry.entry_id))).status == 204
+    assert await _event(ws, msg_id) == NOTHING
+
+
+async def test_subscription_of_unknown_and_unreadable_floors(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    entry: MockConfigEntry,
+) -> None:
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "silly_walks/picture", "entry_id": "nope"})
+    assert (await ws.receive_json())["error"]["code"] == "not_found"
+
+    hass_admin_user.groups = []
+    hass_admin_user.invalidate_cache()
+    await ws.send_json_auto_id(
+        {"type": "silly_walks/picture", "entry_id": entry.entry_id}
+    )
+    assert (await ws.receive_json())["error"]["code"] == "unauthorized"
+
+
+async def test_subscription_sends_nothing_after_the_right_is_gone(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    entry: MockConfigEntry,
+) -> None:
+    ws = await hass_ws_client(hass)
+    msg_id = await _subscribe(ws, entry.entry_id)
+    await _event(ws, msg_id)
+    hass_admin_user.groups = []
+    hass_admin_user.invalidate_cache()
+    await pictures.async_delete_pictures(hass, entry.entry_id)
+    await hass.async_block_till_done()
+    # Only the pong comes back: no picture event for a user who may not read.
+    await ws.send_json_auto_id({"type": "ping"})
+    assert (await ws.receive_json())["type"] == "pong"
+
+
+async def test_align_is_for_admins_only(
+    hass: HomeAssistant,
+    hass_client,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+    entry: MockConfigEntry,
+) -> None:
+    await _upload(await hass_client(), entry.entry_id, "day", png(8, 4))
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    result = await _align(reader, entry.entry_id, POINTS)
+    assert result["error"]["code"] == "unauthorized"
+    stored = await pictures.picture_store(hass, entry.entry_id).async_load()
+    assert "points" not in stored
+
+
+async def test_align_keeps_the_points_and_reloads_nothing(
+    hass: HomeAssistant, hass_client, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    await _upload(await hass_client(), entry.entry_id, "day", png(8, 4))
+    ws = await hass_ws_client(hass)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        assert (await _align(ws, entry.entry_id, POINTS))["success"]
+    reload.assert_not_called()
+    assert entry.state.value == "loaded"
+    stored = await pictures.picture_store(hass, entry.entry_id).async_load()
+    assert stored["points"] == POINTS
+    assert "points" not in json.dumps({**entry.data, **entry.options})
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        "no",
+        [],
+        POINTS[:1],
+        [*POINTS, POINTS[0]],
+        [POINTS[0], {"picture": [0.5, 0.2]}],
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": [3, 3], "extra": 1}],
+        [POINTS[0], {"picture": [0.5], "plan": [3, 3]}],
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": ["3", 3]}],
+        [POINTS[0], {"picture": [True, 0.2], "plan": [3, 3]}],
+        # u beyond the width, v beyond height/width (0.5 for 8x4), negative.
+        [POINTS[0], {"picture": [1.01, 0.2], "plan": [3, 3]}],
+        [POINTS[0], {"picture": [0.5, 0.51], "plan": [3, 3]}],
+        [POINTS[0], {"picture": [-0.1, 0.2], "plan": [3, 3]}],
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": [1000.5, 3]}],
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": [3, -1000.5]}],
+        # Picture points closer than 0.05; plan points closer than 0.5 m.
+        [POINTS[0], {"picture": [0.13, 0.13], "plan": [3, 3]}],
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": [0.3, 0.3]}],
+    ],
+)
+async def test_align_rejects(
+    hass: HomeAssistant,
+    hass_client,
+    hass_ws_client,
+    entry: MockConfigEntry,
+    points,
+) -> None:
+    await _upload(await hass_client(), entry.entry_id, "day", png(8, 4))
+    ws = await hass_ws_client(hass)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        result = await _align(ws, entry.entry_id, points)
+    assert not result["success"], result
+    reload.assert_not_called()
+    stored = await pictures.picture_store(hass, entry.entry_id).async_load()
+    assert "points" not in stored
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_points_must_be_finite(bad: float) -> None:
+    # JSON cannot carry these over the WebSocket; the check still refuses them.
+    for points in (
+        [POINTS[0], {"picture": [0.5, 0.2], "plan": [bad, 3]}],
+        [POINTS[0], {"picture": [bad, 0.2], "plan": [3, 3]}],
+    ):
+        with pytest.raises(ValueError):
+            pictures.check_points(points, 8, 4)
+
+
+async def test_align_edges_are_allowed(
+    hass: HomeAssistant, hass_client, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    await _upload(await hass_client(), entry.entry_id, "day", png(8, 4))
+    ws = await hass_ws_client(hass)
+    edges = [
+        {"picture": [0, 0], "plan": [-1000, -1000]},
+        {"picture": [1, 0.5], "plan": [1000, 1000]},
+    ]
+    assert (await _align(ws, entry.entry_id, edges))["success"]
+
+
+async def test_align_needs_a_picture_and_a_floor(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    ws = await hass_ws_client(hass)
+    assert (await _align(ws, entry.entry_id, POINTS))["error"]["code"] == "not_found"
+    assert (await _align(ws, "nope", POINTS))["error"]["code"] == "not_found"
