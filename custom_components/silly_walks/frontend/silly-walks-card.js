@@ -2273,10 +2273,21 @@ function callUnsub(unsub) {
   }
 }
 
-// Guarded: the module can be loaded twice (an old Lovelace resource next to
-// the bundled URL), and defining a custom element twice throws.
-if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
-  globalThis.customElements.define(CARD_TAG, SillyWalksCard);
+/**
+ * Defines the elements that are missing. Guarded: the module can be loaded
+ * twice (an old Lovelace resource next to the bundled URL), and defining a
+ * custom element twice throws.
+ */
+function register() {
+  const registry = globalThis.customElements;
+  if (!registry) return false;
+  const first = !registry.get(CARD_TAG);
+  if (first) registry.define(CARD_TAG, SillyWalksCard);
+  if (!registry.get(EDITOR_TAG)) registry.define(EDITOR_TAG, SillyWalksCardEditor);
+  return first;
+}
+
+if (register()) {
   globalThis.customCards = globalThis.customCards || [];
   globalThis.customCards.push({
     type: CARD_TAG,
@@ -2285,6 +2296,7 @@ if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
   });
   console.info(`%c${CARD_TAG} ${CARD_VERSION}`, 'font-weight: bold');
 }
-if (globalThis.customElements && !globalThis.customElements.get(EDITOR_TAG)) {
-  globalThis.customElements.define(EDITOR_TAG, SillyWalksCardEditor);
-}
+// Home Assistant 2026.10 replaces window.customElements while its app loads,
+// and the new registry does not know what was defined before. The old one
+// still tells when the app is there.
+globalThis.customElements?.whenDefined('home-assistant').then(register);
