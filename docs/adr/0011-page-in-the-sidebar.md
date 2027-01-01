@@ -284,7 +284,7 @@ Written by Claude for the maintainer.
 ## Amendment 2027-01-01 (#193: the shared design as a file, the rooms on *Today*)
 
 **`design.css` goes in unchanged,** as the text of `frontend/page/design.js`. Its
-first line names the commit in repo-standard (6ae30dc today), and a test compares
+first line names the commit in repo-standard (0471c41 today), and a test compares
 the hash. Nobody edits it here: a newer state replaces the whole file. The page
 puts `page/style.js` after it, which holds only what the page needs on top or
 does differently. Where a value in the amendment above differs from the file, the
@@ -306,8 +306,11 @@ the tab.
 
 **The rooms on *Today*.** Per floor a heading (symbol, name, how many rooms are
 occupied) and below it one card per room, built like the area card of Home
-Assistant: symbol, name, state and since when. No roof and no cross-section of a
-house. A floor without rooms has one card for the whole floor.
+Assistant (`.rooms` and `.room` of `design.css`): symbol, name, state and since when.
+Occupied is tinted with a person on the symbol, empty is plain, everything unknown
+has the same hatching, also a room without a sensor. Is its sensor silent, the card
+has the exclamation mark as well. No roof and no cross-section of a house. A floor
+without rooms has one card for the whole floor.
 
 **The order says how much is known, never what is going on.** Floors: as above,
 the highest `level` first. Rooms on a floor: first those with a presence sensor;
@@ -318,8 +321,9 @@ enters a room. A room belongs to the area of its device, otherwise to the area
 with its name or alias.
 
 **A room has a page of its own,** not a dialog: `/silly_walks/today/<room>`, with an
-arrow back to *Today*. So the browser's *Back* works and a room can be linked. For
-a floor without rooms `<room>` is the id of the floor.
+arrow back to *Today*. So the browser's *Back* works and a room can be linked. Its
+state stands at the top in the status field. For a floor without rooms `<room>` is
+the id of the floor.
 
 **Symbols of areas and floors** are those chosen in Home Assistant, any `mdi:` name or
 one of another icon set. Only Home Assistant's `ha-icon` can draw them, so it is the
