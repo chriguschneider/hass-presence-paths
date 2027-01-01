@@ -14,7 +14,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from . import page
+from . import page, pictures
 from .const import CONF_HEAT_MAP, DOMAIN, is_rooms_entry
 from .coordinator import (
     HEAT_MAP_STORAGE_VERSION,
@@ -58,6 +58,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_websocket(hass)
     async_setup_overview(hass)
     async_setup_setup_commands(hass)
+    pictures.async_setup_pictures(hass)
     return True
 
 
@@ -143,18 +144,23 @@ async def async_unload_entry(
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the repair issues, the saved state and the heat map of a floor
-    that is gone; the page goes with the last entry, floor or "Rooms"."""
+    """Drop the repair issues, the saved state, the heat map and the pictures
+    of a floor that is gone; the page goes with the last entry, floor or
+    "Rooms"."""
     # The removed entry is not in the list any more; switched off ones are.
-    if not hass.config_entries.async_entries(DOMAIN):
+    last = not hass.config_entries.async_entries(DOMAIN)
+    if last:
         page.async_remove_page(hass)
     if is_rooms_entry(entry):
         _async_delete_issues(hass, entry, keep=set())
         await rooms_store(hass, entry).async_remove()
+        if last:
+            await pictures.async_remove_empty_folders(hass)
         return
     _async_delete_issues(hass, entry, keep=set())
     await _store(hass, entry).async_remove()
     await _heat_map_store(hass, entry).async_remove()
+    await pictures.async_remove_entry(hass, entry.entry_id, last)
 
 
 async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
