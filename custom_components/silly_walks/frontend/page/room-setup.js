@@ -8,6 +8,7 @@ import { findRoom } from './room.js';
 import { DEFAULT_PREFIX, roomHref } from './house.js';
 import { symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
+import { createSignalList, SIGNALS_MAX } from './signal-list.js';
 
 export const COMMAND_ROOM = 'silly_walks/room';
 export const COMMAND_SAVE = 'silly_walks/room/save';
@@ -113,6 +114,7 @@ function createRow(onChange, onRemove) {
   counter += 1;
   const group = `role-${counter}`;
   const node = element('div', 'row signal');
+  node.tabIndex = -1;
   const lead = element('span');
   lead.setAttribute('aria-hidden', 'true');
   lead.appendChild(symbol('radar'));
@@ -223,7 +225,8 @@ export function create(id) {
   line.setAttribute('role', 'status');
   const mark = element('span');
   const lineText = element('span');
-  box.append(title, list, empty, drawnNote, detectorNote, explain, line);
+  const picker = createSignalList({ onPick: (candidate) => addSignal(candidate) });
+  box.append(title, list, picker.button, picker.box, empty, drawnNote, detectorNote, explain, line);
 
   const missing = element('div', 'box wide');
   const missingText = element('p');
@@ -251,11 +254,15 @@ export function create(id) {
     try {
       const found = await context.hass.callWS({ type: COMMAND_ROOM, area_id: area });
       if (stopped) return;
-      data = { drawn: found?.drawn === true, signals: (found?.signals ?? []).map((one) => ({ ...one })) };
+      data = {
+        drawn: found?.drawn === true,
+        signals: (found?.signals ?? []).map((one) => ({ ...one })),
+        candidates: Array.isArray(found?.candidates) ? found.candidates : [],
+      };
       confirmed = data.signals.map((one) => ({ ...one }));
     } catch (error) {
       if (stopped) return;
-      data = { drawn: false, signals: [] };
+      data = { drawn: false, signals: [], candidates: [] };
       status = { kind: 'error', reason: reasonOf(error) };
     }
     render();
@@ -302,6 +309,18 @@ export function create(id) {
     // The row that had the focus is gone: it goes to the title.
     title.focus();
     flush(area);
+  }
+
+  function addSignal(candidate) {
+    if (!data || !context || data.signals.some((one) => one.entity_id === candidate.entity_id)) return;
+    const found = findRoom(context.overview, id);
+    if (!found?.area || data.signals.length >= SIGNALS_MAX) return;
+    const { entity_id, role, minutes, min_minutes, detector } = candidate;
+    data.signals = [...data.signals, { entity_id, role, minutes, min_minutes, detector }];
+    render();
+    // The focus goes to the new row.
+    rows.get(entity_id)?.node.focus();
+    flush(found.area);
   }
 
   function message(texts) {
@@ -352,6 +371,11 @@ export function create(id) {
     for (const key of [...rows.keys()]) if (!seen.has(key)) rows.delete(key);
     setChildren(list, signals.map((signal) => rows.get(signal.entity_id).node));
     list.hidden = signals.length === 0;
+    picker.update({
+      hass,
+      candidates: data.candidates,
+      taken: signals.map((one) => one.entity_id),
+    });
 
     setText(empty, texts.none);
     empty.hidden = signals.length !== 0;
