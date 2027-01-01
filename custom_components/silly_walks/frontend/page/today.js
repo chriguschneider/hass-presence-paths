@@ -14,7 +14,7 @@ export const TEXTS = { en: {}, de: {} };
  * The sections, in the order they are shown, one below the other over the whole
  * width (each node is `.wide`): `{ id, create(), visible(context) }`, where
  * `create` returns `{ node, update(context), stop() }`. Home and people
- * (#187) will come between needs and the rooms.
+ * (issue 187) will come between needs and the rooms.
  */
 export const SECTIONS = [status.section, needs.section, house.section];
 

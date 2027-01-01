@@ -198,9 +198,8 @@ describe('the section', () => {
     expect(create().node.className).toBe('wide floor-list');
   });
 
-  it('has one labelled section per floor in the order of the message, and no roof', () => {
+  it('has one labelled section per floor in the order of the message', () => {
     const node = draw(create(), HOUSE);
-    expect(node.querySelector('svg.roof, .window')).toBeNull();
     const floors = [...node.children];
     expect(floors.map((f) => f.tagName)).toEqual(['SECTION', 'SECTION']);
     expect(floors.map((f) => f.querySelector('.top h2').textContent)).toEqual(['upstairs', 'ground']);

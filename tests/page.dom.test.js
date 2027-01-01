@@ -596,7 +596,10 @@ describe('the modules of the page', () => {
   it('is plain: no ha- element, no innerHTML, no library', () => {
     for (const path of [...files.map((name) => join(PAGE_DIR, name)), join(FRONTEND, 'silly-walks-page.js')]) {
       const text = readFileSync(path, 'utf-8');
-      expect(text, path).not.toMatch(/innerHTML|createElement\(['"]ha-/);
+      // The one exception: ha-icon, the only element that draws any chosen name (ADR-0011, amendment).
+      const allowed = path.endsWith('icons.js') ? text.replace("createElement('ha-icon')", '') : text;
+      expect(allowed, path).not.toMatch(/innerHTML|createElement\(['"]ha-/);
+      if (path.endsWith('icons.js')) expect(text.match(/createElement\(['"]ha-[\w-]+/g)).toEqual(["createElement('ha-icon"]);
       for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from, path).toMatch(/^\.\.?\/.+\.js$/);
     }
   });

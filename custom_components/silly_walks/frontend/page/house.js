@@ -49,7 +49,7 @@ export const TEXTS = {
 
 /**
  * What a card shows in each state: its class, the mark on the symbol, the word
- * and whether the word says since when. Never only a colour. Asleep (#188) is
+ * and whether the word says since when. Never only a colour. Asleep (issue 188) is
  * one more line here.
  */
 export const CARD_STATES = {
