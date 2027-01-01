@@ -46,10 +46,10 @@ function element(tag, className) {
 
 /** The tab: same interface as every tab, `{ node, update, stop }`. */
 export function create() {
-  const node = element('div', 'content full');
+  const node = element('div', 'content');
   const waiting = createBlocker();
   const chooser = element('nav', 'floors');
-  const group = element('div', 'group');
+  const group = element('div', 'choice');
   const picker = element('div');
   const label = element('label');
   const select = element('select');

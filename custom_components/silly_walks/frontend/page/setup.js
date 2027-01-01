@@ -166,7 +166,7 @@ function createPage(getContext) {
   const legend = element('legend', 'sr-only');
   const whoText = element('span', 'text');
   whoText.setAttribute('aria-hidden', 'true');
-  const group = element('div', 'group');
+  const group = element('div', 'choice');
   const choices = [
     { value: true, key: 'admins' },
     { value: false, key: 'everybody' },
@@ -185,11 +185,12 @@ function createPage(getContext) {
   group.append(...choices.map((choice) => choice.label));
   whoRow.append(legend, whoText, group);
 
-  const line = element('p', 'done');
+  // What came of a change. Without anything to say it has no children, so
+  // that .answer:empty takes no room; it stays, as a live region must.
+  const line = element('p', 'answer');
   line.setAttribute('role', 'status');
   const mark = element('span');
   const lineText = element('span');
-  line.append(mark, lineText);
 
   const help = [element('p', 'small'), element('p', 'small'), element('p', 'small')];
   const helps = element('div', 'stack');
@@ -225,6 +226,9 @@ function createPage(getContext) {
         setChildren(mark, icon ? [symbol(icon)] : []);
       }
       setText(lineText, message);
+      setChildren(line, message ? [mark, lineText] : []);
+      const lineClass = status?.kind === 'error' ? 'answer problem' : 'answer';
+      if (line.className !== lineClass) line.className = lineClass;
       setText(help[0], texts.help_everybody);
       setText(help[1], texts.help_sidebar);
       setText(help[2], texts.help_hide);

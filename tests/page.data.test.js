@@ -162,18 +162,18 @@ describe('before the first message', () => {
   it('shows nothing for 1 s, then quiet shapes read as Loading', async () => {
     const { page } = mount({ connection: fakeConnection('wait') });
     await vi.advanceTimersByTimeAsync(999);
-    expect($(page, '.panel .content').children.length).toBe(1);
-    expect($(page, '.loading')).toBeNull();
+    expect($(page, '#panel').children.length).toBe(1);
+    expect($(page, '.shapes')).toBeNull();
     expect($(page, '.status')).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
-    expect($$(page, '.loading .shape')).toHaveLength(2);
-    expect($(page, '.loading .sr-only').textContent).toBe('Loading');
+    expect($$(page, '.shapes .loading')).toHaveLength(2);
+    expect($(page, '.shapes .sr-only').textContent).toBe('Loading');
   });
 
   it('in German', async () => {
     const { page } = mount({ connection: fakeConnection('wait'), language: 'de' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect($(page, '.loading .sr-only').textContent).toBe('Wird geladen');
+    expect($(page, '.shapes .sr-only').textContent).toBe('Wird geladen');
   });
 
   it('an error: the box with Try again, which asks at once', async () => {
@@ -245,17 +245,17 @@ describe('no floor', () => {
 describe('another version', () => {
   it('shows the sentences of the card and nothing else below the header', () => {
     const { page, connection } = mount({ connection: fakeConnection(message({ ...FLAT, version: '0.0.1' })) });
-    const panel = $(page, '.panel');
-    expect(panel.textContent).toBe(cardTexts.en.version);
+    expect($(page, '#panel').textContent).toBe(cardTexts.en.version);
     expect($(page, '.status')).toBeNull();
     connection.send(FLAT);
     expect(headline(page)).toBe('No room occupied');
-    expect(panel.textContent).not.toContain(cardTexts.en.version);
+    expect($$(page, '[role="tabpanel"]')).toHaveLength(1);
+    expect($(page, '#panel').textContent).not.toContain(cardTexts.en.version);
   });
 
   it('in German', () => {
     const { page } = mount({ connection: fakeConnection(message({ version: '0.0.1' })), language: 'de' });
-    expect($(page, '.panel').textContent).toBe(cardTexts.de.version);
+    expect($(page, '#panel').textContent).toBe(cardTexts.de.version);
   });
 });
 
@@ -357,7 +357,7 @@ describe('the layout of Today', () => {
     show('needs');
     show('house');
     const { page } = mount();
-    const content = $(page, '.panel .content');
+    const content = $(page, '#panel');
     expect([...content.children].map((node) => node.className)).toEqual([
       'status wide ok',
       'stack third',
@@ -370,7 +370,7 @@ describe('the layout of Today', () => {
   it('wide without anything at the left: the house takes the whole width', () => {
     show('house');
     const { page } = mount();
-    const content = $(page, '.panel .content');
+    const content = $(page, '#panel');
     expect([...content.children].map((node) => node.className)).toEqual(['status wide ok', 'stack wide']);
   });
 
@@ -378,8 +378,8 @@ describe('the layout of Today', () => {
     show('needs');
     show('house');
     const { page } = mount({ narrow: true });
-    expect(page.classList.contains('narrow')).toBe(true);
-    const order = $$(page, '.panel .content section').map((node) => node.className.split(' ').pop());
+    expect($(page, '.narrow > .frame')).not.toBeNull();
+    const order = $$(page, '#panel section').map((node) => node.className.split(' ').pop());
     expect(order).toEqual(['ok', 'shown-needs', 'shown-house']);
   });
 });
