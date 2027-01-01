@@ -398,6 +398,27 @@ def test_restart_off_since_saved_at() -> None:
     assert again.step(T0 + 60 + 5 * MIN).reason is Reason.QUIET
 
 
+@pytest.mark.parametrize("unknown_first", [False, True])
+def test_restart_stuck_detector_starts_no_hold(unknown_first: bool) -> None:
+    sig = [_sig("m", "binary_sensor", "motion")]
+    room = _room(*sig)
+    room.set(T0, "m", True)
+    room.step(T0 + 1)
+    snap = room.snapshot()
+    saved = T0 + STUCK_AFTER_S + 60
+    start = saved + 120
+    again = SignalRoom(sig, start, snap, saved)
+    if unknown_first:
+        again.set(start, "m", None)
+    again.set(start, "m", False)
+    state = again.step(start + 1)
+    assert (state.occupied, state.reason) == (False, Reason.QUIET)
+    # the detector counts again with its next True
+    again.set(start + 10, "m", True)
+    state = again.step(start + 11)
+    assert (state.occupied, state.reason) == (True, Reason.SIGNAL)
+
+
 def test_never_empty_in_start_wait_while_missing() -> None:
     room = _room(*_pair())
     room.set(T0, "m", True)
