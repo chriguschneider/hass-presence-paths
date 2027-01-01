@@ -209,6 +209,7 @@ button, .button {
   background: var(--card-background-color);
 }
 :host(.narrow) .tab {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   flex-direction: column;
@@ -226,6 +227,8 @@ button, .button {
   padding: 4px 15px;
   border-radius: 99px;
 }
+/* The number lies at the upper right of the symbol and takes no space. */
+:host(.narrow) .tab .count { position: absolute; top: 0; left: calc(50% + 6px); }
 :host(.narrow) .tab[aria-selected='true'] { background: none; color: var(--accent-text); }
 :host(.narrow) .tab[aria-selected='true'] .symbol { background: var(--accent-soft); }
 :host(.narrow) .tab:focus-visible { outline-offset: -2px; }
@@ -276,7 +279,8 @@ button, .button {
 .window.unknown > * { width: fit-content; max-width: 100%; background: var(--card-background-color); }
 
 /* The house of Today: the floors below a roof, each a row whose whole area is
-   the link to its plan; the rooms as windows, at least 96 x 84 px, wrapping. */
+   the link to its plan; the rooms as windows, at least 96 x 84 px. They share the
+   whole width of the row and wrap when there is no space. */
 .roof {
   display: block;
   width: 100%;
@@ -302,15 +306,19 @@ button, .button {
 .floor-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--part); }
 .floor-name:focus-visible { outline: none; }
 .floor-name:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.windows { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s1); }
-.windows > .window { display: grid; align-content: start; gap: var(--s1); min-height: 84px; }
+.windows { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.windows > .window { flex: 1 1 96px; display: grid; align-content: start; gap: var(--s1); min-height: 84px; }
 .window > .shape { display: grid; place-items: center start; height: 20px; font-weight: 600; }
+/* A long name takes two lines; the title has all of a longer one. */
 .window > .name {
+  display: -webkit-box;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 15px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 .window > .word { font-size: 13px; }
 
@@ -342,6 +350,8 @@ button, .button {
 }
 .row:first-child, h2 + .row { border-top: 0; }
 .row > .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The sign stands beside the title, also when text and buttons follow below. */
+.row:has(> .mark) { align-items: flex-start; }
 .row .small { display: block; }
 .row > .value { font-weight: 600; text-align: right; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
@@ -359,16 +369,17 @@ a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; 
 }
 .row > .arrow { color: var(--secondary-text-color); }
 
-/* The line after pressing: a check mark and small text. */
+/* The line after pressing: a check mark and small text. It belongs to the row
+   above it, whose padding is the distance; what follows stands apart. */
 .done {
   display: flex;
   align-items: center;
   gap: var(--s1);
-  margin-top: var(--s2);
   font-size: 13px;
   color: var(--secondary-text-color);
 }
 .done .symbol { width: 16px; height: 16px; }
+.done + .stack { margin-top: var(--s3); }
 
 /* ---------- To operate: round and at least 44 px to tap ---------- */
 
@@ -484,11 +495,11 @@ fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
 /* ---------- Loading: quiet grey shapes of what is coming ---------- */
 
 .loading { display: grid; gap: var(--s3); }
-.shape { border-radius: var(--part); background: var(--soft); }
-.shape.status-shape { height: 70px; }
-.shape.box-shape { height: 240px; }
+.loading > .shape { border-radius: var(--part); background: var(--soft); }
+.loading > .status-shape { height: 70px; }
+.loading > .box-shape { height: 240px; }
 @media (prefers-reduced-motion: no-preference) {
-  .shape { animation: breathe 1.6s ease-in-out infinite alternate; }
+  .loading > .shape { animation: breathe 1.6s ease-in-out infinite alternate; }
 }
 @keyframes breathe {
   from { opacity: 1; }
