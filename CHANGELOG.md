@@ -75,6 +75,13 @@ release notes.
   again. Now the new place alone is unknown until its sensors have seen that
   nobody stays in it, and people who only pass through do not make it wait
   longer; requires restart.
+- **A place drawn somewhere else starts afresh.** Moving a place kept the
+  count of its old spot: a bed drawn elsewhere stayed occupied for hours, or
+  was reported empty at once although somebody slept there. Now a place moved
+  to another spot is treated as a new place, unknown until its sensors have
+  seen for 10 minutes that nobody is in it. A small correction of its box, with
+  at least a third of the old box still inside, keeps its state; requires
+  restart.
 - **A floor whose setup fails no longer keeps its sensors connected**, and
   every retry no longer adds another connection per sensor; requires restart.
 

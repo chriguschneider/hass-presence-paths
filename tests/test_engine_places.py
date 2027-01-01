@@ -10,13 +10,15 @@ import pytest
 
 from custom_components.silly_walks.engine import Engine, known_places
 from custom_components.silly_walks.engine.floor import FloorConfig
-from custom_components.silly_walks.engine.geometry import Box
+from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
 from custom_components.silly_walks.engine.places import (
     NEW_PLACE_EMPTY_S,
     Place,
     PlaceConfig,
     Reason,
+    kept,
 )
+from custom_components.silly_walks.engine.rooms import RoomConfig
 
 from .scenes import Scene, person, run, stand, walk
 
@@ -335,7 +337,9 @@ SAVED = {"count": 1, "since": 0.0, "last_seen": None, "reason": "path_out"}
         ("count", True),
         ("count", -1),
         ("since", "0"),
+        ("since", True),
         ("last_seen", "0"),
+        ("last_seen", True),
         ("reason", "seen"),
         ("reason", "nonsense"),
     ],
@@ -436,9 +440,7 @@ def test_a_new_place_stays_new_across_a_restart() -> None:
     saved = first.snapshot()
     assert saved["new"] is True
     places = (_bed(), _desk())
-    assert known_places({"places": {"bed": saved, "desk": EMPTY}}, places) == {
-        "desk"
-    }
+    assert known_places({"places": {"bed": saved, "desk": EMPTY}}, places) == {"desk"}
 
     again = Place(_bed(), saved)
     states = run(again, Scene(), NEW)
@@ -700,3 +702,156 @@ def test_a_new_place_needs_one_sensor_and_none_waiting() -> None:
     )
     assert states[NEW - 1].occupied is None
     assert states[NEW].occupied is False
+
+
+# Issue #131: a place moved to another spot is new, a small correction keeps
+# its state. The saved box is the desk of 1 x 1 m (or the bed of 2 x 2 m).
+
+
+@pytest.mark.parametrize(
+    ("saved", "configured", "keeps"),
+    [
+        ([0, 0, 1, 1], DESK, True),
+        # 0.6 x 0.6 of 1 x 1 m is left: 36 %.
+        ([0, 0, 1, 1], Box(0.4, 0.4, 1.4, 1.4), True),
+        ([0, 0, 1, 1], Box(-1.0, -1.0, 3.0, 3.0), True),
+        # A third of 3 x 1 m is left, and a little less.
+        ([0, 0, 3, 1], DESK, True),
+        ([0, 0, 3, 1], Box(0.0, 0.0, 0.9, 1.0), False),
+        ([0, 0, 1, 1], Box(5.0, 5.0, 6.0, 6.0), False),
+        ([0, 0, 1, 1], Box(1.0, 0.0, 2.0, 1.0), False),
+        # Without area: kept only when the configured box contains it.
+        ([0, 0.5, 1, 0.5], DESK, True),
+        ([0, 0.5, 2, 0.5], DESK, False),
+        ([0.5, 0.5, 0.5, 0.5], DESK, True),
+    ],
+    ids=[
+        "same",
+        "moved_by_0.4_m",
+        "larger",
+        "smaller_a_third_left",
+        "smaller_less_left",
+        "moved_away",
+        "touching_at_an_edge",
+        "line_inside",
+        "line_sticking_out",
+        "point_inside",
+    ],
+)
+def test_which_saved_box_keeps_its_state(
+    saved: list[float], configured: Box, keeps: bool
+) -> None:
+    assert kept({"box": saved}, configured) is keeps
+
+
+OCCUPIED = {"count": 1, "since": 0.0, "last_seen": None, "reason": "path_out"}
+ELSEWHERE_BOX = Box(5.0, 5.0, 7.0, 7.0)
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        None,
+        "0 0 2 2",
+        [0, 0, 2],
+        [0, 0, 2, 2, 2],
+        [0, 0, 2, "2"],
+        [0, 0, 2, True],
+        [0, 0, 2, None],
+        [0, 0, 2, float("nan")],
+        [0, 0, 2, float("inf")],
+        [2, 0, 0, 2],
+        [0, 2, 2, 0],
+    ],
+    ids=[
+        "none",
+        "text",
+        "three",
+        "five",
+        "text_number",
+        "bool",
+        "null",
+        "nan",
+        "inf",
+        "x_turned_round",
+        "y_turned_round",
+    ],
+)
+def test_a_missing_or_broken_box_keeps_the_state(box: object) -> None:
+    # Read as a box, each would be far from the configured one.
+    saved = {**OCCUPIED, "box": box} if box is not None else OCCUPIED
+    state = Place(_bed(box=ELSEWHERE_BOX), saved).step(1.0, [])
+    assert state.occupied is True
+    assert state.count == 1
+    assert state.reason is Reason.HELD
+
+
+def _bed_in_bedroom(box: Box) -> FloorConfig:
+    return FloorConfig(
+        sensors={"s1": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"bedroom"}))},
+        places=(_bed(box=box, room="bedroom", sensors=frozenset({"s1"})),),
+        rooms=(RoomConfig("bedroom", (Box(-1.0, -1.0, 9.0, 9.0),), frozenset({"s1"})),),
+    )
+
+
+def test_an_occupied_bed_moved_a_little_stays_occupied() -> None:
+    saved = {"places": {"bed": {**OCCUPIED, "count": 2, "box": [0, 0, 2, 2]}}}
+    engine = Engine(_bed_in_bedroom(Box(0.4, 0.4, 2.4, 2.4)), saved)
+    state = engine.step(1.0, [])
+    assert state.places["bed"].occupied is True
+    assert state.places["bed"].count == 2
+
+
+def test_an_occupied_bed_moved_away_is_new() -> None:
+    saved = {"places": {"bed": {**OCCUPIED, "box": [0, 0, 2, 2]}}}
+    engine = Engine(_bed_in_bedroom(ELSEWHERE_BOX), saved)
+    for t in range(NEW):
+        state = engine.step(float(t), [])
+        assert state.places["bed"].occupied is None
+        assert state.places["bed"].maybe is False
+        assert state.rooms["bedroom"].occupied is False
+        assert state.floor.occupied is False
+    state = engine.step(float(NEW), [])
+    assert state.places["bed"].occupied is False
+    assert state.places["bed"].reason is Reason.EMERGENCY_EXIT
+    assert "new" not in engine.snapshot()["places"]["bed"]
+
+
+def test_an_empty_bed_moved_onto_a_sleeper_is_never_empty_at_once() -> None:
+    alex = person(*_sleeper_seen_now_and_then(3600))
+    moved = {**EMPTY, "box": [5, 5, 7, 7]}
+    states = run(Place(_bed(), moved), Scene(alex), 3600)
+    assert all(states[t].occupied is None for t in range(3601))
+    # Kept where it was, the same bed is empty at once.
+    stayed = {**EMPTY, "box": [0, 0, 2, 2]}
+    assert Place(_bed(), stayed).step(0.0, []).occupied is False
+
+
+def test_a_new_place_that_was_moved_stays_new() -> None:
+    saved = {"new": True, "count": None, "box": [5, 5, 7, 7], "reason": "path_out"}
+    place = Place(_bed(), saved)
+    assert place.snapshot()["new"] is True
+
+
+def test_a_snapshot_too_old_knows_the_place_that_stayed() -> None:
+    config = FloorConfig(
+        box=None,
+        sensors={},
+        places=(_desk(exit_after_s=8 * 3600), _bed(box=ELSEWHERE_BOX)),
+    )
+    raw = {
+        "places": {
+            "desk": {**OCCUPIED, "box": [0, 0, 1, 1]},
+            "bed": {**OCCUPIED, "box": [0, 0, 2, 2]},
+        }
+    }
+    known = known_places(raw, config.places)
+    assert known == {"desk"}
+    # Without its configuration a saved place is known, as before.
+    assert known_places(raw, ()) == {"desk", "bed"}
+    engine = Engine(config, None, known)
+    for t in range(NEW + 1):
+        state = engine.step(float(t), [])
+    assert state.places["bed"].occupied is False
+    assert state.places["desk"].occupied is None
+    assert state.places["desk"].maybe is True

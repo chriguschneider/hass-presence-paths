@@ -156,6 +156,7 @@ custom_components/silly_walks/
 │   ├── rooms.py         # occupied or empty per room (ADR-0008)
 │   ├── floor.py         # the whole floor, door contact
 │   ├── seen.py          # recent sightings and the hold, for floor and rooms
+│   ├── saved.py         # checks for values read back from a snapshot
 │   ├── coverage.py      # which sensors really see a place (ADR-0004)
 │   ├── heatmap.py       # sums per cell, read by no other rule (ADR-0007)
 │   └── recording.py     # steps and config as JSON lines (ADR-0006)

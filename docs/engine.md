@@ -202,8 +202,22 @@ a phone are in the house. Then 4 and 5 do not apply.
   `exit_after_s` if that is shorter. The reason is `emergency_exit`. A place is
   new when its id is in no saved state, also not in one too old to restore
   (issue #37): an unused bed must not keep itself unknown for 12 h. Its snapshot says it is new until it has a state, so a restart within
-  those minutes does not make it known. Changing a place keeps its id, so it
-  is not new.
+  those minutes does not make it known.
+- **A place moved to another spot is new** (ADR-0004, amendment for issue
+  #131). Its snapshot keeps `box`, the configured box its count belongs to
+  (configuration, not where somebody was). On restore the place keeps its
+  state only when at least `KEEP_SHARE = 1/3` of the area of that box lies in
+  the configured one; otherwise its saved state is dropped and it is new, also
+  when the snapshot is too old to restore (`known_places`). It is the share of
+  the old box, because the people counted are somewhere in it: a larger box
+  around the old one keeps its count. A third, because a box of 1 x 1 m
+  corrected by 0.4 m in both directions keeps 36 %, and sensors disagree by
+  0.4 to 0.7 m. In doubt the count stays: a place occupied too long ends with
+  a path out or the emergency exit, a sleeper reported as empty does not. A
+  saved box without area keeps the state when the configured box contains it.
+  A snapshot without `box` (v0.1.0-beta.1) or with a broken one keeps its
+  state. The sums of the coverage start again by themselves, because the box
+  is part of their setup; the room and the floor keep their state.
 - The quiet time of a new place asks one question: does somebody lie there
   whom the sensors lost? Somebody who came from outside and is seen leaving
   says nothing about that, so in a passage the 10 minutes still end:

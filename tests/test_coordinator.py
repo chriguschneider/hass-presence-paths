@@ -45,6 +45,8 @@ from custom_components.silly_walks.coordinator import (
 
 from .conftest import FakeUpstream
 from .test_model import _box, floor, place, sensor
+from .test_place_flow import _form as _place_form
+from .test_place_flow import _reconfigure as _reconfigure_place
 
 # Where Alex sits at the desk and where Alex stands after leaving it, in the
 # sensor's (and the plan's) coordinates. Odd digits, so a leak is easy to find.
@@ -480,3 +482,44 @@ async def test_a_new_place_is_empty_after_ten_minutes(
     assert _desk_state(coordinator)["occupied"] is None
     await _run(hass, freezer, 610, every=10)
     assert _desk_state(coordinator)["occupied"] is occupied
+
+
+# Issue #131: a place moved to another spot is new, a small correction keeps it.
+@pytest.mark.parametrize(
+    ("box", "occupied"),
+    [(_box(1.2, 2.2, 2.2, 3.2), STATE_ON), (_box(5.0, 5.0, 6.0, 6.0), "unknown")],
+    ids=["corrected", "moved"],
+)
+async def test_changing_the_box_of_an_occupied_place(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    mock_upstream,
+    box: dict[str, float],
+    occupied: str,
+) -> None:
+    freezer.move_to(whole_second())
+    entry = _study(hass, _desk())
+    coordinator = await _setup(hass, entry)
+    await _occupy_desk(hass, freezer, mock_upstream)
+    assert hass.states.get("binary_sensor.desk_occupied").state == STATE_ON
+
+    result = await _reconfigure_place(hass, entry, "desk")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _place_form(**box)
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    # The entry reloaded with the new box.
+    assert entry.runtime_data.coordinator is not coordinator
+    coordinator = entry.runtime_data.coordinator
+
+    await _run(hass, freezer, 30)
+    assert hass.states.get("binary_sensor.desk_occupied").state == occupied
+    if occupied == STATE_ON:
+        assert _desk_state(coordinator)["count"] == 1
+        return
+    # A new place: it does not make the floor unknown, and is empty after ten
+    # quiet minutes.
+    assert coordinator.data["floor"]["occupied"] is not None
+    await _run(hass, freezer, 600, every=10)
+    assert hass.states.get("binary_sensor.desk_occupied").state == STATE_OFF
