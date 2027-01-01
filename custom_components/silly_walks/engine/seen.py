@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .places import INSIDE_APART_M, apart_count, held
+from .saved import is_time
 from .tracks import Track
 
 SEEN_N = 3
@@ -18,13 +19,6 @@ COUNT_S = 8
 # this many steps of SEEN_WINDOW_S keeps an area occupied after the last sighting.
 STEADY_S = 15
 HOLD_S = 5 * 60.0
-
-
-def is_time(value: Any) -> bool:
-    """A time of a snapshot: a number or None, never a bool."""
-    return value is None or (
-        isinstance(value, (int, float)) and not isinstance(value, bool)
-    )
 
 
 class Seen:

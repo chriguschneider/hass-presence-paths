@@ -236,7 +236,11 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         saved = _fresh(stored, now)
         # Also a snapshot too old to restore says which places are not new.
         raw = stored.get("engine") if isinstance(stored, Mapping) else None
-        self.engine = Engine(model.config, saved.get("engine"), known_places(raw))
+        self.engine = Engine(
+            model.config,
+            saved.get("engine"),
+            known_places(raw, model.config.places),
+        )
         self._door_entity: str | None = entry.data.get(CONF_DOOR) or None
         self._people: tuple[str, ...] = tuple(entry.data.get(CONF_PEOPLE) or ())
         self._guests: str | None = entry.data.get(CONF_GUESTS) or None

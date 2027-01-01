@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Any
 
 from .geometry import Box
+from .saved import is_time
 from .tracks import CONTINUE_S, Track
 
 NEAR_M = 0.6
@@ -26,10 +27,18 @@ INSIDE_FLOOR_S = 5
 INSIDE_FLOOR_WINDOW_S = 60.0
 NOBODY_HOME_S = 60.0
 SEEN_S = 20.0
-# Issue #37: a place that never had a state is empty after this long with its
-# sensors online, nobody inside and no witness, so a new place does not stay
-# unknown for its whole emergency exit time.
+# Issue #37: a place that never had a state is empty after this long with at
+# least one of its sensors available and none waiting, nobody inside and no
+# witness, so a new place does not stay unknown for its whole emergency exit
+# time.
 NEW_PLACE_EMPTY_S = 600.0
+# Issue #131: a place keeps its saved state when at least this share of the
+# area of the saved box lies in the configured one. The counted people are
+# somewhere in the old box, so this is the share of their spots still inside.
+# A 1 x 1 m box corrected by 0.4 m in both directions keeps 36 %, and sensors
+# disagree by 0.4 to 0.7 m (docs/upstream.md). In doubt the count stays: too
+# long occupied ends with a path out or the emergency exit.
+KEEP_SHARE = 1 / 3
 
 
 class Reason(StrEnum):
@@ -55,7 +64,8 @@ class PlaceConfig:
     """A place as the user configured it.
 
     `exit_after_s` has no default: there is no place without an emergency
-    exit (ADR-0004). `sensors` are the ids of the sensors that cover it.
+    exit (ADR-0004). `sensors` are the ids of the sensors of the place; which
+    of them cover it, `coverage.py` decides.
     """
 
     id: str
@@ -160,13 +170,16 @@ class Place:
     def snapshot(self) -> dict[str, Any]:
         """Count, since and last sighting to restore after a restart.
 
-        Never a position (ADR-0002).
+        Never a position (ADR-0002). `box` is the configured box the count
+        belongs to, not where somebody was (ADR-0004, amendment for issue #131).
         """
+        box = self.config.box
         snapshot: dict[str, Any] = {
             "count": self._count,
             "since": self._since,
             "last_seen": self._last_seen,
             "reason": self._empty_reason.value,
+            "box": [box.x_min, box.y_min, box.x_max, box.y_max],
         }
         if self._is_new():
             # A restart in its first minutes must not make it a known place.
@@ -180,6 +193,10 @@ class Place:
         if snapshot.get("new") is True and snapshot.get("count") is None:
             self._new = True
             return
+        if not kept(snapshot, self.config.box):
+            # Moved to another spot: a new place (docs/engine.md, "Unknown").
+            self._new = True
+            return
         count = snapshot.get("count")
         since = snapshot.get("since")
         last_seen = snapshot.get("last_seen")
@@ -191,9 +208,8 @@ class Place:
             return
         if reason not in _EMPTY_REASONS:
             return
-        for value in (since, last_seen):
-            if value is not None and not isinstance(value, (int, float)):
-                return
+        if not (is_time(since) and is_time(last_seen)):
+            return
         self._count = min(count, self.config.capacity)
         self._held_count = self._count
         self._empty_reason = reason
@@ -512,6 +528,41 @@ class Place:
         assert self._since is not None
         maybe = occupied is None and self._count != 0 and not self._is_new()
         return PlaceState(count, occupied, reason, self._since, self._last_seen, maybe)
+
+
+def kept(snapshot: Mapping[str, Any], box: Box) -> bool:
+    """Whether a saved place keeps its state in the configured `box`.
+
+    True when at least KEEP_SHARE of the area of the saved box lies in `box`;
+    a saved box without area must lie in `box`. A snapshot without a box, from
+    v0.1.0-beta.1, or with a broken one keeps its state.
+    """
+    saved = _saved_box(snapshot.get("box"))
+    if saved is None:
+        return True
+    area = (saved.x_max - saved.x_min) * (saved.y_max - saved.y_min)
+    if area == 0:
+        return box.contains((saved.x_min, saved.y_min)) and box.contains(
+            (saved.x_max, saved.y_max)
+        )
+    dx = min(saved.x_max, box.x_max) - max(saved.x_min, box.x_min)
+    dy = min(saved.y_max, box.y_max) - max(saved.y_min, box.y_min)
+    return max(dx, 0.0) * max(dy, 0.0) >= KEEP_SHARE * area
+
+
+def _saved_box(value: Any) -> Box | None:
+    """The box of a snapshot: four finite numbers, not turned round."""
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    if not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        for v in value
+    ):
+        return None
+    x_min, y_min, x_max, y_max = (float(v) for v in value)
+    if x_min > x_max or y_min > y_max:
+        return None
+    return Box(x_min, y_min, x_max, y_max)
 
 
 def held(hist: deque[tuple[float, int]], now: float, window: float, n: int) -> int:

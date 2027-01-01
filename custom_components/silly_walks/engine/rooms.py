@@ -9,7 +9,8 @@ from typing import Any
 
 from .geometry import ROOM_MARGIN_M, Box, Point
 from .places import PlaceState
-from .seen import HOLD_S, Seen, is_time
+from .saved import is_time
+from .seen import HOLD_S, Seen
 from .tracks import CONTINUE_S, Track
 
 # A track stays in its room while it is at most this far from it (metres), so

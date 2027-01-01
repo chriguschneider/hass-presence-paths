@@ -312,8 +312,10 @@ def test_saved_state_is_restored_without_positions() -> None:
     alex, sam_in = _two_in_bed()
     run(first, Scene(alex, person(*sam_in)), 100)
     saved = first.snapshot()
-    assert set(saved) == {"count", "since", "last_seen", "reason"}
+    assert set(saved) == {"count", "since", "last_seen", "reason", "box"}
     assert saved["count"] == 2
+    # The configured box, not a position.
+    assert saved["box"] == [0.0, 0.0, 2.0, 2.0]
 
     state = Place(_bed(), saved).step(5000.0, [])
     assert state.count == 2
@@ -433,7 +435,10 @@ def test_a_new_place_stays_new_across_a_restart() -> None:
     run(first, Scene(), 100)
     saved = first.snapshot()
     assert saved["new"] is True
-    assert known_places({"places": {"bed": saved, "desk": EMPTY}}) == {"desk"}
+    places = (_bed(), _desk())
+    assert known_places({"places": {"bed": saved, "desk": EMPTY}}, places) == {
+        "desk"
+    }
 
     again = Place(_bed(), saved)
     states = run(again, Scene(), NEW)

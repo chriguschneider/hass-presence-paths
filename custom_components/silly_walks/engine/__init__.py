@@ -14,7 +14,7 @@ from .coverage import Coverage, setup_hash
 from .floor import Floor, FloorConfig, FloorState
 from .fusion import fuse
 from .geometry import Sighting, to_plan
-from .places import Place, PlaceState
+from .places import Place, PlaceConfig, PlaceState, kept
 from .rooms import Rooms, RoomState
 from .tracks import Track, Tracker
 
@@ -64,7 +64,8 @@ class Engine:
     ) -> None:
         """`known` are the ids of places that had a state before, also in a
         snapshot too old to restore (`known_places`). A place that is neither
-        in `snapshot` nor in `known` is new (docs/engine.md, "Unknown").
+        in `snapshot` nor in `known` is new, and so is one whose saved box is
+        elsewhere (docs/engine.md, "Unknown").
         """
         self.config = config
         saved = snapshot if isinstance(snapshot, Mapping) else {}
@@ -177,7 +178,9 @@ class Engine:
     def snapshot(self) -> dict[str, Any]:
         """Plain JSON types to restore after a restart. Never a position.
 
-        The key `rooms` is there only when the floor has rooms.
+        The `box` of a place is its configuration, the box its count belongs
+        to, not where somebody was. The key `rooms` is there only when the
+        floor has rooms.
         """
         out: dict[str, Any] = {
             "floor": self._floor.snapshot(),
@@ -191,20 +194,29 @@ class Engine:
         return out
 
 
-def known_places(snapshot: Any) -> frozenset[str]:
+def known_places(snapshot: Any, places: Iterable[PlaceConfig]) -> frozenset[str]:
     """The ids of the places that had a state in an engine snapshot.
 
-    A place still marked new there never had one.
+    A place still marked new there never had one. A configured place (of
+    `places`) that was moved to another spot since is new as well (`kept`),
+    or it would stay unknown for its whole emergency exit time.
     """
     if not isinstance(snapshot, Mapping):
         return frozenset()
-    places = snapshot.get("places")
-    if not isinstance(places, Mapping):
+    saved = snapshot.get("places")
+    if not isinstance(saved, Mapping):
         return frozenset()
+    boxes = {place.id: place.box for place in places}
     return frozenset(
         pid
-        for pid, place in places.items()
-        if not (isinstance(place, Mapping) and place.get("new") is True)
+        for pid, place in saved.items()
+        if not (
+            isinstance(place, Mapping)
+            and (
+                place.get("new") is True
+                or (pid in boxes and not kept(place, boxes[pid]))
+            )
+        )
     )
 
 

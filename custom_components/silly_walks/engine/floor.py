@@ -10,7 +10,8 @@ from typing import Any
 from .geometry import Box, Sensor
 from .places import PlaceConfig, PlaceState
 from .rooms import RoomConfig
-from .seen import HOLD_S, Seen, is_time
+from .saved import is_time
+from .seen import HOLD_S, Seen
 from .tracks import Track
 
 NOBODY_HOME_S = 10 * 60.0
