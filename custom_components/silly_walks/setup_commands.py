@@ -40,13 +40,14 @@ from .engine.signals import (
     Kind,
     Role,
 )
-from .overview import _loaded, _registry_floor, floor_entries
+from .overview import _loaded, _registry_floor, floor_entries, ordered_registry_floors
 from .preview import async_preview, recorder_loaded
 from .signal_rooms import (
     KEY_ENTITY_ID,
     KEY_MINUTES,
     KEY_ROLE,
     parse_signals,
+    signal_class,
     signal_kind,
 )
 
@@ -235,11 +236,17 @@ def ws_room(
         minutes = item.minutes
         if minutes is None:
             minutes = kind.minutes if kind else 0
-        signals.append(_shown(item.entity_id, kind, role, minutes))
+        signals.append(
+            {
+                **_shown(item.entity_id, kind, role, minutes),
+                **signal_class(hass, item.entity_id),
+            }
+        )
     taken = {item.entity_id for item in stored}
     candidates = [
         {
             **_shown(entity_id, kind, kind.role, kind.minutes),
+            **signal_class(hass, entity_id),
             "here": entity_area == area.id,
         }
         for entity_id, kind, entity_area in _candidates(hass)
@@ -355,7 +362,7 @@ def ws_areas(
             "hidden": floor.floor_id in hidden_floors,
             "areas": [area_item(a) for a in areas if a.floor_id == floor.floor_id],
         }
-        for floor in fr.async_get(hass).async_list_floors()
+        for floor in ordered_registry_floors(hass)
     ]
     known = {floor["id"] for floor in floors}
     other = [area_item(a) for a in areas if a.floor_id not in known]

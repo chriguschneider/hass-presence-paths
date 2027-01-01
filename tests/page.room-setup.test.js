@@ -379,9 +379,9 @@ describe('the trial of the last 24 hours', () => {
   });
 
   it('gives the three states different looks, unknown hatched and not drawn as empty', () => {
-    expect(STYLE).toMatch(/\.trial-unknown \{[^}]*repeating-linear-gradient/);
-    expect(STYLE).toMatch(/\.trial-present \{[^}]*var\(--present\)/);
-    expect(STYLE).toMatch(/\.trial-empty \{[^}]*background: none/);
+    expect(STYLE).toMatch(/\.trial-bar i\.trial-unknown \{[^}]*repeating-linear-gradient/);
+    expect(STYLE).toMatch(/\.trial-bar i\.trial-present \{[^}]*var\(--present\)/);
+    expect(STYLE).toMatch(/\.trial-bar i\.trial-empty \{[^}]*var\(--soft\)/);
   });
 
   it('asks again 500 ms after the last change, once', async () => {

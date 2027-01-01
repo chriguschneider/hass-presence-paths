@@ -213,7 +213,7 @@ export function create(onNodes = () => {}) {
     const done = element('p', 'small');
     const note = element('p', 'small');
     const noteText = element('span');
-    const link = element('a');
+    const link = element('a', 'text-link');
     link.setAttribute('href', LEVEL_PATH);
     note.append(noteText, document.createTextNode(' '), link);
     return { box, title, whole, note, noteText, link, done, grid: element('div', 'areas'), areas: new Map() };

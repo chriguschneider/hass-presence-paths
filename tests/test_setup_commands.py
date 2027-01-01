@@ -200,6 +200,8 @@ async def test_room_answers_candidates_with_defaults(
         "minutes": 5,
         "min_minutes": 0,
         "detector": True,
+        "domain": "binary_sensor",
+        "device_class": "motion",
         "here": True,
     }
     assert by_id["binary_sensor.study_motion"]["here"] is False

@@ -143,6 +143,24 @@ def _domain(entity_id: str) -> str:
     return entity_id.split(".", 1)[0]
 
 
+def _device_class(hass: HomeAssistant, entity_id: str, entry: Any) -> str | None:
+    state = hass.states.get(entity_id)
+    device_class = state.attributes.get("device_class") if state else None
+    if device_class is None and entry is not None:
+        device_class = entry.device_class or entry.original_device_class
+    return device_class
+
+
+def signal_class(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    """What the page needs to draw the symbol of a signal: the kind, never the
+    entity (ADR-0011)."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return {
+        "domain": _domain(entity_id),
+        "device_class": _device_class(hass, entity_id, entry),
+    }
+
+
 def signal_kind(hass: HomeAssistant, entity_id: str) -> Kind | None:
     """The kind from the domain and the device class (the state's, else the
     registry's); None for what is no signal, and for this integration's own
@@ -150,11 +168,7 @@ def signal_kind(hass: HomeAssistant, entity_id: str) -> Kind | None:
     entry = er.async_get(hass).async_get(entity_id)
     if entry is not None and entry.platform == DOMAIN:
         return None
-    state = hass.states.get(entity_id)
-    device_class = state.attributes.get("device_class") if state else None
-    if device_class is None and entry is not None:
-        device_class = entry.device_class or entry.original_device_class
-    return kind_of(_domain(entity_id), device_class)
+    return kind_of(_domain(entity_id), _device_class(hass, entity_id, entry))
 
 
 def _signal(stored: _Stored, kind: Kind | None) -> Signal:

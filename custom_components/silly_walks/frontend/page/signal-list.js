@@ -152,7 +152,11 @@ export function createSignalList({ onPick }) {
     setText(cut, texts.more.replace('{count}', String(rest)));
     cut.hidden = rest <= 0;
     setText(nothing, texts.nothing);
-    nothing.hidden = found.length !== 0;
+    // An empty group says nothing: "Nothing found" is the answer to a search only.
+    const searching = search.value.trim() !== '';
+    nothing.hidden = found.length !== 0 || !searching;
+    heading.hidden = found.length === 0 && !searching;
+    rows.hidden = found.length === 0;
     setText(everythingButton, texts.everything);
     everythingButton.hidden = everything;
     setText(closeButton, texts.close);
