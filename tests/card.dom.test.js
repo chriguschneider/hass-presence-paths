@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CARD_TAG,
+  EDITOR_TAG,
   HEAT_COMMAND,
   HEAT_REFRESH_MS,
   HOLD_MS,
@@ -686,12 +687,6 @@ describe('language', () => {
     expect($(card, '.views').getAttribute('aria-label')).toBe('Ansichten');
     expect(connection.subs).toHaveLength(1);
   });
-
-  it('labels the form in the language of the last card', async () => {
-    await mount({ floor: 'entry_flat' }, 'de');
-    const form = customElements.get(CARD_TAG).getConfigForm();
-    expect(form.computeLabel({ name: 'floor' })).toBe('Stockwerk');
-  });
 });
 
 describe('focus', () => {
@@ -1236,5 +1231,165 @@ describe('coverage per room', () => {
       expect($(card, '.room-coverage')).toBeNull();
       document.body.replaceChildren();
     }
+  });
+});
+
+describe('the form', () => {
+  /** hass.devices of two floors, one room renamed by the user. */
+  const DEVICES = {
+    dev_study: {
+      identifiers: [['silly_walks', 'room_study']],
+      config_entries: ['entry_flat'],
+      model: 'Room',
+      name: 'Study',
+    },
+    dev_bedroom: {
+      identifiers: [['silly_walks', 'room_bedroom']],
+      config_entries: ['entry_flat'],
+      model: 'Room',
+      name: 'Bedroom',
+      name_by_user: 'Alex sleeps here',
+    },
+    dev_attic: {
+      identifiers: [['silly_walks', 'room_attic']],
+      config_entries: ['entry_top'],
+      model: 'Room',
+      name: 'Attic',
+    },
+  };
+  const hassWith = (language = 'en', devices = DEVICES) => ({ locale: { language }, devices });
+
+  function openEditor(config, hass = hassWith()) {
+    const editor = customElements.get(CARD_TAG).getConfigElement();
+    expect(editor.localName).toBe(EDITOR_TAG);
+    editor.setConfig(config);
+    editor.hass = hass;
+    document.body.appendChild(editor);
+    const changes = [];
+    editor.addEventListener('config-changed', (event) => changes.push(event));
+    return { editor, changes };
+  }
+  const form = (editor) => editor.shadowRoot.querySelector('ha-form');
+  const rooms = (editor) =>
+    form(editor).schema.find((f) => f.name === 'room')?.selector.select.options.map((o) => o.label);
+  const send = (editor, value) =>
+    form(editor).dispatchEvent(new CustomEvent('value-changed', { detail: { value } }));
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  // First: once ha-form is defined it cannot be taken back.
+  it('says so when ha-form cannot be loaded, and throws nothing', async () => {
+    expect(window.loadCardHelpers).toBeUndefined();
+    const { editor } = openEditor({ floor: 'entry_flat' }, hassWith('de'));
+    expect(form(editor)).toBeNull();
+    await flush();
+    await flush();
+    expect(editor.shadowRoot.textContent).toBe(
+      'Das Formular konnte nicht geladen werden. Bearbeite die Karte im Code-Editor.',
+    );
+  });
+
+  it('shows ha-form once Home Assistant has loaded it', async () => {
+    const { editor } = openEditor({ floor: 'entry_flat' });
+    await flush();
+    customElements.define('ha-form', class extends HTMLElement {});
+    await flush();
+    expect(form(editor)).not.toBeNull();
+    expect(editor.shadowRoot.textContent).toBe('');
+  });
+
+  it('hands hass, data, schema and labels to ha-form', () => {
+    const hass = hassWith();
+    const config = { type: 'custom:silly-walks-card', floor: 'entry_flat' };
+    const { editor } = openEditor(config, hass);
+    const haForm = form(editor);
+    expect(haForm.hass).toBe(hass);
+    expect(haForm.data).toEqual(config);
+    expect(haForm.schema.map((f) => haForm.computeLabel(f))).toEqual([
+      'Floor',
+      'Room',
+      'Title',
+      'First view',
+    ]);
+    expect(rooms(editor)).toEqual(['Alex sleeps here', 'Study']);
+  });
+
+  it('labels the fields in German', () => {
+    const { editor } = openEditor({ floor: 'entry_flat' }, hassWith('de'));
+    const haForm = form(editor);
+    expect(haForm.schema.map((f) => haForm.computeLabel(f))).toEqual([
+      'Stockwerk',
+      'Raum',
+      'Titel',
+      'Erste Ansicht',
+    ]);
+  });
+
+  it('follows the chosen floor', () => {
+    const { editor, changes } = openEditor({ floor: 'entry_flat' });
+    send(editor, { floor: 'entry_top' });
+    expect(rooms(editor)).toEqual(['Attic']);
+    expect(changes.at(-1).detail.config).toEqual({ floor: 'entry_top' });
+    send(editor, { floor: 'entry_none' });
+    expect(rooms(editor)).toBeUndefined();
+  });
+
+  it('removes a room of another floor and keeps unknown keys', () => {
+    const config = {
+      type: 'custom:silly-walks-card',
+      floor: 'entry_flat',
+      room: 'dev_study',
+      grid_options: { columns: 12 },
+      visibility: [{ condition: 'screen' }],
+    };
+    const { editor, changes } = openEditor(config);
+    send(editor, { ...config, floor: 'entry_top' });
+    const [change] = changes;
+    expect(change.bubbles).toBe(true);
+    expect(change.composed).toBe(true);
+    expect(change.detail.config).toEqual({
+      type: 'custom:silly-walks-card',
+      floor: 'entry_top',
+      grid_options: { columns: 12 },
+      visibility: [{ condition: 'screen' }],
+    });
+    expect(form(editor).data).toEqual(change.detail.config);
+  });
+
+  it('keeps a room that no longer exists visible as chosen', () => {
+    const { editor } = openEditor({ floor: 'entry_flat', room: 'dev_old' });
+    expect(rooms(editor)).toEqual(['Alex sleeps here', 'Study', 'Room no longer exists']);
+  });
+
+  it('works before hass.devices are there', () => {
+    const { editor, changes } = openEditor(
+      { floor: 'entry_flat', room: 'dev_study' },
+      { locale: { language: 'en' } },
+    );
+    expect(rooms(editor)).toBeUndefined();
+    send(editor, { floor: 'entry_flat', room: 'dev_study', title: 'Up' });
+    expect(changes.at(-1).detail.config).toEqual({
+      floor: 'entry_flat',
+      room: 'dev_study',
+      title: 'Up',
+    });
+    editor.hass = hassWith();
+    expect(rooms(editor)).toEqual(['Alex sleeps here', 'Study']);
+  });
+
+  it('keeps the schema while hass changes without new rooms', () => {
+    const { editor } = openEditor({ floor: 'entry_flat' });
+    const schema = form(editor).schema;
+    editor.hass = hassWith('en', { ...DEVICES });
+    expect(form(editor).schema).toBe(schema);
+  });
+
+  it('registers the editor once, even when the module is loaded again', async () => {
+    const again = await import(
+      '../custom_components/silly_walks/frontend/silly-walks-card.js?again'
+    );
+    expect(customElements.get(EDITOR_TAG)).not.toBe(again.SillyWalksCardEditor);
   });
 });
