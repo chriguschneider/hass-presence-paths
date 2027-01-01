@@ -218,6 +218,66 @@ def test_seen_again_after_path_out_resets_reason_to_timeout() -> None:
     assert bedroom[empty_t].reason is RoomReason.TIMEOUT
 
 
+def _bed_and_desk(
+    bed_reason: Reason, desk_reason: Reason
+) -> Callable[[int], dict[str, list[PlaceState]]]:
+    """The bed is empty since 5 s, the desk is occupied from 10 to 100 s."""
+    bed_empty = PlaceState(0, False, bed_reason, 5.0, None)
+
+    def at(t: int) -> dict[str, list[PlaceState]]:
+        if 10 <= t < 100:
+            desk = PlaceState(1, True, Reason.HELD, 10.0, None)
+        else:
+            desk = PlaceState(0, False, desk_reason, 100.0 if t >= 100 else 0.0, None)
+        return {"bedroom": [bed_empty, desk]}
+
+    return at
+
+
+@pytest.mark.parametrize(
+    ("bed_reason", "desk_reason", "reason"),
+    [
+        (Reason.PATH_OUT, Reason.EMERGENCY_EXIT, RoomReason.TIMEOUT),
+        (Reason.EMERGENCY_EXIT, Reason.PATH_OUT, RoomReason.PATH_OUT),
+    ],
+)
+def test_only_the_place_that_emptied_last_gives_the_reason(
+    bed_reason: Reason, desk_reason: Reason, reason: RoomReason
+) -> None:
+    states = run(
+        200,
+        {ALEX: path((IN_BEDROOM, 0, 50), (IN_HALL, 50, 200))},
+        places=_bed_and_desk(bed_reason, desk_reason),
+    )
+    bedroom = room(states, "bedroom")
+    assert bedroom[99].reason is RoomReason.PLACE
+    assert bedroom[100].occupied is False
+    assert bedroom[100].reason is reason
+
+
+def test_a_restart_between_the_path_and_the_empty_place_keeps_the_reason() -> None:
+    people = {ALEX: path((IN_BEDROOM, 0, 50), (IN_HALL, 50, 200))}
+    rooms = Rooms(ROOMS)
+    before = run(80, people, rooms=rooms, places=bed(10, 100))
+    assert before[79]["bedroom"].reason is RoomReason.PLACE
+    snapshot = json.loads(json.dumps(rooms.snapshot()))
+    assert snapshot["bedroom"]["left_by_path"] is True
+
+    after = Rooms(ROOMS, snapshot)
+    bedroom = room(
+        run(200, people, start=80, rooms=after, places=bed(10, 100)), "bedroom"
+    )
+    assert bedroom[99].reason is RoomReason.PLACE
+    assert bedroom[100].reason is RoomReason.PATH_OUT
+    assert "left_by_path" not in after.snapshot()["bedroom"]
+
+    # Only exactly true counts.
+    snapshot["bedroom"]["left_by_path"] = "yes"
+    broken = Rooms(ROOMS, snapshot)
+    states = run(200, people, start=80, rooms=broken, places=bed(10, 100))
+    assert states[100]["bedroom"].reason is RoomReason.TIMEOUT
+
+
 def test_a_reflection_of_a_few_seconds_holds_nothing() -> None:
     study = room(run(100, {ALEX: path((IN_STUDY, 10, 15))}), "study")
     # Seen while it is there, as the floor; but no hold afterwards.
