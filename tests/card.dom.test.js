@@ -12,9 +12,11 @@ import {
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
 import {
   HEAT,
+  HEAT_COVERAGE,
   HEAT_EMPTY,
   HEAT_OFF,
   LAYOUT,
+  LAYOUT_COVERAGE,
   STATE,
   STATE_UNKNOWN,
   stateWith,
@@ -1065,5 +1067,120 @@ describe('views', () => {
     await flush();
     expect(note(card)).toBe('');
     expect($(card, '.legend').textContent).toContain('walked through');
+  });
+});
+
+describe('coverage per room', () => {
+  const DEVICES = {
+    dev_study: {
+      identifiers: [['silly_walks', 'room_study']],
+      config_entries: ['entry_flat'],
+      model: 'Room',
+    },
+  };
+  /** The card in the coverage view with HEAT_COVERAGE. */
+  const mountCoverage = async (config = {}, layout = LAYOUT_COVERAGE, language = 'en') => {
+    heatAnswer = HEAT_COVERAGE;
+    const card = await mount({ floor: 'entry_flat', view: 'coverage', ...config }, language, {
+      devices: DEVICES,
+    });
+    await flush();
+    connection.last.callback(layout);
+    return card;
+  };
+  /** The list as text: each room with its sensors. */
+  const rows = (card) =>
+    $$(card, '.room-coverage > ul > li').map((item) => [
+      item.querySelector('span').textContent,
+      [...item.querySelectorAll('li')].map((line) => line.textContent),
+    ]);
+
+  it('lists each room with its sensors in the order of the layout, below the plan', async () => {
+    const card = await mountCoverage();
+    expect($(card, '.room-coverage p').textContent).toBe(
+      'The part of the drawn area where somebody has been seen so far. ' +
+        'Nobody walks on furniture, so it stays below 100 %.',
+    );
+    // A sensor without rooms only where it saw something; the bedroom
+    // sensor's cell in the study does not count; the door sensor in both.
+    expect(rows(card)).toEqual([
+      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 1 %']],
+      ['Bedroom: 75 % so far seen', ['Bedroom sensor 75 %', 'Door sensor 1 %']],
+    ]);
+    // A real list after the plan, and not in the picture's label.
+    const list = $(card, '.room-coverage > ul');
+    expect(list.tagName).toBe('UL');
+    const plan = $(card, 'svg.plan');
+    expect(plan.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(plan.getAttribute('aria-label')).toBe(
+      'Plan of Flat. Seen by: Study sensor, Hall sensor, Bedroom sensor, Door sensor.',
+    );
+  });
+
+  it('says so for a room no sensor names or has seen', async () => {
+    const hall = {
+      id: 'room_hall',
+      name: 'Hall',
+      boxes: [{ x_from: 8, y_from: 0, x_to: 10, y_to: 5 }],
+    };
+    const card = await mountCoverage({}, { ...LAYOUT_COVERAGE, rooms: [...LAYOUT.rooms, hall] });
+    expect(rows(card).at(-1)).toEqual(['Hall: No sensor sees this room.', []]);
+  });
+
+  it('writes names as text, never as markup', async () => {
+    const sensors = LAYOUT_COVERAGE.sensors.map((s, i) => (i ? s : { ...s, name: '<b>x</b>' }));
+    const card = await mountCoverage({}, { ...LAYOUT_COVERAGE, sensors });
+    expect(rows(card)[0][1][0]).toBe('<b>x</b> 48 %');
+    expect($(card, '.room-coverage b')).toBeNull();
+  });
+
+  it('shows only the room of the option Room, with the cells drawn in it', async () => {
+    const card = await mountCoverage({ room: 'dev_study' });
+    // The hall sensor names no room and is not drawn, but saw into the study.
+    // The door sensor's block comes from a cell in the bedroom, which the
+    // room's picture leaves out, and so does its number.
+    expect(rows(card)).toEqual([
+      ['Study: 49 % so far seen', ['Study sensor 48 %', 'Hall sensor 1 %', 'Door sensor 0 %']],
+    ]);
+  });
+
+  it('speaks German', async () => {
+    const card = await mountCoverage({}, LAYOUT_COVERAGE, 'de');
+    expect(rows(card)[1][0]).toBe('Bedroom: 75 % bisher gesehen');
+    expect($(card, '.room-coverage p').textContent).toContain('bisher jemand gesehen');
+  });
+
+  it('is gone in the other views, and without rooms', async () => {
+    const card = await mountCoverage();
+    expect($(card, '.room-coverage')).not.toBeNull();
+    $(card, '.views button[data-view="heat_map"]').click();
+    await flush();
+    expect($(card, '.room-coverage')).toBeNull();
+    $(card, '.views button[data-view="live"]').click();
+    await flush();
+    expect($(card, '.room-coverage')).toBeNull();
+    $(card, '.views button[data-view="coverage"]').click();
+    await flush();
+    await flush();
+    expect($(card, '.room-coverage')).not.toBeNull();
+    document.body.replaceChildren();
+
+    const bare = await mountCoverage({}, { ...LAYOUT_COVERAGE, rooms: [] });
+    expect($(bare, '.room-coverage')).toBeNull();
+  });
+
+  it('has no list, only the sentence, with the heat map off or empty', async () => {
+    for (const [answer, sentence] of [
+      [HEAT_OFF, 'Reconfigure'],
+      [HEAT_EMPTY, 'Nothing has been collected yet.'],
+    ]) {
+      heatAnswer = answer;
+      const card = await mount({ floor: 'entry_flat', view: 'coverage' });
+      await flush();
+      connection.last.callback(LAYOUT_COVERAGE);
+      expect($(card, '.note').textContent).toContain(sentence);
+      expect($(card, '.room-coverage')).toBeNull();
+      document.body.replaceChildren();
+    }
   });
 });

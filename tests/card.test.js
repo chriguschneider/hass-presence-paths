@@ -20,6 +20,8 @@ import {
   FAN_M,
   coverageAriaText,
   coverageBlocks,
+  coverageByRoom,
+  coveragePercent,
   coveragePixels,
   durationText,
   fanPath,
@@ -37,6 +39,8 @@ import {
   nearRoom,
   percentile,
   ROOM_MARGIN_M,
+  roomCells,
+  roomCoverage,
   roomHeat,
   roomLayout,
   roomOfDevice,
@@ -51,9 +55,11 @@ import {
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
 import {
   HEAT,
+  HEAT_COVERAGE,
   HEAT_EMPTY,
   HEAT_OFF,
   LAYOUT,
+  LAYOUT_COVERAGE,
   STATE,
   STATE_UNKNOWN,
   stateWith,
@@ -352,6 +358,110 @@ describe('coverage blocks', () => {
     const { cellM, coverage: blocks } = coverageBlocks({ a: [[-1, 5]] }, 0.3);
     expect(cellM).toBeCloseTo(0.3);
     expect(blocks.a).toEqual([[-1, 5]]);
+  });
+});
+
+describe('coverage per room', () => {
+  const box = (x_from, y_from, x_to, y_to) => ({ x_from, y_from, x_to, y_to });
+  const room = (id, ...boxes) => ({ id, name: id, boxes });
+
+  it('gives half of a room seen by a sensor that saw one column of blocks', () => {
+    // 6 x 6 cells; the sensor's cell (1, 1) and (1, 4) make blocks (0, 0) and (0, 1).
+    const square = room('a', box(0, 0, 0.6, 0.6));
+    expect(roomCells(square, 0.1)).toHaveLength(36);
+    const result = roomCoverage({ s: [[1, 1], [1, 4]] }, 0.1, square, ['s']);
+    expect(result.all).toBe(0.5);
+    expect(result.sensors).toEqual({ s: 0.5 });
+  });
+
+  it('counts only the cells of an L-shaped room', () => {
+    const shape = room('l', box(0, 0, 0.6, 0.3), box(0, 0.3, 0.3, 0.6));
+    expect(roomCells(shape, 0.1)).toHaveLength(27);
+    // Block (1, 1) lies in the notch of the L: nothing of the room.
+    expect(roomCoverage({ s: [[4, 4]] }, 0.1, shape, ['s']).all).toBe(0);
+    expect(roomCoverage({ s: [[0, 0]] }, 0.1, shape, ['s']).all).toBeCloseTo(1 / 3);
+  });
+
+  it('counts a cell of overlapping boxes once', () => {
+    const overlap = room('o', box(0, 0, 0.6, 0.6), box(0.3, 0, 0.9, 0.6));
+    expect(roomCells(overlap, 0.1)).toHaveLength(54);
+    const result = roomCoverage({ s: [[0, 0], [0, 3]] }, 0.1, overlap, ['s']);
+    expect(result.all).toBeCloseTo(1 / 3);
+  });
+
+  it('works on negative coordinates', () => {
+    const west = room('w', box(-0.6, -0.3, 0, 0));
+    expect(roomCells(west, 0.1)).toHaveLength(18);
+    expect(roomCoverage({ s: [[-1, -1]] }, 0.1, west, ['s']).all).toBe(0.5);
+    expect(roomCoverage({ s: [[-1, -1], [-4, -2]] }, 0.1, west, ['s']).all).toBe(1);
+  });
+
+  it('counts a block across the edge of two rooms in both, as the picture draws it', () => {
+    const left = room('left', box(0, 0, 0.4, 0.3));
+    const right = room('right', box(0.4, 0, 0.9, 0.3));
+    // Cell (5, 0) lies in the right room; its block holds cells 3 to 5.
+    const coverage = { s: [[5, 0]] };
+    expect(roomCoverage(coverage, 0.1, left, ['s']).all).toBe(3 / 12);
+    expect(roomCoverage(coverage, 0.1, right, ['s']).all).toBe(6 / 15);
+  });
+
+  it('counts a cell seen by several sensors once in all', () => {
+    const square = room('a', box(0, 0, 0.6, 0.6));
+    const result = roomCoverage({ s: [[0, 0]], t: [[0, 0], [4, 4]] }, 0.1, square, ['s', 't']);
+    expect(result.sensors).toEqual({ s: 0.25, t: 0.5 });
+    expect(result.all).toBe(0.5);
+  });
+
+  it('gives nothing for a sensor it has no cells of, or a room without boxes', () => {
+    expect(roomCoverage({}, 0.1, room('a', box(0, 0, 1, 1)), ['s'])).toEqual({
+      all: 0,
+      sensors: { s: 0 },
+    });
+    expect(roomCoverage({ s: [[0, 0]] }, 0.1, room('none'), ['s']).all).toBe(0);
+  });
+
+  it('rounds down to whole per cent, and more than nothing to at least 1', () => {
+    expect(coveragePercent(0)).toBe(0);
+    expect(coveragePercent(0.004)).toBe(1);
+    expect(coveragePercent(0.999)).toBe(99);
+    expect(coveragePercent(1)).toBe(100);
+    expect(coveragePercent(0.29)).toBe(29);
+    expect(coveragePercent(0.72)).toBe(72);
+    expect(coveragePercent(999 / 1000)).toBe(99);
+  });
+
+  it('lists the sensors of each room, and one without rooms where it saw something', () => {
+    const rows = coverageByRoom(LAYOUT_COVERAGE, LAYOUT_COVERAGE.rooms, HEAT_COVERAGE.coverage, 0.1);
+    const text = rows.map(({ room, all, sensors }) => [
+      room.name,
+      coveragePercent(all),
+      sensors.map(({ sensor, share }) => [sensor.name, coveragePercent(share)]),
+    ]);
+    expect(text).toEqual([
+      [
+        'Study',
+        49,
+        [
+          ['Study sensor', 48],
+          ['Hall sensor', 1],
+          ['Door sensor', 1],
+        ],
+      ],
+      [
+        'Bedroom',
+        75,
+        [
+          ['Bedroom sensor', 75],
+          ['Door sensor', 1],
+        ],
+      ],
+    ]);
+  });
+
+  it('has no sensor for a room nobody names or saw into', () => {
+    const hall = room('room_hall', box(8, 0, 10, 5));
+    const [row] = coverageByRoom(LAYOUT_COVERAGE, [hall], HEAT_COVERAGE.coverage, 0.1);
+    expect(row.sensors).toEqual([]);
   });
 });
 

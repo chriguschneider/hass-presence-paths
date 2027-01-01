@@ -114,6 +114,12 @@ export const TEXTS = {
     coverage_3: 'by 3 or more',
     coverage_sensor: 'Seen by {sensor}',
     coverage_hint: 'Tap a sensor to see only what it sees.',
+    coverage_rooms:
+      'The part of the drawn area where somebody has been seen so far. ' +
+      'Nobody walks on furniture, so it stays below 100 %.',
+    coverage_room: '{room}: {percent} % so far seen',
+    coverage_room_sensor: '{sensor} {percent} %',
+    coverage_no_sensor: '{room}: No sensor sees this room.',
     heat_off: "The heat map is off: switch it on under the floor's Reconfigure.",
     heat_empty: 'Nothing has been collected yet.',
     heat_error: 'The heat map could not be loaded.',
@@ -167,6 +173,12 @@ export const TEXTS = {
     coverage_3: 'von 3 oder mehr',
     coverage_sensor: 'Von {sensor} gesehen',
     coverage_hint: 'Tippe auf einen Sensor, um nur zu sehen, was er sieht.',
+    coverage_rooms:
+      'Der Teil der gezeichneten Fläche, auf dem bisher jemand gesehen wurde. ' +
+      'Auf Möbeln geht niemand, darum bleibt er unter 100 %.',
+    coverage_room: '{room}: {percent} % bisher gesehen',
+    coverage_room_sensor: '{sensor} {percent} %',
+    coverage_no_sensor: '{room}: Kein Sensor sieht diesen Raum.',
     heat_off: 'Die Heatmap ist aus: Schalte sie beim Stockwerk unter Neu konfigurieren ein.',
     heat_empty: 'Es wurde noch nichts gesammelt.',
     heat_error: 'Die Heatmap konnte nicht geladen werden.',
@@ -702,6 +714,90 @@ export function coverageBlocks(coverage, cellM = CELL_M, blockM = COVERAGE_BLOCK
   return { cellM: factor * cellM, coverage: blocks };
 }
 
+/** The cells `[ix, iy]` of `cellM` whose middle lies in one of the room's boxes, each once. */
+export function roomCells(room, cellM = CELL_M) {
+  const cells = new Map();
+  for (const box of room?.boxes ?? []) {
+    const ixFrom = Math.floor(Math.min(box.x_from, box.x_to) / cellM);
+    const ixTo = Math.ceil(Math.max(box.x_from, box.x_to) / cellM);
+    const iyFrom = Math.floor(Math.min(box.y_from, box.y_to) / cellM);
+    const iyTo = Math.ceil(Math.max(box.y_from, box.y_to) / cellM);
+    for (let ix = ixFrom; ix <= ixTo; ix += 1) {
+      for (let iy = iyFrom; iy <= iyTo; iy += 1) {
+        if (inBox(box, (ix + 0.5) * cellM, (iy + 0.5) * cellM)) cells.set(`${ix},${iy}`, [ix, iy]);
+      }
+    }
+  }
+  return [...cells.values()];
+}
+
+/**
+ * How much of a room the sensors `sensorIds` have seen, as shares from 0 to
+ * 1: `all` for all of them together, `sensors` per id. A cell of the room
+ * counts as seen when it lies in a block coverageBlocks gives for the sensor,
+ * so the number and the coverage picture agree.
+ */
+export function roomCoverage(coverage, cellM, room, sensorIds) {
+  const c = cellM ?? CELL_M;
+  const wanted = Object.fromEntries(sensorIds.map((id) => [id, coverage?.[id] ?? []]));
+  const blocks = coverageBlocks(wanted, c);
+  const factor = Math.round(blocks.cellM / c);
+  const seen = sensorIds.map(
+    (id) => new Set(blocks.coverage[id].map(([bx, by]) => `${bx},${by}`)),
+  );
+  const counts = sensorIds.map(() => 0);
+  let any = 0;
+  const cells = roomCells(room, c);
+  for (const [ix, iy] of cells) {
+    const key = `${Math.floor(ix / factor)},${Math.floor(iy / factor)}`;
+    let hit = false;
+    seen.forEach((set, i) => {
+      if (set.has(key)) {
+        counts[i] += 1;
+        hit = true;
+      }
+    });
+    if (hit) any += 1;
+  }
+  const share = (n) => (cells.length ? n / cells.length : 0);
+  return {
+    all: share(any),
+    sensors: Object.fromEntries(sensorIds.map((id, i) => [id, share(counts[i])])),
+  };
+}
+
+/**
+ * A share as whole per cent, rounded down: 100 only when everything was
+ * seen, and at least 1 when anything was.
+ */
+export function coveragePercent(share) {
+  if (!(share > 0)) return 0;
+  // 0.29 * 100 is 28.999999999999996 in floating point.
+  return Math.max(1, Math.floor(share * 100 + EPS));
+}
+
+/**
+ * The coverage of each room, in the order of `rooms`: `{ room, all, sensors }`
+ * with `sensors` as `[{ sensor, share }]` in the order of the layout. A sensor
+ * counts in the rooms it names; one without rooms in every room in which it
+ * saw something. What a sensor saw in a room it does not name is left out:
+ * it is from before its rooms were chosen.
+ */
+export function coverageByRoom(layout, rooms, coverage, cellM = CELL_M) {
+  const sensors = layout?.sensors ?? [];
+  return (rooms ?? []).map((room) => {
+    const candidates = sensors.filter((s) => {
+      const named = s.rooms ?? [];
+      return !named.length || named.includes(room.id);
+    });
+    const result = roomCoverage(coverage, cellM, room, candidates.map((s) => s.id));
+    const listed = candidates
+      .filter((s) => (s.rooms ?? []).length || result.sensors[s.id] > 0)
+      .map((s) => ({ sensor: s, share: result.sensors[s.id] }));
+    return { room, all: result.all, sensors: listed };
+  });
+}
+
 /** A duration in the largest unit that fits: "45 s", "12 min", "3 h", "2 d". */
 export function durationText(texts, seconds) {
   // Rounded in the unit; a value that rounds up to the next unit takes it.
@@ -866,6 +962,11 @@ const STYLE = `
   .plan.quiet .floor-unknown, .plan.quiet .floor-mark { display: none; }
   .plan.coverage .sensor { cursor: pointer; }
   .plan.coverage .sensor.dimmed { opacity: 0.35; }
+  .room-coverage { margin-top: 8px; color: var(--secondary-text-color, #727272); font-size: 0.9em; }
+  .room-coverage p { margin: 0 0 4px; }
+  .room-coverage ul { margin: 0; padding-left: 20px; }
+  .room-coverage > ul { padding-left: 0; list-style: none; }
+  .room-coverage > ul > li > span { color: var(--primary-text-color, #212121); }
   .note { margin-top: 8px; }
   .note:empty { display: none; }
 `;
@@ -1250,6 +1351,9 @@ export class SillyWalksCard extends Base {
       body.appendChild(this._buildPlan(shown, heat));
       if (this._view === 'live') body.appendChild(this._buildLegend(texts));
       else if (heat) body.appendChild(this._buildHeatLegend(texts, heat));
+      if (this._view === 'coverage' && heat && shown.rooms?.length) {
+        body.appendChild(this._buildRoomCoverage(texts, shown, heat));
+      }
       this._heatAria =
         this._view === 'heat_map'
           ? heatAriaText(texts, shown, this._roomHeat())
@@ -1432,6 +1536,45 @@ export class SillyWalksCard extends Base {
     hint.className = 'row';
     legend.appendChild(hint);
     return legend;
+  }
+
+  /**
+   * Below the coverage plan: how much of each room shown was seen so far, and
+   * by which sensor. Sensors come from the whole layout, because one without
+   * rooms is not drawn in a room's plan but may have seen into the room.
+   */
+  _buildRoomCoverage(texts, shown, heat) {
+    const box = document.createElement('div');
+    box.className = 'room-coverage';
+    const intro = document.createElement('p');
+    intro.textContent = texts.coverage_rooms;
+    const list = document.createElement('ul');
+    const rows = coverageByRoom(this._layout, shown.rooms, heat.coverage, heat.cell_m ?? CELL_M);
+    for (const { room, all, sensors } of rows) {
+      const item = document.createElement('li');
+      item.dataset.room = room.id;
+      const head = document.createElement('span');
+      head.textContent = sensors.length
+        ? format(texts.coverage_room, { room: room.name, percent: coveragePercent(all) })
+        : format(texts.coverage_no_sensor, { room: room.name });
+      item.appendChild(head);
+      if (sensors.length) {
+        const inner = document.createElement('ul');
+        for (const { sensor, share } of sensors) {
+          const line = document.createElement('li');
+          line.dataset.sensor = sensor.id;
+          line.textContent = format(texts.coverage_room_sensor, {
+            sensor: sensor.name,
+            percent: coveragePercent(share),
+          });
+          inner.appendChild(line);
+        }
+        item.appendChild(inner);
+      }
+      list.appendChild(item);
+    }
+    box.append(intro, list);
+    return box;
   }
 
   /** The DOM of a layout, built once; a state only moves and recolours. */

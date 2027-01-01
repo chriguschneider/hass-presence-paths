@@ -108,6 +108,56 @@ export const HEAT = {
   },
 };
 
+/** Every cell of 0.1 m from (ixFrom, iyFrom) to (ixTo, iyTo), both included. */
+export function cellsIn(ixFrom, iyFrom, ixTo, iyTo) {
+  const cells = [];
+  for (let ix = ixFrom; ix <= ixTo; ix += 1) {
+    for (let iy = iyFrom; iy <= iyTo; iy += 1) cells.push([ix, iy]);
+  }
+  return cells;
+}
+
+/**
+ * The flat with two more sensors for the coverage per room, in this order:
+ * the study's, a hall sensor that names no room, the bedroom's, and one at
+ * the door between both rooms that names both.
+ */
+export const LAYOUT_COVERAGE = {
+  ...LAYOUT,
+  sensors: [
+    LAYOUT.sensors[0],
+    { id: 'sensor_hall', name: 'Hall sensor', x: 2, y: 5, heading: 270, rooms: [] },
+    LAYOUT.sensors[1],
+    {
+      id: 'sensor_door',
+      name: 'Door sensor',
+      x: 4,
+      y: 2.5,
+      heading: 0,
+      rooms: ['room_study', 'room_bedroom'],
+    },
+  ],
+};
+
+/**
+ * Coverage for LAYOUT_COVERAGE, in blocks of 3 cells. Study (40 x 50 cells):
+ * its sensor saw the lower 24 rows (960 cells, 48 %), the hall sensor one
+ * strip of 9 x 3 cells (27, 1 %), the door sensor one block of which one
+ * column of 3 cells lies in the study (1 %); together 990 cells, 49 %. The
+ * bedroom sensor's cell (30, 20) lies in the study, which it does not name.
+ * Bedroom (1600 cells): its sensor saw the lower box (1200, 75 %), the door
+ * sensor 6 cells of the upper box (1 %); together 1206 cells, 75 %.
+ */
+export const HEAT_COVERAGE = {
+  ...HEAT,
+  coverage: {
+    sensor_study: cellsIn(0, 0, 39, 23),
+    sensor_hall: cellsIn(0, 45, 8, 47),
+    sensor_bedroom: [[30, 20], ...cellsIn(40, 0, 79, 29)],
+    sensor_door: [[40, 30]],
+  },
+};
+
 /** The answer while the heat map is switched off. */
 export const HEAT_OFF = { enabled: false };
 
