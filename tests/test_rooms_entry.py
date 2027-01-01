@@ -48,6 +48,7 @@ from custom_components.silly_walks.const import (
     is_rooms_entry,
 )
 from custom_components.silly_walks.overview import floor_entries
+from custom_components.silly_walks.signal_rooms import SignalRooms
 
 from .test_coordinator import _setup
 from .test_model import floor, sensor
@@ -142,7 +143,8 @@ async def test_loads_reloads_unloads_alone(hass: HomeAssistant) -> None:
     assert _has_page(hass)
     # The card is for floors; this entry alone brings none.
     assert not _has_card(hass)
-    assert not hasattr(rooms, "runtime_data") or rooms.runtime_data is None
+    # Its own coordinator, not a floor's (#207).
+    assert isinstance(rooms.runtime_data, SignalRooms)
 
     assert await hass.config_entries.async_reload(rooms.entry_id)
     await hass.async_block_till_done()
@@ -327,6 +329,8 @@ async def test_diagnostics_hold_no_name(hass: HomeAssistant, hass_client) -> Non
             "options": {},
         },
         "subentries": {SUBENTRY_SIGNAL_ROOM: 2},
+        # Domains, roles and minutes; tests/test_signal_rooms.py checks them.
+        "rooms": result["rooms"],
         "unlisted_keys": [],
     }
     text = json.dumps(result)
@@ -341,7 +345,8 @@ async def test_diagnostics_hold_no_name(hass: HomeAssistant, hass_client) -> Non
         "guest_room",
         "storage_room",
         "balcony",
-        "binary_sensor",
+        # The domain of a signal is shown (#207), its entity id is not.
+        "binary_sensor.kitchen",
         *(subentry.subentry_id for subentry in rooms.subentries.values()),
     ):
         assert secret not in text, secret

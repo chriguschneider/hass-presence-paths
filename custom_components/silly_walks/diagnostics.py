@@ -74,6 +74,7 @@ from .const import (
     is_rooms_entry,
 )
 from .coordinator import IntegrationConfigEntry
+from .signal_rooms import SignalRooms
 
 TO_REDACT = {
     CONF_API_KEY,
@@ -206,12 +207,14 @@ ROOMS_RULES: Rules = {
     CONF_HIDDEN_AREAS: _count,
     CONF_OUTDOOR_AREAS: _count,
 }
-# The data of a room from signals is never shown, only how many rooms there are.
+# The data of a room from signals is never shown as stored: only how many rooms
+# there are and, under "rooms", what `SignalRooms.diagnostics` tells.
 SIGNAL_ROOM_KEYS = (CONF_AREA, CONF_SIGNALS)
 
 
 def _rooms_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
     unlisted: list[str] = []
+    rooms = getattr(entry, "runtime_data", None)
     subentries = Counter(
         subentry.subentry_type for subentry in entry.subentries.values()
     )
@@ -225,6 +228,11 @@ def _rooms_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
                 "options": {key: REDACTED for key in entry.options},
             },
             "subentries": dict(sorted(subentries.items())),
+            # Per room the domains, roles and minutes of its signals, and its
+            # state; no name, area or entity id.
+            "rooms": (
+                rooms.diagnostics() if isinstance(rooms, SignalRooms) else None
+            ),
             "unlisted_keys": sorted(set(unlisted)),
         },
         TO_REDACT,

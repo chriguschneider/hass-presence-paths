@@ -308,6 +308,18 @@ def test_stuck_after_24_hours() -> None:
     assert (state.occupied, state.reason) == (False, Reason.QUIET)
 
 
+def test_signals_tell_counts_stuck_and_missing() -> None:
+    room = _stuck_room()
+    room.set(T0, "c", None)  # not a signal of this room: ignored
+    states = room.signals(T0 + 1)
+    assert (states["a"].counts, states["a"].stuck) == (True, False)
+    assert (states["b"].counts, states["b"].missing) == (False, False)
+    later = room.signals(T0 + STUCK_AFTER_S)
+    assert (later["a"].counts, later["a"].stuck) == (False, True)
+    room.set(T0 + STUCK_AFTER_S, "b", None)
+    assert room.signals(T0 + STUCK_AFTER_S)["b"].missing
+
+
 def test_stuck_is_no_detector_for_empty() -> None:
     room = _room(_sig("a", "binary_sensor", "motion"))
     room.set(T0, "a", True)
