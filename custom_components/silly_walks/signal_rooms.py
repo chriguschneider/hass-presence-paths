@@ -14,13 +14,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+    ConfigSubentry,
+)
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -30,6 +37,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .areas import area_of
 from .binary_sensor import OccupiedBinarySensor
 from .const import (
     CONF_AREA,
@@ -37,6 +45,7 @@ from .const import (
     DOMAIN,
     ROOMS_UNIQUE_ID,
     SUBENTRY_SIGNAL_ROOM,
+    is_rooms_entry,
 )
 from .coordinator import SAVE_DELAY_S, SNAPSHOT_MAX_AGE_S, storage_key
 from .engine.signals import (
@@ -52,6 +61,7 @@ from .engine.signals import (
     value_of,
 )
 from .entity import MODEL_ROOM, SECTION_ROOMS, device_fields
+from .model import FloorModel, build
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -190,6 +200,94 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def _occupied_id(subject_id: str) -> str:
+    return f"{subject_id}_occupied"
+
+
+def claimed_areas(hass: HomeAssistant) -> set[str]:
+    """The areas the drawn rooms of every floor claim (ADR-0012).
+
+    From the configuration, not from what is loaded: a floor that is switched
+    off, not yet set up or just reloading still claims its areas, so the area's
+    entity is never made twice, whatever loads first.
+    """
+    claimed: set[str] = set()
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if is_rooms_entry(entry):
+            continue
+        for room in build(entry).rooms:
+            area = area_of(hass, entry.entry_id, room.id, room.name)
+            if area is not None:
+                claimed.add(area.id)
+    return claimed
+
+
+async def async_take_over(
+    hass: HomeAssistant, entry: ConfigEntry, model: FloorModel
+) -> None:
+    """Move the *Occupied* of an area to the drawn room that claims it.
+
+    Called at the setup of a floor, after its devices and before its
+    platforms: the platform then finds the moved registry entry, so entity id,
+    name, area and history stay (ADR-0012). A drawn room that has its own
+    *Occupied* keeps it; nothing moves.
+    """
+    rooms_entry = hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, ROOMS_UNIQUE_ID
+    )
+    if rooms_entry is None:
+        return
+    by_area = {
+        subentry.data.get(CONF_AREA): subentry.subentry_id
+        for subentry in rooms_entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_SIGNAL_ROOM
+    }
+    rooms = rooms_of(hass)
+    if rooms is not None:
+        # Its entity objects of claimed areas go first: a registry entry must
+        # not change under a running entity.
+        await rooms.async_claims_changed()
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    for room in model.rooms:
+        area = area_of(hass, entry.entry_id, room.id, room.name)
+        if area is None or area.id not in by_area:
+            continue
+        signal_id = by_area[area.id]
+        entity_id = entities.async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, _occupied_id(signal_id)
+        )
+        if entity_id is None or entities.async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, _occupied_id(room.id)
+        ):
+            continue
+        device = devices.async_get_device_by_identifier(
+            (DOMAIN, room.id), entry.entry_id
+        )
+        if device is None:
+            continue
+        registered = entities.async_get(entity_id)
+        assert registered is not None
+        area_id = registered.area_id
+        if area_id is None and device.area_id != area.id:
+            # It followed the area's device; the drawn room's is elsewhere.
+            area_id = area.id
+        entities.async_update_entity(
+            entity_id,
+            new_unique_id=_occupied_id(room.id),
+            config_entry_id=entry.entry_id,
+            config_subentry_id=room.id,
+            device_id=device.id,
+            area_id=area_id,
+        )
+        old = devices.async_get_device_by_identifier(
+            (DOMAIN, signal_id), rooms_entry.entry_id
+        )
+        if old is not None:
+            devices.async_remove_device(old.id)
+        _LOGGER.debug("A drawn room took over the entity of its area")
+
+
 class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
     """Follows the signals of every room of the "Rooms" entry.
 
@@ -229,6 +327,9 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         self._views: dict[str, RoomView] = {}
         self._add_entities: AddConfigEntryEntitiesCallback | None = None
         self._added: set[str] = set()
+        self._entities: dict[str, OccupiedBinarySensor] = {}
+        # Areas a drawn room claims: followed, but without an entity here.
+        self._claimed: set[str] = set()
         # Old entity id -> new, until the rooms that had it are rebuilt.
         self._renamed: dict[str, str] = {}
         self._unsub_states: Callable[[], None] | None = None
@@ -245,6 +346,7 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
     async def async_start(self) -> None:
         """Build every room, listen to its signals and the registries, step."""
         now = dt_util.utcnow().timestamp()
+        self._claimed = claimed_areas(self.hass)
         for subentry in self._signal_subentries().values():
             stored = parse_signals(subentry.data)
             if not stored:
@@ -269,6 +371,11 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         self._unsubs.append(
             self.hass.bus.async_listen(
                 er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_entity_registry
+            )
+        )
+        self._unsubs.append(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_changed
             )
         )
         self._unsub_stop = self.hass.bus.async_listen_once(
@@ -315,12 +422,38 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         if self._add_entities is None or subentry_id in self._added:
             return
         room = self._rooms[subentry_id]
+        if room.area_id in self._claimed:
+            # The drawn room shows it; the signals only hold (ADR-0012).
+            return
         self._update_device(room)
         self._added.add(subentry_id)
-        self._add_entities(
-            [OccupiedBinarySensor(self, subentry_id, room.title, SECTION_ROOMS)],
-            config_subentry_id=subentry_id,
-        )
+        entity = OccupiedBinarySensor(self, subentry_id, room.title, SECTION_ROOMS)
+        self._entities[subentry_id] = entity
+        self._add_entities([entity], config_subentry_id=subentry_id)
+
+    async def async_claims_changed(self) -> None:
+        """Look again which areas a drawn room claims: release the entity
+        object of one that is claimed now, add the entity of one that is not
+        any more. The registry entry of a released one stays for the move."""
+        if not self._running:
+            return
+        self._claimed = claimed_areas(self.hass)
+        for subentry_id, room in list(self._rooms.items()):
+            if room.area_id not in self._claimed:
+                self._ensure_entity(subentry_id)
+                continue
+            self._added.discard(subentry_id)
+            entity = self._entities.pop(subentry_id, None)
+            if entity is not None and entity.hass is not None:
+                await entity.async_remove(force_remove=True)
+
+    @callback
+    def _on_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        # A removed floor frees its areas only after its entities left the
+        # registry, which is when this is sent; setup and unload call
+        # `async_claims_changed` themselves.
+        if change is ConfigEntryChange.REMOVED and not is_rooms_entry(entry):
+            self.hass.async_create_task(self.async_claims_changed())
 
     def _update_device(self, room: _Room) -> None:
         """The room's device, named after its area and put into it."""
@@ -344,6 +477,7 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
 
     def _remove_entity(self, subentry_id: str) -> None:
         self._added.discard(subentry_id)
+        self._entities.pop(subentry_id, None)
         entities = er.async_get(self.hass)
         entity_id = entities.async_get_entity_id(
             Platform.BINARY_SENSOR, DOMAIN, f"{subentry_id}_occupied"

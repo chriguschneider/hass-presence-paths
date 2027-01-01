@@ -35,6 +35,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .areas import area_of
 from .const import (
     CONF_DOOR,
     CONF_GUESTS,
@@ -517,6 +518,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             offline=offline,
             door_closed=self._door(now),
             waiting=waiting,
+            held=self._held(),
         )
         state = self.engine.step(
             step.now,
@@ -526,6 +528,7 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             offline=step.offline,
             door_closed=step.door_closed,
             waiting=step.waiting,
+            held=step.held,
         )
         self._last_state = state
         self._last_offline = offline
@@ -547,6 +550,27 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ):
             self.async_set_updated_data(data)
         self._schedule_save()
+
+    def _held(self) -> frozenset[str]:
+        """The drawn rooms whose area's signals hold them (ADR-0012).
+
+        Read in every step, so saved signals apply without a reload.
+        """
+        if not self.model.rooms:
+            return frozenset()
+        # Imported here: signal_rooms builds on this module.
+        from .signal_rooms import rooms_of
+
+        rooms = rooms_of(self.hass)
+        if rooms is None:
+            return frozenset()
+        entry_id = self.config_entry.entry_id
+        held: set[str] = set()
+        for room in self.model.rooms:
+            area = area_of(self.hass, entry_id, room.id, room.name)
+            if area is not None and rooms.holding(area.id):
+                held.add(room.id)
+        return frozenset(held)
 
     def _offline(self, now: float) -> frozenset[str]:
         offline = set(self.model.offline)

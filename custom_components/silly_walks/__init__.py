@@ -31,7 +31,7 @@ from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
 from .setup_commands import async_setup_setup_commands
-from .signal_rooms import SignalRooms, rooms_store
+from .signal_rooms import SignalRooms, async_take_over, rooms_of, rooms_store
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,6 +102,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
 
         entry.async_on_unload(entry.add_update_listener(_async_update_listener))
         create_devices(hass, entry)
+        # Before the platforms, so the drawn room finds the area's entity.
+        await async_take_over(hass, entry, model)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         # Home Assistant never unloads an entry whose setup failed: without
@@ -132,6 +134,11 @@ async def async_unload_entry(
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.coordinator.async_stop()
+        # A drawn room removed from this floor frees its area: the area makes
+        # its entity again (ADR-0012).
+        rooms = rooms_of(hass)
+        if rooms is not None:
+            await rooms.async_claims_changed()
     return unloaded
 
 
