@@ -30,6 +30,7 @@ from .entity import create_devices
 from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
+from .setup_commands import async_setup_setup_commands
 from .signal_rooms import SignalRooms, rooms_store
 from .websocket import async_setup_websocket
 
@@ -56,6 +57,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
     async_setup_websocket(hass)
     async_setup_overview(hass)
+    async_setup_setup_commands(hass)
     return True
 
 
