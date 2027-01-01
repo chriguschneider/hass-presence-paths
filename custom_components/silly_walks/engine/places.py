@@ -141,6 +141,7 @@ class Place:
         self._new = new
         # Start of the quiet time that empties a new place.
         self._new_from: float | None = None
+        self._covering = config.sensors
         if snapshot is not None:
             self._restore(snapshot)
 
@@ -197,16 +198,20 @@ class Place:
         witness: bool = False,
         offline: Collection[str] = (),
         waiting: Collection[str] = (),
+        covering: Collection[str] | None = None,
     ) -> PlaceState:
         """Update with the tracks of one step and return what is published.
 
         `home` is the number of people at home, None when unknown. `offline`
         are the ids of the sensors that count as offline now, `waiting` those
         that have not connected since the start (a sensor in both is offline).
-        Counting stops only while all sensors of the place are offline; while
-        one is waiting the place is not published as empty.
+        `covering` are the sensors that cover the place now (`coverage.py`),
+        by default all of its own. Counting stops only while all covering
+        sensors are offline; while one is waiting the place is not published
+        as empty.
         """
-        sensors = self.config.sensors
+        sensors = self.config.sensors if covering is None else frozenset(covering)
+        self._covering = sensors
         offline = frozenset(offline)
         waiting = frozenset(waiting) - offline
         if offline:
@@ -373,7 +378,7 @@ class Place:
         """
         if not self._is_new():
             return
-        if self._new_from is None or inside or witness or self.config.sensors & waiting:
+        if self._new_from is None or inside or witness or self._covering & waiting:
             self._new_from = now
         quiet = min(NEW_PLACE_EMPTY_S, self.config.exit_after_s)
         if now - self._new_from >= quiet:
@@ -420,7 +425,7 @@ class Place:
                 return self._state(
                     now, self._held_count, True, self._occupied_reason(now, witness)
                 )
-            if self.config.sensors & waiting:
+            if self._covering & waiting:
                 # A sensor that has not answered yet may see someone inside.
                 return self._publish_offline(now, tracks, waiting, witness)
             return self._state(now, 0, False, self._empty_reason)

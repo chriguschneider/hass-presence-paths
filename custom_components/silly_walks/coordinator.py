@@ -590,8 +590,9 @@ class IntegrationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "reason": place.reason.value,
                     "since": place.since,
                     "last_seen": place.last_seen,
+                    # Only the sensors that cover the place (docs/engine.md).
                     "sensors_missing": self._sensors_missing(
-                        places[place_id].sensors if place_id in places else (),
+                        self.engine.covering(place_id) if place_id in places else (),
                         missing,
                     ),
                 }

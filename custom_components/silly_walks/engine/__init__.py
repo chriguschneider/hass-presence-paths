@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from .coverage import Coverage, setup_hash
 from .floor import Floor, FloorConfig, FloorState
 from .fusion import fuse
 from .geometry import Sighting, to_plan
@@ -46,8 +47,9 @@ class Step:
 class Engine:
     """Geometry, fusion, tracks, places and floor in one step (docs/engine.md).
 
-    A place without `sensors` is covered by every sensor of the floor. When
-    one fails the others go on; only with none available is it unknown
+    A place without `sensors` is looked at by every sensor of the floor. Of
+    these, those that really see it cover it (`coverage.py`). When one fails
+    the others go on; only with no covering one available is it unknown
     (ADR-0004, amendment of 2026-12-31).
     """
 
@@ -69,12 +71,26 @@ class Engine:
         all_sensors = frozenset(config.sensors)
         self._tracker = Tracker()
         self._places: dict[str, Place] = {}
+        self._cover: dict[str, Coverage] = {}
+        room_boxes = {room.id: room.boxes for room in config.rooms}
         for place in config.places:
             if not place.sensors:
                 place = replace(place, sensors=all_sensors)
             saved_place = saved_places.get(place.id)
             if not isinstance(saved_place, Mapping):
                 saved_place = None
+            own = {
+                sid: config.sensors[sid]
+                for sid in place.sensors
+                if sid in config.sensors
+            }
+            setup = setup_hash(place.box, own, room_boxes.get(place.room, ()))
+            self._cover[place.id] = Coverage(
+                place.box,
+                place.sensors,
+                setup,
+                saved_place.get("cover") if saved_place is not None else None,
+            )
             self._places[place.id] = Place(
                 place,
                 saved_place,
@@ -110,11 +126,15 @@ class Engine:
         """
         cfg = self.config
         rooms = {room.id: room.distance for room in cfg.rooms}
-        points = fuse(to_plan(sightings, cfg.sensors, cfg.box, rooms))
-        tracks = tuple(self._tracker.step(now, points))
+        on_plan = to_plan(sightings, cfg.sensors, cfg.box, rooms)
         offline = frozenset(offline)
         # A sensor that is offline is not waiting any more.
         waiting = frozenset(waiting) - offline
+        missing = offline | waiting
+        for cover in self._cover.values():
+            cover.count(on_plan, missing)
+        points = fuse(on_plan)
+        tracks = tuple(self._tracker.step(now, points))
         places = {
             pid: place.step(
                 now,
@@ -123,6 +143,7 @@ class Engine:
                 witness=pid in witnesses,
                 offline=offline,
                 waiting=waiting,
+                covering=self._cover[pid].covering(),
             )
             for pid, place in self._places.items()
         }
@@ -144,6 +165,10 @@ class Engine:
         )
         return EngineState(floor, places, tracks, room_states)
 
+    def covering(self, place_id: str) -> frozenset[str]:
+        """The ids of the sensors that cover a place now (`coverage.py`)."""
+        return self._cover[place_id].covering()
+
     def snapshot(self) -> dict[str, Any]:
         """Plain JSON types to restore after a restart. Never a position.
 
@@ -151,7 +176,10 @@ class Engine:
         """
         out: dict[str, Any] = {
             "floor": self._floor.snapshot(),
-            "places": {pid: p.snapshot() for pid, p in self._places.items()},
+            "places": {
+                pid: {**p.snapshot(), "cover": self._cover[pid].snapshot()}
+                for pid, p in self._places.items()
+            },
         }
         if self.config.rooms:
             out["rooms"] = self._rooms.snapshot()
