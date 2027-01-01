@@ -132,7 +132,7 @@
         },
         "details": {
           "title": "The place",
-          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. With the floor's people set, it also empties when nobody is home, or when everyone at home is seen elsewhere. A new place is unknown for up to 10 minutes, until its sensors have seen that nobody is inside.",
+          "description": "Metres as on a plan seen from above: x to the right, y up. A place stays occupied until everyone is seen leaving it or the emergency exit time has passed. With the floor's people set, it also empties when nobody is home, or when everyone at home is seen elsewhere. A new place is unknown for up to 10 minutes, until its sensors have seen that nobody is inside. The place belongs to the room it lies in, and the sensors that see this room cover it: when one fails, the others go on, and without any the place is unknown.",
           "data": {
             "name": "Name",
             "kind": "Kind",
@@ -141,14 +141,12 @@
             "x_to": "x to",
             "y_to": "y to",
             "capacity": "People who fit",
-            "sensors": "Sensors that cover it",
             "witnesses": "Witnesses",
             "exit_after": "Emergency exit time"
           },
           "data_description": {
             "kind": "Changing the kind keeps the values in this form. Values equal to the kind's defaults follow the kind if its defaults improve.",
             "capacity": "How many people the place counts at most, from 1 to 6.",
-            "sensors": "The place is unknown when none of these sensors is available; when one fails, the others go on.",
             "witnesses": "Entities that are on while someone is still there, such as steam or a PC in use. While one is on, the place is not emptied by a path out, by everyone being seen elsewhere or by the emergency exit time; only nobody being home still empties it. A witness never makes a place occupied.",
             "exit_after": "The place becomes empty when nobody was seen inside and no witness was on for this long."
           },
@@ -171,16 +169,21 @@
         "outside_floor": {
           "title": "Outside the floor",
           "description": "The box of {place} is not completely inside the floor's box. Sightings outside the floor's box are dropped, so that part of the place never sees anybody. Submit to save it anyway, or close this dialog to save nothing."
+        },
+        "across_rooms": {
+          "title": "Across rooms",
+          "description": "The box of {place} is not completely inside one room. It belongs to {room}, the room that covers most of it, and the sensors that see {room} cover it. Submit to save it anyway, or close this dialog to save nothing."
         }
       },
       "error": {
         "box_incomplete": "Fill in all four values of the box.",
         "box_no_area": "The box has no area: from and to must differ for x and for y.",
-        "no_sensor": "Choose at least one sensor.",
         "no_exit_time": "A place needs an emergency exit time longer than 0.",
-        "stay_longer_than_window": "The stay cannot be longer than the time it lies within."
+        "stay_longer_than_window": "The stay cannot be longer than the time it lies within.",
+        "not_in_a_room": "The box lies in no room. Move it into a room, or draw the room first."
       },
       "abort": {
+        "no_rooms": "Add a room to this floor first. A place lies in a room and is covered by the sensors that see it.",
         "no_sensors": "Add a sensor to this floor first.",
         "reconfigure_successful": "The place was changed."
       }

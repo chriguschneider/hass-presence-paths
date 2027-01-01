@@ -75,7 +75,8 @@ places that never fill.
 1. *Add place*, kind *Other*. Name it "Test" and give it a box of 1 x 1 m
    around a spot on the floor that the sensor sees, a little to one side of
    where it looks. In the study: `x` 1 to 2, `y` 1 to 2, around the spot
-   1.5, 1.5. Choose only the sensor you check.
+   1.5, 1.5. The spot must lie in a room (see *Rooms* below), and only the
+   sensor you check should name that room.
 2. Stand on the spot for 15 seconds. *Test Occupied* turns on after about
    5 seconds.
 3. Walk out of the room. About 20 seconds later it is off again, with the
@@ -134,8 +135,9 @@ value can be changed there:
   1 x 1 m. For a bed the whole mattress: lying people are reported towards
   the foot of the bed, so do not cut it short there. For a shower the tray.
 - **People who fit:** how many the place counts at most, 1 to 6.
-- **Sensors that cover it:** only the sensors that see it. When one of them is
-  offline the others go on; the place is unknown only while all are offline.
+- **Sensors:** not chosen here. The place belongs to the room it lies in, and
+  the sensors that see this room cover it. When one of them is offline the
+  others go on; the place is unknown only while all are offline.
 - **Witnesses:** a `binary_sensor`, `input_boolean` or `switch` that is on
   while someone is still there: a PC in use, a seat sensor, steam in the
   shower (a humidity threshold as a binary sensor). A witness keeps the place

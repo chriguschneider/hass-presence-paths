@@ -80,7 +80,15 @@ from .const import (
     SUBENTRY_SENSOR,
     WITNESS_DOMAINS,
 )
-from .model import kind_defaults, place_data, place_values
+from .model import (
+    Room,
+    is_inside,
+    kind_defaults,
+    place_data,
+    place_values,
+    room_of,
+    to_box,
+)
 from .sources.shelly import (
     AuthenticationRequired,
     CannotConnect,
@@ -516,35 +524,53 @@ def rooms_overlapping(
     return found
 
 
+def _floor_rooms(entry: ConfigEntry) -> list[Room]:
+    """The rooms of a floor as the model reads them; broken ones are left out."""
+    rooms: list[Room] = []
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_ROOM:
+            continue
+        try:
+            boxes = tuple(to_box(box) for box in subentry.data[CONF_BOXES])
+        except KeyError, TypeError, ValueError:
+            continue  # model.py reports it as a repair already.
+        if boxes:
+            rooms.append(Room(subentry.subentry_id, subentry.title, boxes))
+    return rooms
+
+
 class PlaceSubentryFlow(ConfigSubentryFlow):
     """Add or change one place of a floor.
 
     A place stores its kind and only the times that differ from the kind's
     defaults (`model.place_data`). Changing the kind keeps the times shown.
+
+    The place belongs to the room it lies in and is covered by the sensors
+    that see that room (ADR-0008); neither is stored. Sensors stored by an
+    older place are kept untouched.
     """
 
     def __init__(self) -> None:
         self._values: dict[str, Any] = {}
         self._pending: tuple[str, dict[str, Any]] | None = None
+        self._room: str = ""
 
-    def _sensor_options(self) -> list[SelectOptionDict]:
-        return [
-            SelectOptionDict(value=subentry.subentry_id, label=subentry.title)
+    def _has_subentry(self, subentry_type: str) -> bool:
+        return any(
+            subentry.subentry_type == subentry_type
             for subentry in self._get_entry().subentries.values()
-            if subentry.subentry_type == SUBENTRY_SENSOR
-        ]
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        options = self._sensor_options()
-        if not options:
+        if not self._has_subentry(SUBENTRY_ROOM):
+            return self.async_abort(reason="no_rooms")
+        if not self._has_subentry(SUBENTRY_SENSOR):
             return self.async_abort(reason="no_sensors")
         if user_input is not None:
             kind = user_input[CONF_KIND]
             values = {**kind_defaults(kind), CONF_KIND: kind}
-            if len(options) == 1:
-                values[CONF_SENSORS] = [options[0]["value"]]
             self._values = self._form_values(values)
             return await self.async_step_details()
         schema = vol.Schema(
@@ -563,8 +589,6 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        if not self._sensor_options():
-            return self.async_abort(reason="no_sensors")
         subentry = self._get_reconfigure_subentry()
         values = place_values(subentry.data)
         self._values = self._form_values({**values, **values[CONF_BOX]}, subentry.title)
@@ -574,7 +598,6 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         self, values: Mapping[str, Any], name: str | None = None
     ) -> dict[str, Any]:
         """Stored values (or a kind's defaults) as the form shows them."""
-        existing = {option["value"] for option in self._sensor_options()}
         form: dict[str, Any] = {
             key: values[key] for key in (*BOX_FIELDS, CONF_CAPACITY) if key in values
         }
@@ -583,8 +606,6 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         # A place stored before kinds were stored has none: the user picks one.
         if values.get(CONF_KIND) in PLACE_KIND_DEFAULTS:
             form[CONF_KIND] = values[CONF_KIND]
-        # A removed sensor is not offered any more; the user picks another.
-        form[CONF_SENSORS] = [s for s in values.get(CONF_SENSORS, []) if s in existing]
         form[CONF_WITNESSES] = list(values.get(CONF_WITNESSES, []))
         form[CONF_EXIT_AFTER] = _duration(values[CONF_EXIT_AFTER_S])
         form[CONF_ADVANCED] = {key: values[key] for key in _ADVANCED}
@@ -600,9 +621,6 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                     NumberSelectorConfig(
                         mode=NumberSelectorMode.BOX, min=1, max=CAPACITY_MAX, step=1
                     )
-                ),
-                vol.Required(CONF_SENSORS): SelectSelector(
-                    SelectSelectorConfig(options=self._sensor_options(), multiple=True)
                 ),
                 vol.Optional(CONF_WITNESSES): EntitySelector(
                     EntitySelectorConfig(domain=list(WITNESS_DOMAINS), multiple=True)
@@ -634,9 +652,6 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                 data[CONF_BOX] = parse_box(user_input)
             except BoxError as err:
                 errors["base"] = str(err)
-            sensors = list(user_input.get(CONF_SENSORS) or [])
-            if not sensors:
-                errors[CONF_SENSORS] = "no_sensor"
             exit_after_s = cv.time_period_dict(
                 user_input[CONF_EXIT_AFTER]
             ).total_seconds()
@@ -647,11 +662,24 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
             enter_window_s = int(advanced[CONF_ENTER_WINDOW_S])
             if enter_s > enter_window_s:
                 errors["base"] = "stay_longer_than_window"
+            room: Room | None = None
             if not errors:
+                rooms = _floor_rooms(self._get_entry())
+                # A floor without rooms checks none (ADR-0008).
+                if rooms:
+                    room = room_of(to_box(data[CONF_BOX]), rooms)
+                    if room is None:
+                        errors["base"] = "not_in_a_room"
+            if not errors:
+                if self.source == SOURCE_RECONFIGURE:
+                    stored = self._get_reconfigure_subentry().data
+                    # A place from before rooms keeps its sensors as stored,
+                    # removed ones included: they keep it unknown (model.py).
+                    if CONF_SENSORS in stored:
+                        data[CONF_SENSORS] = stored[CONF_SENSORS]
                 data.update(
                     {
                         CONF_CAPACITY: int(user_input[CONF_CAPACITY]),
-                        CONF_SENSORS: sensors,
                         CONF_WITNESSES: list(user_input.get(CONF_WITNESSES) or []),
                         CONF_EXIT_AFTER_S: exit_after_s,
                         CONF_ENTER_S: enter_s,
@@ -661,16 +689,37 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
                 )
                 name = user_input[CONF_NAME]
                 self._pending = (name, place_data(user_input[CONF_KIND], data))
-                floor_box = self._get_entry().data.get(CONF_FLOOR_BOX)
-                if floor_box and places_outside(floor_box, [(name, data[CONF_BOX])]):
-                    return await self.async_step_outside_floor()
-                return self._async_save()
+                if room is not None and not is_inside(to_box(data[CONF_BOX]), room):
+                    self._room = room.name
+                    return await self.async_step_across_rooms()
+                return await self._async_check_floor()
         return self.async_show_form(
             step_id="details",
             data_schema=self.add_suggested_values_to_schema(
                 self._schema(), self._values
             ),
             errors=errors,
+        )
+
+    async def _async_check_floor(self) -> SubentryFlowResult:
+        assert self._pending is not None
+        name, data = self._pending
+        floor_box = self._get_entry().data.get(CONF_FLOOR_BOX)
+        if floor_box and places_outside(floor_box, [(name, data[CONF_BOX])]):
+            return await self.async_step_outside_floor()
+        return self._async_save()
+
+    async def async_step_across_rooms(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Warn that the box is not completely in its room; saving is allowed."""
+        if user_input is not None:
+            return await self._async_check_floor()
+        assert self._pending is not None
+        return self.async_show_form(
+            step_id="across_rooms",
+            data_schema=vol.Schema({}),
+            description_placeholders={"place": self._pending[0], "room": self._room},
         )
 
     async def async_step_outside_floor(

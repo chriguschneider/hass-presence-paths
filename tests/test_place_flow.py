@@ -1,4 +1,5 @@
-"""Places are subentries of a floor: add, change, the errors, a removed sensor."""
+"""Places are subentries of a floor: add, change, the errors, rooms, a removed
+sensor."""
 
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from custom_components.silly_walks.const import (
     CONF_FLOOR_BOX,
     CONF_KIND,
     CONF_RELEASE_DELAY_S,
+    CONF_ROOMS,
     CONF_SENSORS,
     CONF_WITNESSES,
     CONF_X_FROM,
@@ -41,7 +43,7 @@ from custom_components.silly_walks.const import (
 )
 from custom_components.silly_walks.model import build
 
-from .test_model import _box, floor, place, sensor
+from .test_model import _box, floor, place, room, sensor
 
 
 def _kind_place(subentry_id: str, title: str, kind: str, **data: Any):
@@ -54,16 +56,17 @@ def _kind_place(subentry_id: str, title: str, kind: str, **data: Any):
 
 
 BOX = {CONF_X_FROM: 3.0, CONF_Y_FROM: 2.0, CONF_X_TO: 4.0, CONF_Y_TO: 3.0}
+# The study, around BOX.
+STUDY = room("study_room", "Study", [_box(0.0, 0.0, 8.0, 6.0)])
 
 
 def _form(**changes: Any) -> dict[str, Any]:
-    """What the details form sends for a desk covered by the study sensor."""
+    """What the details form sends for a desk in the study."""
     return {
         CONF_NAME: "Desk",
         CONF_KIND: "desk",
         **BOX,
         CONF_CAPACITY: 1,
-        CONF_SENSORS: ["study"],
         CONF_EXIT_AFTER: {"hours": 0, "minutes": 15, "seconds": 0},
         CONF_ADVANCED: {
             CONF_ENTER_S: 15,
@@ -83,7 +86,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> MockConfigEntry
 @pytest.fixture
 async def two_sensors(hass: HomeAssistant, mock_upstream) -> MockConfigEntry:
     return await _setup(
-        hass, floor(hass, sensor("study", "Study"), sensor("hall", "Hall"))
+        hass, floor(hass, STUDY, sensor("study", "Study"), sensor("hall", "Hall"))
     )
 
 
@@ -155,8 +158,7 @@ async def test_add_each_kind(
         CONF_ENTER_WINDOW_S: window_s,
         CONF_RELEASE_DELAY_S: release_s,
     }
-    # With two sensors on the floor the user picks.
-    assert suggested[CONF_SENSORS] == []
+    assert CONF_SENSORS not in suggested
 
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
@@ -165,7 +167,6 @@ async def test_add_each_kind(
             CONF_KIND: kind,
             **BOX,
             CONF_CAPACITY: suggested[CONF_CAPACITY],
-            CONF_SENSORS: ["study", "hall"],
             CONF_WITNESSES: ["binary_sensor.steam", "input_boolean.reading"],
             CONF_EXIT_AFTER: suggested[CONF_EXIT_AFTER],
             CONF_ADVANCED: suggested[CONF_ADVANCED],
@@ -182,7 +183,6 @@ async def test_add_each_kind(
         CONF_KIND: kind,
         CONF_BOX: BOX,
         CONF_CAPACITY: capacity,
-        CONF_SENSORS: ["study", "hall"],
         CONF_WITNESSES: ["binary_sensor.steam", "input_boolean.reading"],
     }
     # The model fills them in again.
@@ -193,6 +193,9 @@ async def test_add_each_kind(
     assert config.exit_after_s == hours * 3600 + minutes * 60
     assert (config.enter_s, config.enter_window_s) == (enter_s, window_s)
     assert config.release_delay_s == release_s
+    # No sensor names the study, so both see it and cover the place.
+    assert config.room == "study_room"
+    assert config.sensors == frozenset({"study", "hall"})
 
 
 async def test_defaults_of_the_kind_can_be_changed(
@@ -244,7 +247,6 @@ async def test_only_what_differs_from_the_kind_is_stored(
         CONF_KIND: "desk",
         CONF_BOX: BOX,
         CONF_CAPACITY: 1,
-        CONF_SENSORS: ["study"],
         CONF_WITNESSES: [],
         CONF_EXIT_AFTER_S: 1800.0,
     }
@@ -302,19 +304,24 @@ async def test_reconfigure_shows_the_kind_and_changing_it_keeps_the_times(
     assert (config.exit_after_s, config.release_delay_s) == (900.0, 0.0)
 
 
-async def test_only_sensor_is_suggested(hass: HomeAssistant, mock_upstream) -> None:
-    entry = await _setup(hass, floor(hass, sensor("study", "Study")))
-    result = await _start(hass, entry)
-    assert _suggested(result)[CONF_SENSORS] == ["study"]
-
-
-async def test_floor_without_sensor_aborts(hass: HomeAssistant, mock_upstream) -> None:
-    entry = await _setup(hass, floor(hass))
+@pytest.mark.parametrize(
+    ("subentries", "reason"),
+    [
+        ((), "no_rooms"),
+        ((sensor("study", "Study"),), "no_rooms"),
+        ((STUDY,), "no_sensors"),
+    ],
+    ids=["nothing", "a_sensor_but_no_room", "a_room_but_no_sensor"],
+)
+async def test_adding_needs_a_room_then_a_sensor(
+    hass: HomeAssistant, mock_upstream, subentries, reason
+) -> None:
+    entry = await _setup(hass, floor(hass, *subentries))
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_PLACE), context={"source": SOURCE_USER}
     )
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "no_sensors"
+    assert result["reason"] == reason
 
 
 @pytest.mark.parametrize(
@@ -322,7 +329,6 @@ async def test_floor_without_sensor_aborts(hass: HomeAssistant, mock_upstream) -
     [
         ({CONF_X_TO: 3.0}, {"base": "box_no_area"}),
         ({CONF_Y_FROM: 3.0}, {"base": "box_no_area"}),
-        ({CONF_SENSORS: []}, {CONF_SENSORS: "no_sensor"}),
         (
             {CONF_EXIT_AFTER: {"hours": 0, "minutes": 0, "seconds": 0}},
             {CONF_EXIT_AFTER: "no_exit_time"},
@@ -374,6 +380,7 @@ async def test_box_outside_the_floor_warns(hass: HomeAssistant, mock_upstream) -
         hass,
         floor(
             hass,
+            room("wide", "Study", [_box(0.0, 0.0, 10.0, 6.0)]),
             sensor("study", "Study"),
             **{CONF_FLOOR_BOX: _box(0.0, 0.0, 8.0, 6.0)},
         ),
@@ -402,6 +409,7 @@ async def test_places_may_overlap(hass: HomeAssistant, mock_upstream) -> None:
         hass,
         floor(
             hass,
+            STUDY,
             sensor("study", "Study"),
             place("desk", "Desk", **{CONF_BOX: BOX}),
             **{CONF_FLOOR_BOX: _box(0.0, 0.0, 8.0, 6.0)},
@@ -442,7 +450,6 @@ async def test_reconfigure(hass: HomeAssistant, mock_upstream) -> None:
         CONF_KIND: None,
         **BOX,
         CONF_CAPACITY: 1,
-        CONF_SENSORS: ["study"],
         CONF_WITNESSES: ["binary_sensor.pc_in_use"],
         CONF_EXIT_AFTER: {"hours": 0, "minutes": 15, "seconds": 0},
         CONF_ADVANCED: {
@@ -456,7 +463,6 @@ async def test_reconfigure(hass: HomeAssistant, mock_upstream) -> None:
     form = _form(
         **{
             CONF_NAME: "Writing desk",
-            CONF_SENSORS: ["hall"],
             CONF_CAPACITY: 2,
             CONF_EXIT_AFTER: {"hours": 0, "minutes": 20, "seconds": 0},
         }
@@ -468,12 +474,13 @@ async def test_reconfigure(hass: HomeAssistant, mock_upstream) -> None:
     assert result["reason"] == "reconfigure_successful"
     changed = entry.subentries["desk"]
     assert changed.title == "Writing desk"
-    # Saved again, it has a kind, and only what differs from a desk.
+    # Saved again, it has a kind, and only what differs from a desk. The
+    # sensors it stored before rooms stay as they were.
     assert _place_data(changed) == {
         CONF_KIND: "desk",
         CONF_BOX: BOX,
         CONF_CAPACITY: 2,
-        CONF_SENSORS: ["hall"],
+        CONF_SENSORS: ["study"],
         CONF_WITNESSES: [],
         CONF_EXIT_AFTER_S: 1200.0,
     }
@@ -503,10 +510,11 @@ async def test_reconfigure_shows_errors(hass: HomeAssistant, mock_upstream) -> N
     )
     result = await _reconfigure(hass, entry, "desk")
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], _form(**{CONF_SENSORS: []})
+        result["flow_id"],
+        _form(**{CONF_EXIT_AFTER: {"hours": 0, "minutes": 0, "seconds": 0}}),
     )
-    assert result["errors"] == {CONF_SENSORS: "no_sensor"}
-    assert entry.subentries["desk"].data[CONF_SENSORS] == ["study"]
+    assert result["errors"] == {CONF_EXIT_AFTER: "no_exit_time"}
+    assert entry.subentries["desk"].data[CONF_EXIT_AFTER_S] == 900.0
 
 
 async def test_removed_sensor_leaves_the_place_unknown_with_a_repair(
@@ -516,6 +524,7 @@ async def test_removed_sensor_leaves_the_place_unknown_with_a_repair(
         hass,
         floor(
             hass,
+            STUDY,
             sensor("study", "Study"),
             sensor("hall", "Hall"),
             place("desk", "Desk"),
@@ -537,15 +546,16 @@ async def test_removed_sensor_leaves_the_place_unknown_with_a_repair(
     assert issue.translation_key == "place_without_sensor"
     assert issue.translation_placeholders == {"place": "Desk", "floor": "Top floor"}
 
-    # The removed sensor is not offered; choosing another one fixes it.
-    result = await _reconfigure(hass, entry, "desk")
-    assert _suggested(result)[CONF_SENSORS] == []
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], _form(**{CONF_SENSORS: ["hall"]})
+    # Another sensor that names the desk's room covers it from now on.
+    hall = entry.subentries["hall"]
+    hass.config_entries.async_update_subentry(
+        entry, hall, data={**hall.data, CONF_ROOMS: ["study_room"]}
     )
-    assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
+    assert entry.runtime_data.model.without_sensor == {}
     assert issues.async_get_issue(DOMAIN, issue_id) is None
+    # The desk itself was not touched.
+    assert entry.subentries["desk"].data[CONF_SENSORS] == ["study"]
 
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -623,3 +633,180 @@ async def test_a_floor_box_around_every_place_does_not_ask(
         {CONF_X_FROM: -1.0, CONF_Y_FROM: -1.0, CONF_X_TO: 6.0, CONF_Y_TO: 5.0},
     )
     assert result["reason"] == "reconfigure_successful"
+
+
+# Rooms (ADR-0008): a place lies in a room and its sensors cover it.
+# Study 0..4 x 0..4, bedroom 4..8 x 0..4; an L-shaped hall of two boxes.
+_ROOMS = (
+    room("study_room", "Study", [_box(0.0, 0.0, 4.0, 4.0)]),
+    room("bedroom_room", "Bedroom", [_box(4.0, 0.0, 8.0, 4.0)]),
+    room("hall_room", "Hall", [_box(0.0, 4.0, 8.0, 5.0), _box(8.0, 0.0, 9.0, 5.0)]),
+)
+
+
+@pytest.fixture
+async def rooms(hass: HomeAssistant, mock_upstream) -> MockConfigEntry:
+    return await _setup(
+        hass,
+        floor(
+            hass,
+            *_ROOMS,
+            sensor("study", "Study", **{CONF_ROOMS: ["study_room"]}),
+            sensor("bedroom", "Bedroom", **{CONF_ROOMS: ["bedroom_room"]}),
+        ),
+    )
+
+
+def _places(entry: MockConfigEntry) -> list:
+    return [s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PLACE]
+
+
+async def test_a_box_in_a_room_is_covered_by_the_sensors_of_the_room(
+    hass: HomeAssistant, rooms
+) -> None:
+    result = await _start(hass, rooms)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form()
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (created,) = _places(rooms)
+    # Neither the room nor the sensors are stored.
+    assert CONF_SENSORS not in created.data
+    assert "room" not in created.data
+    await hass.async_block_till_done()
+    (config,) = build(rooms).config.places
+    assert config.room == "study_room"
+    assert config.sensors == frozenset({"study"})
+
+
+async def test_a_box_across_two_rooms_asks_and_names_its_room(
+    hass: HomeAssistant, rooms
+) -> None:
+    result = await _start(hass, rooms)
+    # 3..6 x 1..2: 2 m² in the bedroom, 1 m² in the study.
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_X_FROM: 3.0, CONF_Y_FROM: 1.0, CONF_X_TO: 6.0, CONF_Y_TO: 2.0}),
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "across_rooms"
+    assert result["description_placeholders"] == {"place": "Desk", "room": "Bedroom"}
+    assert not _places(rooms)
+
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    (config,) = build(rooms).config.places
+    assert config.room == "bedroom_room"
+    assert config.sensors == frozenset({"bedroom"})
+
+
+async def test_a_box_across_the_two_boxes_of_one_room_does_not_ask(
+    hass: HomeAssistant, rooms
+) -> None:
+    result = await _start(hass, rooms)
+    # The corner of the L-shaped hall, half in each of its boxes.
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_X_FROM: 7.5, CONF_Y_FROM: 4.0, CONF_X_TO: 8.5, CONF_Y_TO: 5.0}),
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    (config,) = build(rooms).config.places
+    assert config.room == "hall_room"
+
+
+async def test_a_box_outside_every_room_is_an_error(hass: HomeAssistant, rooms) -> None:
+    result = await _start(hass, rooms)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_X_FROM: 10.0, CONF_Y_FROM: 1.0, CONF_X_TO: 11.0, CONF_Y_TO: 2.0}),
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "details"
+    assert result["errors"] == {"base": "not_in_a_room"}
+    assert not _places(rooms)
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form()
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_across_rooms_and_outside_the_floor_asks_both(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    entry = await _setup(
+        hass,
+        floor(
+            hass,
+            *_ROOMS,
+            sensor("study", "Study"),
+            **{CONF_FLOOR_BOX: _box(0.0, 0.0, 6.0, 5.0)},
+        ),
+    )
+    result = await _start(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_X_FROM: 3.0, CONF_Y_FROM: 1.0, CONF_X_TO: 7.0, CONF_Y_TO: 2.0}),
+    )
+    assert result["step_id"] == "across_rooms"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "outside_floor"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_a_place_from_before_rooms_can_be_changed_without_sensors(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    """A place of v0.1.0-beta.1 on a floor without rooms, its sensor gone."""
+    entry = await _setup(
+        hass, floor(hass, place("desk", "Desk", **{CONF_SENSORS: ["gone"]}))
+    )
+    result = await _reconfigure(hass, entry, "desk")
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "details"
+    assert CONF_SENSORS not in _suggested(result)
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(
+            **{
+                CONF_NAME: "Writing desk",
+                CONF_KIND: "other",
+                CONF_EXIT_AFTER: {"hours": 0, "minutes": 40, "seconds": 0},
+            }
+        ),
+    )
+    assert result["reason"] == "reconfigure_successful"
+    changed = entry.subentries["desk"]
+    assert changed.title == "Writing desk"
+    assert changed.data[CONF_KIND] == "other"
+    assert changed.data[CONF_EXIT_AFTER_S] == 2400.0
+    assert changed.data[CONF_SENSORS] == ["gone"]
+
+
+async def test_changing_a_place_on_a_floor_with_rooms_checks_its_room(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    entry = await _setup(
+        hass,
+        floor(
+            hass,
+            *_ROOMS,
+            sensor("study", "Study"),
+            place("desk", "Desk", **{CONF_BOX: BOX}),
+        ),
+    )
+    result = await _reconfigure(hass, entry, "desk")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        _form(**{CONF_X_FROM: 10.0, CONF_Y_FROM: 1.0, CONF_X_TO: 11.0, CONF_Y_TO: 2.0}),
+    )
+    assert result["errors"] == {"base": "not_in_a_room"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form()
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries["desk"].data[CONF_SENSORS] == ["study"]

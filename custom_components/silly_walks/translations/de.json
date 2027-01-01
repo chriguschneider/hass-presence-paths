@@ -132,7 +132,7 @@
         },
         "details": {
           "title": "Der Ort",
-          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Sind beim Stockwerk die Personen gesetzt, wird er auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Ein neuer Ort ist bis zu 10 Minuten unbekannt, bis seine Sensoren gesehen haben, dass niemand darin ist.",
+          "description": "Meter wie auf einem Plan von oben: x nach rechts, y nach oben. Ein Ort bleibt belegt, bis alle beim Verlassen gesehen wurden oder die Notausgangszeit vorbei ist. Sind beim Stockwerk die Personen gesetzt, wird er auch leer, wenn niemand zu Hause ist oder alle, die zu Hause sind, woanders gesehen werden. Ein neuer Ort ist bis zu 10 Minuten unbekannt, bis seine Sensoren gesehen haben, dass niemand darin ist. Der Ort gehört zum Raum, in dem er liegt, und die Sensoren, die diesen Raum sehen, decken ihn ab: fällt einer aus, machen die anderen weiter, und ohne einen ist der Ort unbekannt.",
           "data": {
             "name": "Name",
             "kind": "Art",
@@ -141,14 +141,12 @@
             "x_to": "x bis",
             "y_to": "y bis",
             "capacity": "Platz für Personen",
-            "sensors": "Sensoren, die ihn sehen",
             "witnesses": "Zeugen",
             "exit_after": "Notausgangszeit"
           },
           "data_description": {
             "kind": "Eine andere Art lässt die Werte in diesem Formular, wie sie sind. Werte, die den Vorgaben der Art entsprechen, folgen der Art, wenn ihre Vorgaben besser werden.",
             "capacity": "Wie viele Personen der Ort höchstens zählt, von 1 bis 6.",
-            "sensors": "Der Ort ist unbekannt, wenn keiner dieser Sensoren verfügbar ist; fällt einer aus, machen die anderen weiter.",
             "witnesses": "Entitäten, die an sind, solange noch jemand da ist, etwa Dampf oder ein benutzter PC. Solange einer an ist, wird der Ort weder durch einen Weg hinaus noch dadurch, dass alle woanders gesehen werden, noch durch die Notausgangszeit leer; nur wenn niemand zu Hause ist, wird er trotzdem leer. Ein Zeuge macht einen Ort nie belegt.",
             "exit_after": "Der Ort wird leer, wenn so lange niemand darin gesehen wurde und kein Zeuge an war."
           },
@@ -171,16 +169,21 @@
         "outside_floor": {
           "title": "Ausserhalb des Stockwerks",
           "description": "Das Rechteck von {place} liegt nicht ganz im Rechteck des Stockwerks. Sichtungen ausserhalb des Stockwerks werden verworfen, dieser Teil des Orts sieht also nie jemanden. Absenden, um ihn trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
+        },
+        "across_rooms": {
+          "title": "Über mehrere Räume",
+          "description": "Das Rechteck von {place} liegt nicht ganz in einem Raum. Der Ort gehört zu {room}, dem Raum, der am meisten davon abdeckt, und die Sensoren, die {room} sehen, decken ihn ab. Absenden, um ihn trotzdem zu speichern, oder diesen Dialog schliessen, um nichts zu speichern."
         }
       },
       "error": {
         "box_incomplete": "Alle vier Werte des Rechtecks ausfüllen.",
         "box_no_area": "Das Rechteck hat keine Fläche: von und bis müssen sich bei x und bei y unterscheiden.",
-        "no_sensor": "Mindestens einen Sensor wählen.",
         "no_exit_time": "Ein Ort braucht eine Notausgangszeit grösser als 0.",
-        "stay_longer_than_window": "Der Aufenthalt kann nicht länger sein als die Zeit, in der er liegt."
+        "stay_longer_than_window": "Der Aufenthalt kann nicht länger sein als die Zeit, in der er liegt.",
+        "not_in_a_room": "Das Rechteck liegt in keinem Raum. In einen Raum verschieben oder zuerst den Raum zeichnen."
       },
       "abort": {
+        "no_rooms": "Zuerst einen Raum zu diesem Stockwerk hinzufügen. Ein Ort liegt in einem Raum und wird von den Sensoren abgedeckt, die ihn sehen.",
         "no_sensors": "Zuerst einen Sensor zu diesem Stockwerk hinzufügen.",
         "reconfigure_successful": "Der Ort wurde geändert."
       }

@@ -100,8 +100,8 @@ corner as zero, x to the right and y upwards.
    hangs and where it looks. *Ignore boxes* leave out what it sees in a mirror
    or through glass.
 3. **Places.** *Add place*: the kind (bed, desk, shower or other), then a box,
-   how many people fit, the sensors that cover it and the *Emergency exit
-   time*. The kind fills in sensible times.
+   how many people fit and the *Emergency exit time*. The kind fills in
+   sensible times. A place is covered by the sensors of its room.
 
 *Witnesses* keep a place occupied while they are on, for example a PC in use or
 steam in the shower. They never make it occupied, and they do not hold it when
