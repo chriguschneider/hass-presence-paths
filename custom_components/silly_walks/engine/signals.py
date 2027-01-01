@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import Enum, StrEnum
 from typing import Any
 
@@ -74,6 +74,41 @@ def kind_of(domain: str, device_class: str | None) -> Kind | None:
     return None
 
 
+_ISO = re.compile(
+    r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(\.\d+)?"
+    r"(Z|[+-]\d\d:?\d\d)?$"
+)
+
+
+def _iso_seconds(text: str) -> float | None:
+    """Seconds since 1970 of an ISO time; no offset means UTC.
+
+    Plain arithmetic: the engine imports no date or time module (ADR-0003).
+    """
+    found = _ISO.match(text)
+    if found is None:
+        return None
+    year, month, day, hour, minute, second = (int(found[i]) for i in range(1, 7))
+    if not (1 <= month <= 12 and 1 <= day <= 31 and hour < 24 and minute < 60):
+        return None
+    # Days since 1970 (proleptic Gregorian, after Howard Hinnant's days_from_civil).
+    y = year - (month <= 2)
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    days = era * 146097 + doe - 719468
+    total = days * 86400.0 + hour * 3600 + minute * 60 + second
+    if found[7]:
+        total += float(found[7])
+    zone = found[8]
+    if zone and zone != "Z":
+        digits = zone[1:].replace(":", "")
+        offset = int(digits[:2]) * 3600 + int(digits[2:]) * 60
+        total -= offset if zone[0] == "+" else -offset
+    return total
+
+
 def value_of(domain: str, state: str | None) -> Value:
     """The value of a state for `SignalRoom.set`; None when it is not known."""
     if state is None or state == "unavailable":
@@ -85,13 +120,7 @@ def value_of(domain: str, state: str | None) -> Value:
     if domain in _TIMED:
         if state == "unknown":
             return False
-        try:
-            moment = datetime.fromisoformat(state)
-        except ValueError:
-            return None
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=UTC)
-        return moment.timestamp()
+        return _iso_seconds(state)
     if state == "on":
         return True
     if state == "off":
