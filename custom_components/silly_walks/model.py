@@ -48,7 +48,7 @@ from .const import (
     SUBENTRY_SENSOR,
 )
 from .engine.floor import FloorConfig
-from .engine.geometry import Box, Pose, Sensor
+from .engine.geometry import ROOM_MARGIN_M, Box, Pose, Sensor
 from .engine.places import PlaceConfig
 from .engine.rooms import RoomConfig
 
@@ -79,9 +79,10 @@ class FloorModel:
     `offline` are sensor ids that places refer to but that are not on the
     floor: the caller reports them offline in every step, which keeps those
     places unknown. `without_sensor` names the places that no sensor covers,
-    `rooms_without_sensor` the rooms that no sensor sees, and `outside_rooms`
-    the places of a floor with rooms that lie in none of them. `witnesses`
-    lists the witness entities of each place.
+    `not_seen` those of them that a sensor would cover but for a part beyond
+    its rooms, `rooms_without_sensor` the rooms that no sensor sees, and
+    `outside_rooms` the covered places of a floor with rooms that lie in none
+    of them. `witnesses` lists the witness entities of each place.
     """
 
     config: FloorConfig
@@ -93,6 +94,7 @@ class FloorModel:
     rooms: tuple[Room, ...] = ()
     rooms_without_sensor: Mapping[str, str] = field(default_factory=dict)
     outside_rooms: Mapping[str, str] = field(default_factory=dict)
+    not_seen: Mapping[str, str] = field(default_factory=dict)
 
 
 def to_box(raw: Mapping[str, Any]) -> Box:
@@ -163,6 +165,85 @@ def room_of[R: (Room, RoomConfig)](box: Box, rooms: Iterable[R]) -> R | None:
         if area > best_area + _AREA_EPSILON:
             best, best_area = room, area
     return best
+
+
+# Distances closer than this count as equal (metres): float noise.
+_DISTANCE_EPSILON = 1e-9
+
+
+def _cuts(low: float, high: float, edges: Iterable[float]) -> list[tuple[float, float]]:
+    """`low`..`high` cut at every edge that lies strictly inside it."""
+    if high <= low:
+        return [(low, high)]
+    points = sorted({low, high, *(e for e in edges if low < e < high)})
+    return list(zip(points, points[1:], strict=False))
+
+
+def _parts_in_no_room(box: Box, rooms: Iterable[Room | RoomConfig]) -> list[Box]:
+    """The pieces of `box` that lie in no room.
+
+    The box is cut at every edge of every room box and at those edges moved
+    out by `ROOM_MARGIN_M`, so each piece lies wholly in a room or in none,
+    and wholly within the margin of a room box or not.
+    """
+    room_boxes = [b for room in rooms for b in room.boxes]
+    xs: list[float] = []
+    ys: list[float] = []
+    for b in room_boxes:
+        xs += [b.x_min, b.x_max, b.x_min - ROOM_MARGIN_M, b.x_max + ROOM_MARGIN_M]
+        ys += [b.y_min, b.y_max, b.y_min - ROOM_MARGIN_M, b.y_max + ROOM_MARGIN_M]
+    parts = []
+    for x0, x1 in _cuts(box.x_min, box.x_max, xs):
+        for y0, y1 in _cuts(box.y_min, box.y_max, ys):
+            centre = ((x0 + x1) / 2, (y0 + y1) / 2)
+            if not any(b.contains(centre) for b in room_boxes):
+                parts.append(Box(x0, y0, x1, y1))
+    return parts
+
+
+def _near(part: Box, boxes: Iterable[Box]) -> bool:
+    """Whether one of `boxes` has every corner of `part` within the margin.
+
+    The distance to a box is convex, so the corners are enough.
+    """
+    corners = [
+        (part.x_min, part.y_min),
+        (part.x_min, part.y_max),
+        (part.x_max, part.y_min),
+        (part.x_max, part.y_max),
+    ]
+    return any(
+        all(b.distance(c) <= ROOM_MARGIN_M + _DISTANCE_EPSILON for c in corners)
+        for b in boxes
+    )
+
+
+def _near_named_rooms(
+    sensor: Sensor, box: Box, rooms: Iterable[Room | RoomConfig]
+) -> bool:
+    """Whether every part of `box` in no room is within the margin of a room
+    `sensor` names: beyond it the room rule drops its sightings."""
+    rooms = tuple(rooms)
+    named = [b for room in rooms if room.id in sensor.rooms for b in room.boxes]
+    return all(_near(part, named) for part in _parts_in_no_room(box, rooms))
+
+
+def may_see(sensor: Sensor, box: Box, rooms: Iterable[Room | RoomConfig]) -> bool:
+    """Whether `sensor` may see a place with `box` (ADR-0008, amendment of
+    2027-01-01).
+
+    A sensor without rooms may see every place. One with rooms may see a place
+    in a room only if it names that room, and only if every part of the box
+    that lies in no room is at most `ROOM_MARGIN_M` from a room it names. A
+    part in another room does not matter: the larger part decides.
+    """
+    if not sensor.rooms:
+        return True
+    rooms = tuple(rooms)
+    room = room_of(box, rooms)
+    if room is not None and room.id not in sensor.rooms:
+        return False
+    return _near_named_rooms(sensor, box, rooms)
 
 
 _ENGINE_DEFAULTS: dict[str, Any] = {
@@ -305,6 +386,7 @@ def build(entry: ConfigEntry) -> FloorModel:
     offline: set[str] = set()
     without_sensor: dict[str, str] = {}
     outside_rooms: dict[str, str] = {}
+    not_seen: dict[str, str] = {}
     for subentry in place_subentries:
         try:
             place = _place(subentry)
@@ -315,26 +397,40 @@ def build(entry: ConfigEntry) -> FloorModel:
             continue
         room = room_of(place.box, rooms)
         room_id = room.id if room is not None else None
-        # The sensors that cover the place, first match (ADR-0008).
+        # The candidates, first match (ADR-0008).
         if room_id is not None and named_by[room_id]:
-            covering = named_by[room_id]
+            candidates = named_by[room_id]
         elif stored is not None:
-            # Every place from before rooms, exactly as before. Keeping the
-            # removed ids when none is left lets the caller report them
-            # offline, so the place stays unknown.
-            covering = stored & sensors.keys() or stored
+            candidates = stored
         elif room_id is not None:
-            covering = room_sensors[room_id]
+            candidates = room_sensors[room_id]
         else:
-            covering = frozenset(sensors)
+            candidates = frozenset(sensors)
+        present = candidates & sensors.keys()
+        # Of these only the sensors that may see the place cover it. No other
+        # sensor steps in: nobody said that it sees the place (ADR-0008,
+        # amendment of 2027-01-01).
+        covering = frozenset(
+            sid for sid in present if may_see(sensors[sid], place.box, rooms)
+        )
         if not covering:
-            # An empty set would mean every sensor of the floor: the place's
-            # own id stands for a sensor that never comes and is offline.
-            covering = frozenset({place.id})
-        if not covering & sensors.keys():
+            if stored is not None and not present:
+                # Only removed sensors: the caller reports them offline.
+                covering = stored
+            else:
+                # An empty set would mean every sensor of the floor: the
+                # place's own id stands for a sensor that never comes and is
+                # offline. A sensor that exists is never reported offline.
+                covering = frozenset({place.id})
             offline |= covering
             without_sensor[place.id] = subentry.title
-        if rooms and room_id is None:
+            # A candidate that would see the place but for a part beyond
+            # its rooms: drawing the room or moving the place helps.
+            if rooms and any(
+                room_id is None or room_id in sensors[sid].rooms for sid in present
+            ):
+                not_seen[place.id] = subentry.title
+        elif rooms and room_id is None:
             outside_rooms[place.id] = subentry.title
         places.append(replace(place, sensors=covering, room=room_id))
         names[place.id] = subentry.title
@@ -362,4 +458,5 @@ def build(entry: ConfigEntry) -> FloorModel:
             room.id: room.name for room in rooms if not room_sensors[room.id]
         },
         outside_rooms=outside_rooms,
+        not_seen=not_seen,
     )

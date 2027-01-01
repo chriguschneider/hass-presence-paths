@@ -196,13 +196,16 @@ async def test_places_across_rooms_outside_rooms_and_without_stored_sensors(
     places = {p.id: p for p in model.config.places}
     assert places["sofa"].room == "bedroom"
     assert places["sofa"].sensors == frozenset({"bed-wall"})
+    # Balcony and shed lie more than 0.5 m from every room: a sensor with rooms
+    # drops what it sees there, so they are unknown (amendment of 2027-01-01).
     assert places["balcony"].room is None
-    assert places["balcony"].sensors == frozenset({"study"})
+    assert places["balcony"].sensors == frozenset({"balcony"})
     assert places["shed"].room is None
-    assert places["shed"].sensors == frozenset({"study", "bed-wall"})
-    assert model.outside_rooms == {"balcony": "Balcony", "shed": "Shed"}
-    assert model.without_sensor == {}
-    assert model.offline == frozenset()
+    assert places["shed"].sensors == frozenset({"shed"})
+    assert model.outside_rooms == {}
+    assert model.without_sensor == {"balcony": "Balcony", "shed": "Shed"}
+    assert model.not_seen == {"balcony": "Balcony", "shed": "Shed"}
+    assert model.offline == frozenset({"balcony", "shed"})
 
 
 async def test_a_place_without_stored_sensors_gets_the_sensors_of_its_room(
@@ -266,7 +269,10 @@ async def test_removing_rooms(hass: HomeAssistant) -> None:
     model = build(entry)
     places = {p.id: p for p in model.config.places}
     assert places["sofa"].room == "bedroom"
-    assert places["sofa"].sensors == frozenset({"hall"})
+    # Up to 2 m of the sofa now lie in no room, beyond the 0.5 m the hall may
+    # see around the bedroom (amendment of 2027-01-01).
+    assert places["sofa"].sensors == frozenset({"sofa"})
+    assert model.not_seen == {"sofa": "Sofa"}
     assert places["desk"].room is None
     assert places["desk"].sensors == frozenset({"study"})
     assert model.outside_rooms == {"desk": "Desk"}
@@ -369,11 +375,14 @@ async def test_repairs_come_and_go_with_their_cause(
     assert issue.severity is ir.IssueSeverity.WARNING
     assert issue.translation_placeholders == {"room": "Bedroom", "floor": "Top floor"}
     # The bed is unknown too, but its room's repair already says what to do.
-    assert entry.runtime_data.model.without_sensor == {"bed": "Bed"}
+    # The shed lies far from the study, the only room its sensor names.
+    assert entry.runtime_data.model.without_sensor == {"bed": "Bed", "shed": "Shed"}
     assert _issue(hass, entry, "bed", "without_sensor") is None
-    issue = _issue(hass, entry, "shed", "outside_rooms")
+    assert _issue(hass, entry, "shed", "outside_rooms") is None
+    assert _issue(hass, entry, "shed", "without_sensor") is None
+    issue = _issue(hass, entry, "shed", "not_seen")
     assert issue is not None
-    assert issue.translation_key == "place_outside_rooms"
+    assert issue.translation_key == "place_not_seen"
     assert issue.severity is ir.IssueSeverity.WARNING
     assert issue.translation_placeholders == {"place": "Shed", "floor": "Top floor"}
 
@@ -389,13 +398,14 @@ async def test_repairs_come_and_go_with_their_cause(
     await hass.async_block_till_done()
     assert _issue(hass, entry, "bedroom", "without_sensor") is None
     assert _issue(hass, entry, "bed", "without_sensor") is None
-    assert entry.runtime_data.model.without_sensor == {}
+    assert entry.runtime_data.model.without_sensor == {"shed": "Shed"}
 
     # A room drawn around the shed ends its repair.
     hass.config_entries.async_add_subentry(
         entry, _room_subentry("garden", "Garden", [_box(8.0, 0.0, 11.0, 4.0)])
     )
     await hass.async_block_till_done()
+    assert _issue(hass, entry, "shed", "not_seen") is None
     assert _issue(hass, entry, "shed", "outside_rooms") is None
     # Nobody names the garden, and every sensor names a room.
     issue = _issue(hass, entry, "garden", "without_sensor")

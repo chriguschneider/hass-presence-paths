@@ -310,6 +310,10 @@
       "title": "{place} lies in no room",
       "description": "{floor} has rooms, but the place {place} lies in none of them. It goes on working. Move the place into a room, or draw the room around it."
     },
+    "place_not_seen": {
+      "title": "No sensor may see all of {place}",
+      "description": "No sensor may see all of the place {place} on {floor}, so it is unknown. A sensor with rooms sees only them and up to 0.5 m around them. Move the place into a room, or draw the room around it."
+    },
     "invalid_subentry": {
       "title": "{name} cannot be used",
       "description": "{name} on {floor} is left out because its settings cannot be used ({error}). Change it, or remove it and add it again."

@@ -310,6 +310,10 @@
       "title": "{place} liegt in keinem Raum",
       "description": "{floor} hat Räume, aber der Ort {place} liegt in keinem davon. Er funktioniert weiter. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
     },
+    "place_not_seen": {
+      "title": "Kein Sensor darf {place} ganz sehen",
+      "description": "Kein Sensor darf den ganzen Ort {place} auf {floor} sehen, darum ist er unbekannt. Ein Sensor mit Räumen sieht nur diese und bis 0,5 m um sie herum. Verschiebe den Ort in einen Raum, oder zeichne den Raum um ihn herum."
+    },
     "invalid_subentry": {
       "title": "{name} kann nicht verwendet werden",
       "description": "{name} auf {floor} wird weggelassen, weil die Einstellungen nicht verwendet werden können ({error}). Ändere es, oder entferne es und füge es neu hinzu."

@@ -183,10 +183,14 @@ def _async_update_issues(
         )
     place_rooms = {place.id: place.room for place in model.config.places}
     for place_id, name in model.without_sensor.items():
-        # The room's own repair already says what to do.
-        if place_rooms.get(place_id) in model.rooms_without_sensor:
+        if place_id in model.not_seen:
+            kind, key = "not_seen", "place_not_seen"
+        elif place_rooms.get(place_id) in model.rooms_without_sensor:
+            # The room's own repair already says what to do.
             continue
-        issue_id = f"{entry.entry_id}_{place_id}_without_sensor"
+        else:
+            kind, key = "without_sensor", "place_without_sensor"
+        issue_id = f"{entry.entry_id}_{place_id}_{kind}"
         keep.add(issue_id)
         ir.async_create_issue(
             hass,
@@ -194,7 +198,7 @@ def _async_update_issues(
             issue_id,
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
-            translation_key="place_without_sensor",
+            translation_key=key,
             translation_placeholders={"place": name, "floor": entry.title},
         )
     for place_id, name in model.outside_rooms.items():
