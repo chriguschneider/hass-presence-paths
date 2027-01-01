@@ -1,10 +1,16 @@
 """All floors at once for the page: the `silly_walks/overview` subscription.
 
-ADR-0011: the floors with their rooms, whether each is occupied, empty or
-unknown, the sensors that are silent and the open repairs of this
-integration. Sent once at the start, then only when the message differs from
-the last one of the connection, never on a timer. No position, coordinate,
-host, entity id or person is in it (ADR-0002).
+ADR-0011: the floors with their symbol and level, whether each is occupied,
+empty or unknown, since when (`since`, seconds since 1970) and why (`reason`),
+their rooms with symbol, state and the sensors that see them, their places
+with their room, the sensors that are silent and the open repairs of this
+integration. Rooms are ordered by how much is known (`_rank`), then by the
+order of their areas, then left to right on the plan, never by what is going
+on. The area of a room serves its symbol and order only and is not sent.
+
+Sent once at the start, then only when the message differs from the last one
+of the connection, never on a timer. No position, coordinate, host, entity id,
+area id or person is in it (ADR-0002).
 """
 
 from __future__ import annotations
@@ -86,21 +92,104 @@ def _offline_since(coordinator: IntegrationCoordinator, sensor_id: str) -> float
     return source.last_change.timestamp()
 
 
-def _floor(entry: IntegrationConfigEntry) -> dict[str, Any]:
+def _area_of(hass: HomeAssistant, room_id: str, name: str) -> ar.AreaEntry | None:
+    """The area of the room's device, else the one named like the room, else
+    the first with that alias; only for the room's symbol and order."""
+    areas = ar.async_get(hass)
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, room_id)})
+    if device is not None and device.area_id is not None:
+        area = areas.async_get_area(device.area_id)
+        if area is not None:
+            return area
+    by_name = areas.async_get_area_by_name(name)
+    if by_name is not None:
+        return by_name
+    by_alias = areas.async_get_areas_by_alias(name)
+    return by_alias[0] if by_alias else None
+
+
+def _rank(sensors: frozenset[str]) -> int:
+    """How much is known about a room, from the setup only: 1 when a sensor
+    sees it, 4 when none does. More kinds follow in #186."""
+    return 1 if sensors else 4
+
+
+def _floor(
+    hass: HomeAssistant,
+    entry: IntegrationConfigEntry,
+    registry_floor: fr.FloorEntry | None,
+) -> dict[str, Any]:
+    icon = registry_floor.icon if registry_floor is not None else None
+    level = registry_floor.level if registry_floor is not None else None
     if not _loaded(entry):
         return {
             "id": entry.entry_id,
             "name": entry.title,
+            "icon": icon,
+            "level": level,
             "loaded": False,
             "occupied": None,
+            "since": None,
+            "reason": None,
             "rooms": [],
+            "places": [],
             "sensors": [],
         }
     coordinator = entry.runtime_data.coordinator
     model = entry.runtime_data.model
     data = coordinator.data or {}
     rooms_data = data.get("rooms", {})
-    rooms = sorted(model.rooms, key=lambda room: (*_room_key(room.boxes), room.name))
+    places_data = data.get("places", {})
+    floor_data = data.get("floor", {})
+    seeing = {room.id: room.sensors for room in model.config.rooms}
+    area_order = {
+        area.id: i for i, area in enumerate(ar.async_get(hass).async_list_areas())
+    }
+    found = []
+    for room in model.rooms:
+        sees = seeing.get(room.id, frozenset())
+        area = _area_of(hass, room.id, room.name)
+        key = (
+            _rank(sees),
+            area_order.get(area.id, len(area_order)) if area else len(area_order),
+            _room_key(room.boxes),
+            room.name,
+        )
+        state = rooms_data.get(room.id, {})
+        found.append(
+            (
+                key,
+                {
+                    "id": room.id,
+                    "name": room.name,
+                    "icon": area.icon if area else None,
+                    "occupied": state.get("occupied"),
+                    "since": state.get("since"),
+                    "reason": state.get("reason"),
+                    "sensors": [s for s in model.config.sensors if s in sees],
+                },
+            )
+        )
+    found.sort(key=lambda item: item[0])
+    found_places = []
+    for place in model.config.places:
+        subentry = entry.subentries.get(place.id)
+        place_name = place.id if subentry is None else subentry.title
+        state = places_data.get(place.id, {})
+        found_places.append(
+            (
+                (*_room_key((place.box,)), place_name),
+                {
+                    "id": place.id,
+                    "name": place_name,
+                    "room": place.room,
+                    "occupied": state.get("occupied"),
+                    "since": state.get("since"),
+                    "reason": state.get("reason"),
+                },
+            )
+        )
+    found_places.sort(key=lambda item: item[0])
     sensors = []
     for sensor_id in model.config.sensors:
         subentry = entry.subentries.get(sensor_id)
@@ -114,16 +203,14 @@ def _floor(entry: IntegrationConfigEntry) -> dict[str, Any]:
     return {
         "id": entry.entry_id,
         "name": entry.title,
+        "icon": icon,
+        "level": level,
         "loaded": True,
-        "occupied": data.get("floor", {}).get("occupied"),
-        "rooms": [
-            {
-                "id": room.id,
-                "name": room.name,
-                "occupied": rooms_data.get(room.id, {}).get("occupied"),
-            }
-            for room in rooms
-        ],
+        "occupied": floor_data.get("occupied"),
+        "since": floor_data.get("since"),
+        "reason": floor_data.get("reason"),
+        "rooms": [room for _key, room in found],
+        "places": [place for _key, place in found_places],
         "sensors": sensors,
     }
 
@@ -160,14 +247,18 @@ def _registry_floor(
     return None
 
 
-def _ordered(hass: HomeAssistant, entries: list[ConfigEntry]) -> list[ConfigEntry]:
+def _ordered(
+    hass: HomeAssistant,
+    entries: list[ConfigEntry],
+    registry_floors: dict[str, fr.FloorEntry | None],
+) -> list[ConfigEntry]:
     """Highest registry floor first; floors without a level after them, then
     entries without a registry floor. Same level: registry order, then title."""
     floors = fr.async_get(hass)
     order = {floor.floor_id: i for i, floor in enumerate(floors.async_list_floors())}
 
     def key(entry: ConfigEntry) -> tuple[int, int, int, str]:
-        floor = _registry_floor(hass, entry, floors)
+        floor = registry_floors[entry.entry_id]
         if floor is None:
             return (2, 0, 0, entry.title)
         if floor.level is None:
@@ -210,10 +301,17 @@ def overview_message(
         for entry in floor_entries(hass)
         if may_read(hass, connection.user, entry.entry_id)
     ]
-    entries = _ordered(hass, entries)
+    floors = fr.async_get(hass)
+    # Worked out once per entry and message.
+    registry_floors = {
+        entry.entry_id: _registry_floor(hass, entry, floors) for entry in entries
+    }
+    entries = _ordered(hass, entries, registry_floors)
     return {
         "version": VERSION,
-        "floors": [_floor(entry) for entry in entries],
+        "floors": [
+            _floor(hass, entry, registry_floors[entry.entry_id]) for entry in entries
+        ],
         "repairs": _repairs(hass, [entry.entry_id for entry in entries]),
     }
 

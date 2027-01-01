@@ -47,6 +47,7 @@ from custom_components.silly_walks.coordinator import IntegrationCoordinator
 from custom_components.silly_walks.overview import (
     _REGISTRY_EVENTS,
     _ordered,
+    _registry_floor,
     _Subscription,
 )
 
@@ -189,19 +190,74 @@ async def test_two_floors(
         "Loft",
         "Top floor",
     ]
-    assert _floor(first, "Top floor") == {
+    top_first = _floor(first, "Top floor")
+    started = top_first["since"]
+    assert isinstance(started, float)
+    assert top_first == {
         "id": top.entry_id,
         "name": "Top floor",
+        "icon": None,
+        "level": None,
         "loaded": True,
         "occupied": False,
+        "since": started,
+        "reason": top_first["reason"],
         "rooms": [
-            {"id": "room", "name": "Study", "occupied": False},
-            {"id": "hall", "name": "Hall", "occupied": False},
+            {
+                "id": "room",
+                "name": "Study",
+                "icon": None,
+                "occupied": False,
+                "since": top_first["rooms"][0]["since"],
+                "reason": top_first["rooms"][0]["reason"],
+                "sensors": ["study"],
+            },
+            {
+                "id": "hall",
+                "name": "Hall",
+                "icon": None,
+                "occupied": False,
+                "since": top_first["rooms"][1]["since"],
+                "reason": top_first["rooms"][1]["reason"],
+                "sensors": ["study"],
+            },
             # No sensor sees it.
-            {"id": "attic", "name": "Attic", "occupied": None},
+            {
+                "id": "attic",
+                "name": "Attic",
+                "icon": None,
+                "occupied": None,
+                "since": top_first["rooms"][2]["since"],
+                "reason": "unknown",
+                "sensors": [],
+            },
+        ],
+        "places": [
+            {
+                "id": "desk",
+                "name": "Desk",
+                "room": "room",
+                "occupied": None,
+                "since": top_first["places"][0]["since"],
+                "reason": top_first["places"][0]["reason"],
+            }
         ],
         "sensors": [{"id": "study", "name": "Study sensor", "offline_since": None}],
     }
+    assert all(
+        isinstance(r["since"], float) and isinstance(r["reason"], str)
+        for r in (top_first, *top_first["rooms"], *top_first["places"])
+    )
+    assert _floor(first, "Ground floor")["places"] == [
+        {
+            "id": "bench",
+            "name": "Bench",
+            "room": None,
+            "occupied": None,
+            "since": _floor(first, "Ground floor")["places"][0]["since"],
+            "reason": _floor(first, "Ground floor")["places"][0]["reason"],
+        }
+    ]
     assert _floor(first, "Ground floor")["rooms"] == []
     assert _floor(first, "Ground floor")["sensors"] == [
         {"id": "cellar", "name": "Cellar sensor", "offline_since": None}
@@ -216,7 +272,12 @@ async def test_two_floors(
     last = (await _until_quiet(client, msg_id))[-1]
     top_floor = _floor(last, "Top floor")
     assert top_floor["occupied"] is True
-    assert top_floor["rooms"][0] == {"id": "room", "name": "Study", "occupied": True}
+    study = top_floor["rooms"][0]
+    assert study["id"] == "room"
+    assert study["occupied"] is True
+    assert study["reason"] == "seen"
+    assert study["since"] > top_first["rooms"][0]["since"]
+    assert top_floor["since"] > started
 
     # Alex walks around inside the study, away from the desk: nothing to say.
     for step in range(10):
@@ -240,11 +301,8 @@ async def test_several_causes_give_one_message(
     hass.bus.async_fire(fr.EVENT_FLOOR_REGISTRY_UPDATED, {})
     events = await _quiet(hass, client, msg_id)
     assert len(events) == 1
-    assert _floor(events[0], "Top floor")["rooms"][1] == {
-        "id": "hall",
-        "name": "Hall",
-        "occupied": True,
-    }
+    hall = _floor(events[0], "Top floor")["rooms"][1]
+    assert (hall["id"], hall["name"], hall["occupied"]) == ("hall", "Hall", True)
 
     # A cause that changes nothing sends nothing.
     coordinator.async_update_listeners()
@@ -279,9 +337,14 @@ async def test_reload(
     assert unloaded == {
         "id": top.entry_id,
         "name": "Top floor",
+        "icon": None,
+        "level": None,
         "loaded": False,
         "occupied": None,
+        "since": None,
+        "reason": None,
         "rooms": [],
+        "places": [],
         "sensors": [],
     }
 
@@ -512,7 +575,9 @@ def floors(hass: HomeAssistant) -> fr.FloorRegistry:
 
 
 def _titles(hass: HomeAssistant, *entries: MockConfigEntry) -> list[str]:
-    return [entry.title for entry in _ordered(hass, list(entries))]
+    registry = fr.async_get(hass)
+    found = {e.entry_id: _registry_floor(hass, e, registry) for e in entries}
+    return [entry.title for entry in _ordered(hass, list(entries), found)]
 
 
 async def test_order_by_name_and_alias(
@@ -660,6 +725,7 @@ async def test_no_position_host_or_entity_id(
     mock_upstream: FakeUpstream,
 ) -> None:
     top = _top(hass)
+    ar.async_get(hass).async_create("Study", icon="mdi:desk")
     await _setup(hass, top)
     client = await hass_ws_client(hass)
     msg_id = await _subscribe(client)
@@ -667,16 +733,20 @@ async def test_no_position_host_or_entity_id(
     await _run(hass, freezer, 8, mock_upstream, IN_STUDY)
     message = (await _until_quiet(client, msg_id))[-1]
     assert _floor(message, "Top floor")["occupied"] is True
+    assert _floor(message, "Top floor")["rooms"][0]["icon"] == "mdi:desk"
 
     keys: set[str] = set()
     values: list[Any] = []
     _walk(message, keys, values)
-    assert not {"x", "y", "box", "boxes", "host", "people", "places"} & keys
+    assert not {"x", "y", "box", "boxes", "host", "people", "count"} & keys
+    assert not {"area", "area_id", "last_seen"} & keys
     entity_ids = set(hass.states.async_entity_ids())
     assert entity_ids
+    area_ids = {area.id for area in ar.async_get(hass).async_list_areas()}
     for value in values:
         assert value != HOST
         assert value not in entity_ids
+        assert value not in area_ids
         if isinstance(value, str):
             assert HOST not in value
             assert not any(entity_id in value for entity_id in entity_ids)
