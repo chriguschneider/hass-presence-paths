@@ -42,17 +42,38 @@ floor's ⋮ → *Reconfigure*:
   The floor's button *Delete heat map* empties it; switching it off deletes
   it.
 
-## 3. Measure each sensor
+## 3. Draw the rooms
+
+*Add room* on the floor: a name and one or more boxes in metres, entered like
+the ignore boxes. A room that is not a rectangle, such as an L-shaped one,
+needs two boxes.
+
+- Rooms touch each other without gaps. Where two meet, the wall belongs to one
+  of them.
+- Corridors and stairs are rooms too.
+- A sensor that has rooms sees nobody where nothing is drawn: a sighting
+  counts only in a room it sees, or up to 0.5 m beside one.
+- A sensor without rooms sees everything, as before. So you can add the
+  sensors first and draw the rooms later.
+- A room is occupied or empty and has *Occupied* and *People*. The floor's
+  door contact never holds a room, and the people of the rooms do not add up
+  to the floor's number: someone on the way is held in one room and seen in
+  the next.
+
+## 4. Measure each sensor
 
 On the floor's page, *Add sensor*. The first form asks for the host. The
 sensor must have authentication switched off. The second form asks where it
-hangs and where it looks. Height is not asked for.
+hangs and where it looks. Height is not asked for. A third asks for the
+*Rooms it sees*.
 
 - **Position x, y:** where the sensor hangs, on your plan.
 - **Viewing direction:** where it looks, in degrees **counter-clockwise from
   the plan's x axis**: 0 looks right, 90 up, 180 left, 270 (or -90) down.
   The direction belongs to your plan, not to the compass.
-- **Correction x, y:** leave 0 for now; step 4 works it out.
+- **Correction x, y:** leave 0 for now; step 5 works it out.
+- **Rooms it sees:** every room the sensor looks into, also through an
+  opening such as a door. Leave it empty and it counts everywhere.
 
 Two examples from the drawing:
 
@@ -67,7 +88,7 @@ A sensor in the upper right corner looking towards the lower left would be
 The sensor sees about 60 degrees to each side of where it looks, and not much
 right next to it. A place in that blind angle needs another sensor.
 
-## 4. Check it with a test place
+## 5. Check it with a test place
 
 Do this before you add real places: a wrong viewing direction shows up only as
 places that never fill.
@@ -75,8 +96,9 @@ places that never fill.
 1. *Add place*, kind *Other*. Name it "Test" and give it a box of 1 x 1 m
    around a spot on the floor that the sensor sees, a little to one side of
    where it looks. In the study: `x` 1 to 2, `y` 1 to 2, around the spot
-   1.5, 1.5. The spot must lie in a room (see *Rooms* below), and only the
-   sensor you check should name that room.
+   1.5, 1.5. The spot must lie in a room (step 3). The place has no sensor of
+   its own: every sensor that sees the room fills it, so for the check only
+   the sensor you check should name that room.
 2. Stand on the spot for 15 seconds. *Test Occupied* turns on after about
    5 seconds.
 3. Walk out of the room. About 20 seconds later it is off again, with the
@@ -110,16 +132,17 @@ Two sensors disagree by 0.4 to 0.7 m about the same person, and sightings
 less than 1 m apart are merged, so do not chase less than half a metre. Check
 each sensor on its own, then delete the test place (⋮ → *Delete*).
 
-## 5. Ignore boxes
+## 6. Ignore boxes
 
-A mirror, a window or a glass door can show a person where there is nobody:
+Rooms already keep out what lies behind a wall. Ignore boxes are only for
+reflections and ghosts in the middle of a room. A mirror, a window or a glass door can show a person where there is nobody:
 the reflection appears behind the glass. If a sensor sees people where
 nobody can be, add an *Ignore box* to that sensor covering the area behind the
 glass. Ignore boxes are in plan coordinates and apply only to the sensor they
 belong to. A bundle of cables that looks like a person who never moves is
 another case for one.
 
-## 6. Places
+## 7. Places
 
 *Add place* asks for the kind first. The kind fills in the next form, and every
 value can be changed there:
@@ -135,9 +158,18 @@ value can be changed there:
   1 x 1 m. For a bed the whole mattress: lying people are reported towards
   the foot of the bed, so do not cut it short there. For a shower the tray.
 - **People who fit:** how many the place counts at most, 1 to 6.
-- **Sensors:** not chosen here. The place belongs to the room it lies in, and
-  the sensors that see this room cover it. When one of them is offline the
-  others go on; the place is unknown only while all are offline.
+- **Room and sensors:** not chosen here. The place belongs to the room that
+  covers most of its box, and the sensors that see this room cover it. Draw
+  the room first. Two repairs can appear: "has no sensor" (no sensor sees the
+  place's room, so it is unknown: choose the room in a sensor) and "lies in
+  no room" (it goes on working: move it into a room or draw the room around
+  it).
+- **When a sensor fails,** the others go on. The place is unknown only when
+  none of its sensors is available, and nothing is empty before the sensors
+  have connected or 90 s have passed after a start. Silly Walks notices by
+  itself which sensors really see a place: one that hardly ever saw someone
+  there does not count for it. While one is missing, *empty* can be wrong;
+  the attribute `sensors_missing` says how many.
 - **Witnesses:** a `binary_sensor`, `input_boolean` or `switch` that is on
   while someone is still there: a PC in use, a seat sensor, steam in the
   shower (a humidity threshold as a binary sensor). A witness keeps the place
@@ -153,15 +185,24 @@ value can be changed there:
 A new place is unknown for up to 10 minutes, until its sensors have seen that
 nobody is inside. Places may overlap.
 
-### Rooms
+## 8. From the first beta
 
-A floor can also have rooms: *Add room* on the floor, a name and one or more
-boxes in metres, entered like the ignore boxes. A room that is not a
-rectangle, such as an L-shaped one, needs two boxes. Rooms are only drawn on
-the map card: they create no entity and no device, and nothing about who is
-where depends on them.
+In the first beta places had sensors of their own and rooms were only drawn. A
+floor that exists keeps working as it is; nothing has to be done at once.
 
-## 7. When a place was wrong
+1. Check that the rooms touch each other without gaps, and draw the missing
+   ones (corridors).
+2. In each sensor (⋮ → *Change sensor*) choose the *Rooms it sees*. Until a
+   sensor names the room of a place, the sensors stored in the place apply.
+3. Remove ignore boxes that only kept out another room. Keep those for
+   mirrors and ghosts.
+
+Names, ids and history of places stay. When you remove a room, nothing else is
+deleted: its places go to the room that now covers most of them, or lie in no
+room, and sensors forget it. A sensor that has no room left counts everywhere
+again.
+
+## 9. When a place was wrong
 
 1. Look at the place's *Reason* in its history: it says why the place was
    occupied or empty at each moment (`seen`, `held`, `witness`, `path_out`,

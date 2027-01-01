@@ -41,19 +41,17 @@ at the desk is still there until somebody is seen walking away from it.
   that someone is still there.
 - **Never stuck.** If an exit was missed, a place frees itself after a time you
   set.
-- **Honest.** If every sensor of a place fails, it is *unknown*, not empty.
+- **Honest.** If no sensor of a place is available, it is *unknown*, not empty.
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
 "Until someone is seen leaving" has two more ways out, if you name the people
 who live on the floor: a place also empties when nobody is home, or when
 everybody who is home is seen somewhere else. Their phones say who is home, so
-guests or children without a phone are invisible to that count. While they are
-here, switch on the floor's guest switch, or a sleeping guest's bed empties
-when you leave the house.
+guests or children without a phone are invisible to that count: switch on the
+floor's guest switch while they are here.
 
-> **Status: beta, for people who like to test.** It runs in one home so far.
-> Settings and names can still change. Tell us what works and what does not
-> in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
+> **Status: beta, for people who like to test.** Settings and names can still
+> change. Tell us what works and what does not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
 > How it works and why is written down in [`docs/adr/`](docs/adr/) and
 > [`docs/engine.md`](docs/engine.md).
 
@@ -89,19 +87,21 @@ Copy `custom_components/silly_walks/` into your Home Assistant
 ## Configuration
 
 Read the [setup guide](docs/setup.md) first: it shows how to draw the plan,
-measure where a sensor looks and check it with a test place. Each floor is one
-entry. Everything is set up in the UI, in metres on a plan of your own: pick a
-corner as zero, x to the right and y upwards.
+draw the rooms, measure where a sensor looks and check it with a test place.
+Each floor is one entry, set up in the UI in metres on a plan of your own:
+pick a corner as zero, x to the right and y upwards.
 
 1. **Floor.** Adding it asks only for its name. Under *Reconfigure* you can
    add a box around it, a *Door contact*, the *People who live here* (`person`
    entities) and the guest switch, an `input_boolean` or `binary_sensor`.
-2. **Sensors.** On the floor's page, *Add sensor*: the host, then where it
-   hangs and where it looks. *Ignore boxes* leave out what it sees in a mirror
-   or through glass.
-3. **Places.** *Add place*: the kind (bed, desk, shower or other), then a box,
-   how many people fit and the *Emergency exit time*. The kind fills in
-   sensible times. A place is covered by the sensors of its room.
+2. **Rooms.** *Add room*: a name and boxes. Rooms touch each other without
+   gaps; corridors need one too.
+3. **Sensors.** *Add sensor*: the host, where it hangs and looks, and the
+   *Rooms it sees*. It counts nobody elsewhere. *Ignore boxes* are for
+   reflections and ghosts in the middle of a room.
+4. **Places.** *Add place*: the kind (bed, desk, shower or other), then a box
+   in a room, how many people fit and the *Emergency exit time*. The kind
+   fills in sensible times. The sensors that see the room cover the place.
 
 *Witnesses* keep a place occupied while they are on, for example a PC in use or
 steam in the shower. They never make it occupied, and they do not hold it when
@@ -111,13 +111,13 @@ nobody is home.
 
 | Entity | On | What it says |
 |---|---|---|
-| Occupied (`occupancy`) | each place, the floor | `on`, `off`, or `unknown` when the engine cannot know (for example its sensors are offline). Attributes: `reason`, `last_seen`. |
-| People | each place, the floor | How many people are there; `unknown` as above. |
+| Occupied (`occupancy`) | each place, room, the floor | `on`, `off`, or `unknown` when the engine cannot know (for example no sensor is available). Attributes: `reason`, `last_seen`, `sensors_missing`. |
+| People | each place, room, the floor | How many people are there; `unknown` as above. |
 | Reason (`enum`, diagnostic) | each place | Why the place is in its state: `seen`, `held`, `witness`, `path_out`, `elsewhere`, `nobody_home`, `emergency_exit`, `unknown`. |
 | Connected (`connectivity`, diagnostic) | each sensor | Whether the connection to the sensor is up. |
 | Recording (`enum`, diagnostic) | the floor | `on` while a recording runs, else `off`. Attribute: `ends`. |
 
-Every place and sensor is a device of its own. Positions are never an
+Floor, rooms, sensors and places are devices, in that order. Positions are never an
 attribute. `last_seen` is only written together with another change, so it
 is not a live clock.
 
@@ -126,7 +126,9 @@ last steady sighting it stays occupied for 5 minutes; with a closed door it
 stays occupied until the door opens, for up to 12 hours, or until the phones
 say nobody is home and nobody was seen for 10 minutes. Its *Occupied* entity carries the `reason`:
 `seen`, `place`, `door`, `recent`, `timeout`, `nobody_home`,
-`emergency_exit` or `unknown`.
+`emergency_exit` or `unknown`. A room is not held by the floor's door. The
+people of the rooms do not add up to the floor's number: someone on the way
+is held in one room and seen in the next, so the floor has its own *People*.
 
 Entity ids follow the language of Home Assistant. Example, with the English
 ids: switch the study light off once the desk is empty.
@@ -138,65 +140,64 @@ automation:
       - trigger: state
         entity_id: binary_sensor.desk_occupied
         to: "off"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.desk_occupied
+        attribute: sensors_missing
+        state: 0
     actions:
       - action: light.turn_off
         target:
           entity_id: light.study
 ```
 
-`unknown` does not match `to: "off"`, so offline sensors never switch a light
-off.
+`unknown` does not match `to: "off"`. It is unknown when no sensor is
+available, and nothing is empty right after a start. When one of several
+sensors fails, the others go on, so "off" can then be wrong: the condition
+`sensors_missing` = 0 keeps the light on meanwhile.
 
 ## The card
 
 The Silly Walks card shows a floor live: its rooms, places and sensors, and
-the people the sensors see. With the heat map on, it shows where people stay
+the people the sensors see, and which room is occupied. The option *Room*
+shows one room. With the heat map on, it shows where people stay
 and walk, and what each sensor sees. It comes with the integration; on a
 dashboard, add a card, pick **Silly Walks** and choose the floor.
 
 ## Recording a scene
 
 When a place was wrong, a recording shows what the engine got and lets you
-replay it. It is off by default and never starts on its own.
+replay it. It is off by default.
 
-> **A recording shows how people live:** when they sleep, work, shower and
-> leave the house, second by second. Keep it private. **Do not attach it to
-> a public issue.** Describe what went wrong instead, or quote what
-> `scripts/replay.py` prints.
+> **A recording shows how people live**, second by second. Keep it private and
+> **do not attach it to a public issue.** Describe what went wrong instead, or
+> quote what `scripts/replay.py` prints.
 
-- Start: Developer tools → Actions → *Silly Walks: Start recording*,
-  choose the floor and a duration from 1 minute to 24 hours (1 hour by
-  default). Only an administrator may run it.
-- Stop: *Silly Walks: Stop recording*. The end time, a restart and a
-  reload of the floor also end it. At 200 MB it stops and a repair says so.
-- The floor's *Recording* sensor shows whether one runs and when it ends.
-- Files: `<config>/silly_walks/recordings/`, one JSON line per second.
-  The first line holds the floor's configuration without hosts and names.
-  They are never deleted for you.
+- Start: Developer tools → Actions → *Silly Walks: Start recording*, with the
+  floor and a duration from 1 minute to 24 hours. Stop it with *Silly Walks:
+  Stop recording*; the end time, a restart and a reload also end it. At
+  200 MB it stops and a repair says so.
+- Files: `<config>/silly_walks/recordings/`, one JSON line per second, never
+  deleted for you.
 
-Replay a recording through the engine on any computer with Python and a copy
-of this repository; Home Assistant is not needed:
+Replay one on any computer with Python and a copy of this repository:
 
 ```
 python3 scripts/replay.py <file>            # every change of a place
 python3 scripts/replay.py <file> --compare  # only where it differs
 ```
 
-The replay starts from the counts saved at the start of the recording, so its
-first minute can differ from what was recorded. The [setup guide](docs/setup.md#when-a-place-was-wrong)
-explains how to tell the places apart in its output.
+The [setup guide](docs/setup.md#when-a-place-was-wrong) explains how to read
+its output.
 
 ## AI-assisted development
 
 Built by Chrigu Schneider & Claude, a human and an LLM working together. The
-architecture calls and the trade-offs are human; a good share of the
-typing, refactors and tests is [Claude Code](https://claude.com/claude-code),
-locally and as unattended agents on GitHub (see
-[`docs/agent-automation.md`](docs/agent-automation.md)).
-
-AI-assisted commits carry a `Co-Authored-By:` trailer, so the history stays
-honest. The badge is there because being upfront about how software gets
-made beats pretending otherwise.
+architecture calls and the trade-offs are human; a good share of the typing,
+refactors and tests is [Claude Code](https://claude.com/claude-code), locally
+and as unattended agents on GitHub (see
+[`docs/agent-automation.md`](docs/agent-automation.md)). AI-assisted commits
+carry a `Co-Authored-By:` trailer, so the history stays honest.
 
 If this is useful to you, [a coffee](https://buymeacoffee.com/chriguschneider) is a nice way to say thanks. (Claude doesn't drink coffee. More for me.)
 

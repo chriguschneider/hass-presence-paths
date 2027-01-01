@@ -39,6 +39,7 @@ ENTITY_WORDS = {
     "off",
     "reason",
     "last_seen",
+    "sensors_missing",
     "ends",
 }
 
