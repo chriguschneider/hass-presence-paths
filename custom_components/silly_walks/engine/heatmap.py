@@ -3,6 +3,10 @@
 Per cell: how long somebody stayed, how often somebody walked through, which
 sensors saw somebody. No other rule reads it. No time, no track id and no
 order is kept in what `snapshot()` returns.
+
+`moved` says that a sensor's stored pose differed from its configured one:
+part of the map was collected with the old pose. Only a new map forgets it;
+when the sensor was moved is not kept (ADR-0007, amendment of 2027-01-01).
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ class HeatMap:
         self._cells: dict[Cell, list[int]] = {}
         self._seen: dict[str, tuple[_PoseKey, dict[Cell, int]]] = {}
         self._walkers: dict[int, _Walker] = {}
+        self._moved = False
         if snapshot is not None:
             self._restore(snapshot)
 
@@ -100,13 +105,18 @@ class HeatMap:
                 self._see(sensor, seen)
 
     @property
+    def moved(self) -> bool:
+        """Whether a sensor was moved since the map started."""
+        return self._moved
+
+    @property
     def cell_count(self) -> int:
         """How many cells hold a stay or a walk."""
         return len(self._cells)
 
     def snapshot(self) -> dict[str, Any]:
         """Plain JSON types, keys sorted so that no order is kept."""
-        return {
+        snapshot: dict[str, Any] = {
             "cells": {_key(c): list(v) for c, v in sorted(self._cells.items())},
             "seen": {
                 sensor: {
@@ -116,6 +126,9 @@ class HeatMap:
                 for sensor, (pose, cells) in sorted(self._seen.items())
             },
         }
+        if self._moved:
+            snapshot["moved"] = True
+        return snapshot
 
     def view(self) -> dict[str, Any]:
         """What the card draws."""
@@ -147,6 +160,8 @@ class HeatMap:
             return
         key = _pose_key(pose)
         stored = self._seen.get(sensor)
+        if stored is not None and stored[0] != key:
+            self._moved = True
         if stored is None or stored[0] != key:
             stored = self._seen[sensor] = (key, {})
         cells = stored[1]
@@ -162,6 +177,8 @@ class HeatMap:
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
         if not isinstance(snapshot, Mapping):
             return
+        # Only exactly true: anything else is no flag.
+        self._moved = snapshot.get("moved") is True
         cells = snapshot.get("cells")
         if isinstance(cells, Mapping):
             for key, value in cells.items():
@@ -192,8 +209,13 @@ class HeatMap:
             not isinstance(stored, list | tuple)
             or len(stored) != 5
             or not all(_is_number(v) for v in stored)
-            or tuple(float(v) for v in stored) != _pose_key(pose)
         ):
+            # A broken entry says nothing about where the sensor was.
+            return None
+        if tuple(float(v) for v in stored) != _pose_key(pose):
+            # Its cells belong to the old pose and are dropped; the stay and
+            # the walks it helped to collect are not.
+            self._moved = True
             return None
         raw = entry.get("cells")
         cells: dict[Cell, int] = {}

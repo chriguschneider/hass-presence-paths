@@ -405,9 +405,23 @@ touching the last by an edge.
 The counts of a sensor are stored with its pose. When the pose differs from the
 stored one, or the sensor is gone, its counts are dropped; the others stay.
 
+**Moved.** When a stored pose differs from the configured one (position,
+direction or correction `dx`, `dy`), at a restore or while it runs,
+`HeatMap.moved` becomes true: the stay and the walks that sensor helped to
+collect are from its old pose. It stays true until a new map starts (the
+button, or switching the option off and on), also over restarts and when the
+sensor is moved back: what was collected in between is in the map. A sensor
+that was added, removed or has not seen anybody yet does not set it, nor do its
+ignore boxes or its rooms: they decide which sightings count, not where they
+lie. A stored entry with a broken pose is no moved sensor. When it was moved is
+not kept (ADR-0007, amendment of 2027-01-01). The card says so under the heat
+map; a map that has just become moved is written at the next save, also when
+nobody was seen since.
+
 `HeatMap.snapshot()` is plain JSON:
 `{"cells": {"12,-3": [stay_s, walks]}, "seen": {"<sensor>": {"pose": [x, y,
-heading, dx, dy], "cells": {"12,-3": 5}}}}`. It holds no time, no track id and
+heading, dx, dy], "cells": {"12,-3": 5}}}, "moved": true}`, with `moved` only
+while it is true; anything but exactly `true` is false. It holds no time, no track id and
 no order (keys are sorted), and not the positions of the last 3 s. A broken
 snapshot, or a broken part of it, is ignored. `HeatMap.view()` gives the card
 `{"cell_m": 0.1, "cells": [[ix, iy, stay_s, walks], ...], "coverage":

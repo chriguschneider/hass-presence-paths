@@ -121,6 +121,12 @@ export const TEXTS = {
     layer_walk: 'Walked',
     walked_through: 'walked through',
     since: 'since {date}',
+    moved_since:
+      'A sensor was moved since {date}. Part of this picture is from its old position. ' +
+      "The floor's button Delete heat map starts it again.",
+    moved:
+      'A sensor was moved. Part of this picture is from its old position. ' +
+      "The floor's button Delete heat map starts it again.",
     coverage_1: 'Seen by 1 sensor',
     coverage_2: 'by 2',
     coverage_3: 'by 3 or more',
@@ -185,6 +191,13 @@ export const TEXTS = {
     layer_walk: 'Durchgang',
     walked_through: 'durchgegangen',
     since: 'seit {date}',
+    // The button's name as in translations/de.json.
+    moved_since:
+      'Seit {date} wurde ein Sensor verschoben. Ein Teil dieses Bildes stammt von seiner ' +
+      'alten Position. Der Knopf «Heatmap löschen» des Geschosses beginnt neu.',
+    moved:
+      'Ein Sensor wurde verschoben. Ein Teil dieses Bildes stammt von seiner alten ' +
+      'Position. Der Knopf «Heatmap löschen» des Geschosses beginnt neu.',
     coverage_1: 'Von 1 Sensor gesehen',
     coverage_2: 'von 2',
     coverage_3: 'von 3 oder mehr',
@@ -1141,19 +1154,33 @@ export function durationText(texts, seconds) {
   return format(texts.duration_d, { n: Math.round(seconds / 86400) });
 }
 
-/** "since 2 January 2027" for the local date `since` (YYYY-MM-DD). */
-export function sinceText(texts, since, language = 'en') {
+/** "2 January 2027" for the local date `since` (YYYY-MM-DD), '' without one. */
+function dateText(since, language) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(since ?? ''));
   if (!match) return '';
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   const options = { day: 'numeric', month: 'long', year: 'numeric' };
-  let text;
   try {
-    text = new Intl.DateTimeFormat(language, options).format(date);
+    return new Intl.DateTimeFormat(language, options).format(date);
   } catch {
-    text = new Intl.DateTimeFormat('en', options).format(date);
+    return new Intl.DateTimeFormat('en', options).format(date);
   }
-  return format(texts.since, { date: text });
+}
+
+/** "since 2 January 2027" for the local date `since` (YYYY-MM-DD). */
+export function sinceText(texts, since, language = 'en') {
+  const text = dateText(since, language);
+  return text ? format(texts.since, { date: text }) : '';
+}
+
+/**
+ * That a sensor was moved since the map started (ADR-0007, amendment of
+ * 2027-01-01), '' when none was. Only an exact `true` counts.
+ */
+export function movedText(texts, heat, language = 'en') {
+  if (heat?.moved !== true) return '';
+  const text = dateText(heat.since, language);
+  return text ? format(texts.moved_since, { date: text }) : texts.moved;
 }
 
 /** Whether there is nothing to draw in a view of a heat map answer. */
@@ -1300,7 +1327,7 @@ const STYLE = `
   .room-coverage ul { margin: 0; padding-left: 20px; }
   .room-coverage > ul { padding-left: 0; list-style: none; }
   .room-coverage > ul > li > span { color: var(--primary-text-color, #212121); }
-  .note { margin-top: 8px; }
+  .note, .moved { margin-top: 8px; }
   .note:empty { display: none; }
 `;
 
@@ -1688,6 +1715,15 @@ export class SillyWalksCard extends Base {
       body.appendChild(this._buildPlan(shown, heat));
       if (this._view === 'live') body.appendChild(this._buildLegend(texts));
       else if (heat) body.appendChild(this._buildHeatLegend(texts, heat));
+      // Not in Coverage: the moved sensor's coverage starts again by itself.
+      const moved =
+        this._view === 'heat_map' && heat ? movedText(texts, heat, languageOf(this._hass)) : '';
+      if (moved) {
+        const node = document.createElement('div');
+        node.className = 'moved';
+        node.textContent = moved;
+        body.appendChild(node);
+      }
       if (this._view === 'coverage' && heat && shown.rooms?.length) {
         body.appendChild(this._buildRoomCoverage(texts, shown, heat));
       }
