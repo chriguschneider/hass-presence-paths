@@ -411,6 +411,25 @@ a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; 
   font-weight: 600;
 }
 
+/* The same group made of radio buttons in labels: the real input lies over the
+   label, invisible, so it takes the taps and the focus. */
+.group > label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+.group > label::after { content: ''; position: absolute; inset: -4px 0; }
+.group > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.group > label:has(:checked) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.group > label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* A row of a name and a control that goes below the name when there is no space. */
+fieldset.row { flex-wrap: wrap; margin: 0; min-width: 0; border-width: 1px 0 0; border-style: solid; border-color: var(--divider-color); }
+fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
+
 /* The floors above a plan: a group of links, or a select when there are many. */
 .floors { grid-column: 1 / -1; min-width: 0; }
 .floors label { display: block; margin-bottom: var(--s1); }

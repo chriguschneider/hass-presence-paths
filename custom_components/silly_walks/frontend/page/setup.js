@@ -1,10 +1,302 @@
-// Tab Setup, admins only: who sees the page and the way to the forms (ADR-0011).
-// Empty until a later slice fills it.
-import { createEmpty } from './texts.js';
+// Tab Setup, admins only: who sees the page, whether it is in the sidebar, and
+// the way to the forms where floors are set up (ADR-0011). Home Assistant stores
+// the two settings; this tab sends a change at once and keeps nothing itself
+// except when it was saved.
+import { symbol } from './icons.js';
+import { setChildren, setText, textsOf } from './texts.js';
 
-export const TEXTS = { en: {}, de: {} };
+/** The panel settings are stored by Home Assistant under this address. */
+export const PANEL = 'silly_walks';
+/** The integration's page, where floors, rooms and sensors are set up. */
+export const FORMS_PATH = '/config/integrations/integration/silly_walks';
+/** A new element made this long after a save shows "Saved" again. */
+export const SAVED_HOLD_MS = 10000;
 
-/** The tab: for now the empty tab. */
+export const TEXTS = {
+  en: {
+    areas: 'Areas',
+    floors: 'Floors, rooms and sensors',
+    floor_one: '{count} floor',
+    floor_many: '{count} floors',
+    room_one: '{count} room',
+    room_many: '{count} rooms',
+    sensor_one: '{count} sensor',
+    sensor_many: '{count} sensors',
+    no_floor: 'No floor yet',
+    areas_help: 'They are set up in the forms of the integration.',
+    page: 'This page',
+    sidebar: 'Show in the sidebar',
+    who: 'Who sees this page',
+    admins: 'Admins',
+    everybody: 'Everybody',
+    saving: 'Saving',
+    saved: 'Saved',
+    not_saved: 'Not saved.',
+    no_answer: 'Home Assistant does not answer.',
+    help_everybody: '"Everybody" shows the floors a user may read anyway. Changing something stays with admins.',
+    help_sidebar: 'Without the sidebar the page stays at /silly_walks, for example for a link on a dashboard.',
+    help_hide: 'Everybody can hide the page for themselves by editing their own sidebar.',
+  },
+  de: {
+    areas: 'Bereiche',
+    floors: 'Stockwerke, Räume und Sensoren',
+    floor_one: '{count} Stockwerk',
+    floor_many: '{count} Stockwerke',
+    room_one: '{count} Raum',
+    room_many: '{count} Räume',
+    sensor_one: '{count} Sensor',
+    sensor_many: '{count} Sensoren',
+    no_floor: 'Noch kein Stockwerk',
+    areas_help: 'Du richtest sie in den Formularen der Integration ein.',
+    page: 'Diese Seite',
+    sidebar: 'In der Seitenleiste zeigen',
+    who: 'Wer sieht diese Seite',
+    admins: 'Admins',
+    everybody: 'Alle',
+    saving: 'Speichert',
+    saved: 'Gespeichert',
+    not_saved: 'Nicht gespeichert.',
+    no_answer: 'Home Assistant antwortet nicht.',
+    help_everybody:
+      '«Alle» zeigt die Stockwerke, die ein Benutzer ohnehin lesen darf. Etwas ändern bleibt den Admins vorbehalten.',
+    help_sidebar: 'Ohne Seitenleiste bleibt die Seite unter /silly_walks, zum Beispiel für einen Link auf einem Dashboard.',
+    help_hide: 'Alle können die Seite für sich ausblenden, indem sie ihre eigene Seitenleiste bearbeiten.',
+  },
+};
+
+/** The line under a number of things: "2 floors, 8 rooms". Parts with 0 are left out. */
+function plural(texts, name, count) {
+  return texts[`${name}_${count === 1 ? 'one' : 'many'}`].replace('{count}', String(count));
+}
+
+/**
+ * What is set, from the overview: floors, rooms and sensors of all floors.
+ * Empty before the first message.
+ */
+export function counts(overview, texts) {
+  if (!overview) return '';
+  const floors = overview.floors ?? [];
+  if (floors.length === 0) return texts.no_floor;
+  const sum = (key) => floors.reduce((total, floor) => total + (floor[key]?.length ?? 0), 0);
+  return [
+    ['floor', floors.length],
+    ['room', sum('rooms')],
+    ['sensor', sum('sensors')],
+  ]
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => plural(texts, name, count))
+    .join(', ');
+}
+
+/**
+ * The rows of "Areas": `{ id, href, icon, title(texts), detail(texts, overview) }`.
+ * Later stages add areas here.
+ */
+export const AREAS = [
+  {
+    id: 'floors',
+    href: FORMS_PATH,
+    icon: 'floor',
+    title: (texts) => texts.floors,
+    detail: (texts, overview) => counts(overview, texts),
+  },
+];
+
+/** When the last change was saved. It outlives the element: Home Assistant rebuilds the page after a save. */
+let savedAt = null;
+
+function element(tag, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
+
+/** What Home Assistant answered, as text: the `message` of its error, else nothing. */
+function reasonOf(error) {
+  const message = typeof error === 'string' ? error : error?.message;
+  return typeof message === 'string' ? message.trim() : '';
+}
+
+function createAreas() {
+  const node = element('section', 'box');
+  const heading = element('h2');
+  const rows = AREAS.map((area) => {
+    const link = element('a', 'row');
+    link.setAttribute('href', area.href);
+    const round = element('span', 'round');
+    round.appendChild(symbol(area.icon));
+    const text = element('span', 'text');
+    const title = element('strong');
+    const detail = element('span', 'small');
+    text.append(title, detail);
+    const arrow = element('span', 'arrow');
+    arrow.appendChild(symbol('arrow'));
+    link.append(round, text, arrow);
+    return { area, link, title, detail };
+  });
+  const help = element('p', 'small');
+  node.append(heading, ...rows.map((row) => row.link), help);
+  return {
+    node,
+    update(context) {
+      const texts = textsOf(TEXTS, context.hass);
+      setText(heading, texts.areas);
+      for (const row of rows) {
+        setText(row.title, row.area.title(texts));
+        setText(row.detail, row.area.detail(texts, context.overview));
+      }
+      setText(help, texts.areas_help);
+    },
+  };
+}
+
+function createPage(getContext) {
+  const node = element('section', 'box');
+  const heading = element('h2');
+
+  const sidebarRow = element('label', 'row toggle');
+  const sidebarText = element('span', 'text');
+  const sidebar = element('input', 'switch');
+  sidebar.type = 'checkbox';
+  sidebar.setAttribute('role', 'switch');
+  sidebar.addEventListener('change', () => getContext().change('show_in_sidebar', sidebar.checked));
+  sidebarRow.append(sidebarText, sidebar);
+
+  const whoRow = element('fieldset', 'row wrapping');
+  const legend = element('legend', 'sr-only');
+  const whoText = element('span', 'text');
+  whoText.setAttribute('aria-hidden', 'true');
+  const group = element('div', 'group');
+  const choices = [
+    { value: true, key: 'admins' },
+    { value: false, key: 'everybody' },
+  ].map((choice) => {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'radio';
+    input.name = 'require_admin';
+    input.addEventListener('change', () => {
+      if (input.checked) getContext().change('require_admin', choice.value);
+    });
+    const span = element('span');
+    label.append(input, span);
+    return { ...choice, label, input, span };
+  });
+  group.append(...choices.map((choice) => choice.label));
+  whoRow.append(legend, whoText, group);
+
+  const line = element('p', 'done');
+  line.setAttribute('role', 'status');
+  const mark = element('span');
+  const lineText = element('span');
+  line.append(mark, lineText);
+
+  const help = [element('p', 'small'), element('p', 'small'), element('p', 'small')];
+  const helps = element('div', 'stack');
+  helps.append(...help);
+  node.append(heading, sidebarRow, whoRow, line, helps);
+
+  let markKind = null;
+  return {
+    node,
+    update(context, view) {
+      const texts = textsOf(TEXTS, context.hass);
+      setText(heading, texts.page);
+      setText(sidebarText, texts.sidebar);
+      setText(legend, texts.who);
+      setText(whoText, texts.who);
+      for (const choice of choices) setText(choice.span, texts[choice.key]);
+      sidebar.checked = view.sidebar;
+      for (const choice of choices) choice.input.checked = view.requireAdmin === choice.value;
+      const busy = view.saving || !view.known;
+      sidebar.disabled = busy;
+      for (const choice of choices) choice.input.disabled = busy;
+      const status = view.status;
+      const message = status
+        ? status.kind === 'saving'
+          ? texts.saving
+          : status.kind === 'saved'
+            ? texts.saved
+            : [texts.not_saved, status.reason || texts.no_answer].join(' ')
+        : '';
+      const icon = status?.kind === 'saved' ? 'check' : status?.kind === 'error' ? 'problem' : null;
+      if (icon !== markKind) {
+        markKind = icon;
+        setChildren(mark, icon ? [symbol(icon)] : []);
+      }
+      setText(lineText, message);
+      setText(help[0], texts.help_everybody);
+      setText(help[1], texts.help_sidebar);
+      setText(help[2], texts.help_hide);
+    },
+  };
+}
+
+/** The tab: two boxes, Areas and This page. Same interface as every tab. */
 export function create() {
-  return createEmpty();
+  const node = element('div', 'content');
+  const areas = createAreas();
+  let context = null;
+  /** `{ kind: 'saving' | 'saved' | 'error', reason? }` or null. */
+  let status = savedAt !== null && Date.now() - savedAt < SAVED_HOLD_MS ? { kind: 'saved' } : null;
+  /** What was chosen and not yet seen in `hass.panels`, with the panels it was chosen against. */
+  let chosen = {};
+  let chosenPanels = null;
+  let saving = false;
+  let stopped = false;
+
+  const page = createPage(() => ({ change }));
+  node.append(areas.node, page.node);
+
+  function render() {
+    if (!context) return;
+    const panel = context.hass?.panels?.[PANEL];
+    // Home Assistant has sent new panels: what it stored counts again.
+    if (context.hass?.panels !== chosenPanels && !saving) chosen = {};
+    const pick = (key, fallback) => (key in chosen ? chosen[key] : (panel?.[key] ?? fallback));
+    areas.update(context);
+    page.update(context, {
+      known: Boolean(panel),
+      saving,
+      status,
+      sidebar: pick('show_in_sidebar', true) === true,
+      requireAdmin: pick('require_admin', true) === true,
+    });
+  }
+
+  async function change(key, value) {
+    const hass = context?.hass;
+    if (!hass || saving) return;
+    saving = true;
+    status = { kind: 'saving' };
+    savedAt = null;
+    chosen = { [key]: value };
+    chosenPanels = hass.panels;
+    render();
+    try {
+      await hass.callWS({ type: 'frontend/update_panel', url_path: PANEL, [key]: value });
+      status = { kind: 'saved' };
+      savedAt = Date.now();
+    } catch (error) {
+      chosen = {};
+      status = { kind: 'error', reason: reasonOf(error) };
+    }
+    saving = false;
+    if (!stopped) render();
+  }
+
+  return {
+    node,
+    update(next) {
+      context = next;
+      render();
+    },
+    stop() {
+      // Home Assistant rebuilds the page after a save, which also ends this
+      // tab, but then the node is no longer in the document. Only a tab that is
+      // left while the page stays forgets the save.
+      if (node.isConnected) savedAt = null;
+      stopped = true;
+    },
+  };
 }

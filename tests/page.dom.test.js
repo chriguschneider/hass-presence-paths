@@ -191,18 +191,6 @@ describe('the frame', () => {
     expect($$(page, '[role="tablist"]')).toHaveLength(1);
   });
 
-  it('shows the empty tab with the icon and one sentence', () => {
-    const page = mount({ path: '/setup' });
-    const empty = $(page, '.panel .empty');
-    expect(empty.querySelector('svg.logo')).not.toBeNull();
-    expect(empty.querySelector('p').textContent).toBe('Nothing here yet.');
-  });
-
-  it.each(['/setup'])('%s is empty for now', (path) => {
-    const page = mount({ path });
-    expect($(page, '.panel .empty p').textContent).toBe('Nothing here yet.');
-  });
-
   it('speaks German', () => {
     const page = mount({ hass: hassOf({ language: 'de-CH' }) });
     expect(links(page).map((link) => link.textContent)).toEqual(['Heute', 'Plan', 'Einrichten']);
