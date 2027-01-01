@@ -455,6 +455,99 @@ def test_the_engine_knows_which_places_are_new() -> None:
     assert state.places["desk"].occupied is None
 
 
+# ADR-0004, amendment of 2027-01-01 (issue #110): a new place does not make its
+# room and floor unknown, and passers-by do not start its quiet time again.
+A = frozenset({"a"})
+
+
+def _crossings(end: int, offset: int = 0) -> list:
+    """Sam crosses the bed from left to right every 60 s, 3 s in the box.
+
+    At 1 m/s Sam is in the box (x 0 to 2) from `60 k + offset` on.
+    """
+    return [
+        walk([(-5.0, 1.0), (7.0, 1.0)], start)
+        for k in range(end // 60 + 1)
+        if (start := 60 * k + offset - 5) >= 0
+    ]
+
+
+def test_a_new_place_is_never_maybe() -> None:
+    states = run(Place(_bed(), new=True), Scene(), NEW)
+    assert not any(s.maybe for s in states.values())
+
+
+@pytest.mark.parametrize(
+    ("offset", "empty_at"),
+    # Nobody in the box at 600 s; or Sam is in it then and seen leaving at
+    # 602 s, away for 3 s from 603 s.
+    [(30, NEW), (NEW % 60 - 1, NEW + 5)],
+    ids=["between", "during_a_visit"],
+)
+def test_a_new_place_in_a_passage_is_empty_after_ten_minutes(
+    offset: int, empty_at: int
+) -> None:
+    sam = person(*_crossings(NEW + 60, offset))
+    states = run(Place(_bed(), new=True), Scene(sam), NEW + 60)
+    assert all(states[t].occupied is None for t in range(empty_at))
+    assert states[empty_at].occupied is False
+    assert states[empty_at].reason is Reason.EMERGENCY_EXIT
+    assert all(states[t].occupied is False for t in range(empty_at, NEW + 61))
+
+
+def test_somebody_who_came_in_and_was_lost_starts_the_quiet_time_again() -> None:
+    # Alex walks in from the right, is in the box from 3 s, lies down and is
+    # lost after 5 s: three seconds inside, not counted.
+    alex = person(walk([(5.0, 1.0), (1.0, 1.0)], 0), stand((1.0, 1.0), 4, 5))
+    states = run(Place(_bed(), new=True), Scene(alex), NEW + 10)
+    assert states[NEW].occupied is None
+    assert states[NEW + 4].occupied is None
+    assert states[NEW + 5].occupied is False
+
+
+def _sleeper_seen_now_and_then(end: int) -> list:
+    """Alex lies in bed from the start, seen for one second every 180 s.
+
+    Always at 30 s past the minute, far from a crossing of `_crossings(.., 10)`:
+    met in the box, the tracker could not tell the two apart.
+    """
+    return [stand((1.0, 0.4), t, t) for t in range(30, end, 180)]
+
+
+def test_a_sleeper_seen_now_and_then_keeps_a_new_place_unknown() -> None:
+    alex = person(*_sleeper_seen_now_and_then(3600))
+    states = run(Place(_bed(), new=True), Scene(alex), 3600)
+    assert all(states[t].occupied is None for t in range(3601))
+
+
+def test_a_sleeper_and_passers_by_keep_a_new_place_unknown() -> None:
+    alex = person(*_sleeper_seen_now_and_then(3600))
+    sam = person(*_crossings(3600, 10))
+    states = run(Place(_bed(), new=True), Scene(alex, sam), 3600)
+    assert all(states[t].occupied is None for t in range(3601))
+
+
+def test_all_sensors_failing_during_a_visit_start_the_ten_minutes_again() -> None:
+    # Sam walks into the box at 300 s and is there while the sensor is
+    # offline from 302 to 330 s; Sam is gone when it is back.
+    sam = person(walk([(5.0, 1.0), (1.0, 1.0)], 297), stand((1.0, 1.0), 302, 320))
+    states = run(
+        Place(_bed(sensors=A), new=True),
+        Scene(sam),
+        NEW + 340,
+        offline=lambda t: A if 302 <= t <= 330 else (),
+    )
+    assert states[NEW + 330].occupied is None
+    assert states[NEW + 331].occupied is False
+
+
+def test_a_visitor_who_stays_is_counted_as_ever() -> None:
+    alex = person(walk([(5.0, 1.0), (1.0, 1.0)], 0), stand((1.0, 1.0), 4, 30))
+    states = run(Place(_bed(), new=True), Scene(alex), 30)
+    assert states[30].occupied
+    assert states[30].count == 1
+
+
 # ADR-0004, amendment of 2026-12-31 (issue #74): when a sensor fails, the
 # others go on.
 BOTH = frozenset({"a", "b"})

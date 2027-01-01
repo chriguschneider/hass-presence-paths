@@ -464,6 +464,37 @@ def test_a_place_in_a_room_feeds_the_room_and_a_restart_goes_on() -> None:
     assert after.rooms["study"].since == last.rooms["study"].since
 
 
+def _study_with_desk() -> FloorConfig:
+    return FloorConfig(
+        sensors={"s1": Sensor(Pose(0.0, 0.0, 90.0), (), frozenset({"study"}))},
+        places=(replace(DESK, room="study"),),
+        rooms=(STUDY,),
+    )
+
+
+def test_a_new_place_leaves_an_empty_room_empty() -> None:
+    """ADR-0004, amendment of 2027-01-01 (issue #110)."""
+    engine = Engine(_study_with_desk())
+    for t in range(60):
+        state = engine.step(float(t), ())
+        assert state.places["desk"].occupied is None
+        assert state.places["desk"].maybe is False
+        assert state.rooms["study"].occupied is False
+        assert state.floor.occupied is False
+    for t in range(60, 70):
+        state = engine.step(float(t), (Sighting("s1", *IN_STUDY),))
+    assert state.rooms["study"].occupied is True
+    assert state.floor.occupied is True
+
+
+def test_a_place_whose_state_was_lost_still_makes_its_room_unknown() -> None:
+    engine = Engine(_study_with_desk(), known={"desk"})
+    state = engine.step(0.0, ())
+    assert state.places["desk"].maybe is True
+    assert state.rooms["study"].occupied is None
+    assert state.floor.occupied is None
+
+
 def test_a_saved_room_that_no_longer_exists_is_ignored() -> None:
     cfg = FloorConfig(rooms=(STUDY,))
     snapshot = {"rooms": {"gone": {"active": True}, "study": "broken"}}

@@ -190,7 +190,8 @@ value can be changed there:
   seconds, and not at all when someone is back before; a bed has 30 s.
 
 A new place is unknown for up to 10 minutes, until its sensors have seen that
-nobody is inside. Places may overlap.
+nobody is inside; its room and the floor stay what they are. Places may
+overlap.
 
 ## 8. From the first beta
 

@@ -166,7 +166,10 @@ a phone are in the house. Then 4 and 5 do not apply.
   those that cover it.
 - `maybe` is published with every place state: true when the place is unknown
   and its own `count` is not 0, so somebody may be in it. That is a place that
-  was occupied when its last sensor failed, or whose state was lost.
+  was occupied when its last sensor failed, or whose state was lost. It is
+  false for a **new place** (below): that one is unknown itself, but its room
+  and the floor decide as if it were not there (ADR-0004, amendment of
+  2027-01-01).
 - Known limit: in the 60 s before a lost connection counts as offline, the
   rules run as with the sensor online.
 - A sensor whose position events keep arriving but none of which can be read
@@ -194,14 +197,32 @@ a phone are in the house. Then 4 and 5 do not apply.
   the state was lost or is older than 12 h.
 - A **new place**, one that never had a state, is empty after
   `NEW_PLACE_EMPTY_S = 600` s in which at least one of its sensors was
-  available and none was waiting, nobody was seen inside and no witness was
-  on, or after
+  available and none was waiting, nobody but a passer-by (below) was seen
+  inside and no witness was on, or after
   `exit_after_s` if that is shorter. The reason is `emergency_exit`. A place is
   new when its id is in no saved state, also not in one too old to restore
-  (issue #37): an unused bed must not keep itself and the floor unknown for
-  12 h. Its snapshot says it is new until it has a state, so a restart within
+  (issue #37): an unused bed must not keep itself unknown for 12 h. Its snapshot says it is new until it has a state, so a restart within
   those minutes does not make it known. Changing a place keeps its id, so it
   is not new.
+- The quiet time of a new place asks one question: does somebody lie there
+  whom the sensors lost? Somebody who came from outside and is seen leaving
+  says nothing about that, so in a passage the 10 minutes still end:
+  - A track with side `out` that was never counted and is seen inside is a
+    *visit*. It does not start the quiet time again, but the place is not
+    published as empty while a visit is open.
+  - The visit ends without a trace when the track is seen away (more than
+    `FAR_M`) for `PATH_OUT_S = 3` s without being inside in between, as in
+    rule 3.
+  - When the track is forgotten (`CONTINUE_S = 8` s) without having been seen
+    leaving, somebody may still be there: the quiet time starts again at the
+    track's last sighting inside.
+  - A track with side `in` that is seen inside, a witness and a waiting sensor
+    start it again at once. While all its sensors are offline it starts again
+    when the first one is back, and open visits are dropped.
+
+  Somebody who stays `enter_s` of `enter_window_s` is counted by rules 1 and 2
+  as in any place. Nothing of this is stored: after a restart the 10 minutes
+  start again.
 
 ### Which sensors cover a place (`coverage.py`)
 
@@ -314,7 +335,8 @@ The floor is unknown when it is not occupied and
 - it has sensors and all of them are offline, or
 - one of its sensors is waiting (has not connected since the start), or
 - one of its places has `maybe` (for example after a start without a saved
-  state): an unknown bed that was occupied may hold a sleeping person.
+  state): an unknown bed that was occupied may hold a sleeping person. A new
+  place has no `maybe` and changes nothing here.
 
 With one of several sensors offline the others go on. While all its sensors are
 offline, a hold that runs out is published as unknown but not forgotten: when
@@ -478,7 +500,7 @@ As for the floor (ADR-0004 with its amendment of 2026-12-31):
 
 - A room that is not occupied is **unknown** when no sensor sees it, when all
   its sensors are offline, when one of them is waiting, or when one of its
-  places has `maybe`. Otherwise the sensors that are left decide. Sensors that
+  places has `maybe` (a new place has not). Otherwise the sensors that are left decide. Sensors that
   do not see the room do not matter to it.
 - While one of its sensors is missing (offline or waiting), a path into another
   room does not end the hold: the missing one may be the only one that sees who

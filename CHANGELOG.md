@@ -62,6 +62,15 @@ release notes.
 - **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
   requires restart.
 
+### Fixed
+
+- **A new place no longer makes its room and the floor unknown.** Drawing a
+  place made an empty floor unknown for up to 10 minutes, and much longer
+  where people often pass: everybody walking through started the 10 minutes
+  again. Now the new place alone is unknown until its sensors have seen that
+  nobody stays in it, and people who only pass through do not make it wait
+  longer; requires restart.
+
 ## [v0.1.0-beta.1] — 2026-12-31
 
 ![A desk in Home Assistant's history: the sensor loses the person twice, but Occupied stays on until someone is seen leaving.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/desk-history.png)
