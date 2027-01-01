@@ -225,8 +225,10 @@ an `event` platform and fixture files under `tests/fixtures/`.
 - **Every WebSocket command checks the rights itself** (ADR-0011). A hidden page
   protects nothing. Whatever changes something is for admins only. Overview
   messages and logs hold no position, host, entity id or person.
-- **The page's look is shared with the sibling integrations** (ADR-0011, "The
-  look"). Colours and sizes stand once in `frontend/page/style.js`; none is
+- **The page's look is shared with the sibling integrations:**
+  [design.md in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md).
+  Who cannot open the link finds the values in ADR-0011, "The look" and its
+  amendment. Colours and sizes stand once in `frontend/page/style.js`; none is
   invented for one section.
 
 ### The bundled frontend: card and page
