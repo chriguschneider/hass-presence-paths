@@ -9,6 +9,7 @@
 
 export const CARD_VERSION = '0.1.0-beta.1';
 export const CARD_TAG = 'silly-walks-card';
+export const EDITOR_TAG = 'silly-walks-card-editor';
 
 /** The subscription of websocket.py: layout, then state per step, `gone`. */
 export const LIVE_COMMAND = 'silly_walks/live';
@@ -101,6 +102,8 @@ export const TEXTS = {
     field_room: 'Room',
     field_title: 'Title',
     field_view: 'First view',
+    room_option_gone: 'Room no longer exists',
+    form_unavailable: 'The form could not be loaded. Edit the card in the code editor.',
     views: 'Views',
     view_live: 'Live',
     view_heat_map: 'Heat map',
@@ -160,6 +163,8 @@ export const TEXTS = {
     field_room: 'Raum',
     field_title: 'Titel',
     field_view: 'Erste Ansicht',
+    room_option_gone: 'Raum gibt es nicht mehr',
+    form_unavailable: 'Das Formular konnte nicht geladen werden. Bearbeite die Karte im Code-Editor.',
     views: 'Ansichten',
     view_live: 'Live',
     view_heat_map: 'Heatmap',
@@ -200,15 +205,6 @@ export function textsFor(hass) {
 /** The user's language as Home Assistant has it. */
 export function languageOf(hass) {
   return String(hass?.locale?.language ?? hass?.language ?? 'en');
-}
-
-/**
- * The user's language where no `hass` is at hand (the card's form): the last
- * one a card was given, else the page's, which Home Assistant sets.
- */
-let lastLanguage = null;
-export function pageLanguage() {
-  return lastLanguage ?? (globalThis.document?.documentElement?.lang || 'en');
 }
 
 /** Fill `{name}` placeholders. */
@@ -650,6 +646,80 @@ export function roomOfDevice(hass, deviceId, floor) {
     return { problem: 'room_elsewhere' };
   }
   return { id: String(pair[1]) };
+}
+
+/**
+ * The rooms of one floor the form offers, from `hass.devices`: `{ value,
+ * label }` with the device id and the name the user gave it, else its name,
+ * sorted by that name in the user's language. Only devices of this
+ * integration with the room model count; sensors and places do not.
+ */
+export function roomOptions(hass, floor) {
+  if (!floor) return [];
+  const options = [];
+  for (const [id, device] of Object.entries(hass?.devices ?? {})) {
+    if (device?.model !== ROOM_MODEL) continue;
+    const ours = (device.identifiers ?? []).some((p) => Array.isArray(p) && p[0] === DOMAIN);
+    if (!ours || !(device.config_entries ?? []).includes(floor)) continue;
+    options.push({ value: id, label: String(device.name_by_user || device.name || id) });
+  }
+  const language = languageOf(hass);
+  return options.sort((a, b) => a.label.localeCompare(b.label, language));
+}
+
+/**
+ * The form's fields for `config`. The room field is left out without a floor
+ * or when the floor has no rooms. A chosen room that no longer exists gets an
+ * option of its own that says so, so the form does not drop it silently.
+ */
+export function editorSchema(hass, config) {
+  const texts = textsFor(hass);
+  const schema = [
+    { name: 'floor', required: true, selector: { config_entry: { integration: DOMAIN } } },
+  ];
+  const options = roomOptions(hass, config?.floor);
+  const room = config?.room;
+  if (config?.floor && room && hass?.devices && !options.some((o) => o.value === room)) {
+    options.push({ value: room, label: texts.room_option_gone });
+  }
+  if (config?.floor && options.length) {
+    schema.push({ name: 'room', selector: { select: { mode: 'dropdown', options } } });
+  }
+  schema.push(
+    { name: 'title', selector: { text: {} } },
+    {
+      name: 'view',
+      selector: {
+        select: {
+          mode: 'dropdown',
+          options: VIEWS.map((view) => ({ value: view, label: texts[`view_${view}`] })),
+        },
+      },
+    },
+  );
+  return schema;
+}
+
+/** The fields of the form; every other key of the config is left as it is. */
+const FORM_KEYS = ['floor', 'room', 'title', 'view'];
+
+/**
+ * The config after the form sent `value`: the form's keys from `value`, every
+ * other key from `config`. An emptied field is removed. When the floor
+ * changes, a room that is not on the new floor goes; without `hass.devices`
+ * nothing can be told and the room stays.
+ */
+export function editedConfig(config, value, hass) {
+  const next = { ...config };
+  for (const key of FORM_KEYS) {
+    const v = value?.[key];
+    if (v === undefined || v === null || (v === '' && key !== 'floor')) delete next[key];
+    else next[key] = v;
+  }
+  if (next.room && next.floor !== config?.floor && hass?.devices) {
+    if (!roomOptions(hass, next.floor).some((o) => o.value === next.room)) delete next.room;
+  }
+  return next;
 }
 
 /**
@@ -1258,35 +1328,11 @@ export class SillyWalksCard extends Base {
   }
 
   /**
-   * Home Assistant calls this without `hass`; the language comes from the
-   * last card or the page, and labels are looked up when the form asks.
+   * Our own form around Home Assistant's `<ha-form>`: unlike `getConfigForm`
+   * it gets `hass`, so the room field can follow the chosen floor.
    */
-  static getConfigForm(language = pageLanguage()) {
-    const texts = TEXTS[String(language).split('-')[0]] ?? TEXTS.en;
-    return {
-      computeLabel: (schema) => texts[`field_${schema.name}`],
-      schema: [
-        {
-          name: 'floor',
-          required: true,
-          selector: { config_entry: { integration: DOMAIN } },
-        },
-        {
-          name: 'room',
-          selector: { device: { filter: [{ integration: DOMAIN, model: ROOM_MODEL }] } },
-        },
-        { name: 'title', selector: { text: {} } },
-        {
-          name: 'view',
-          selector: {
-            select: {
-              mode: 'dropdown',
-              options: VIEWS.map((view) => ({ value: view, label: texts[`view_${view}`] })),
-            },
-          },
-        },
-      ],
-    };
+  static getConfigElement() {
+    return document.createElement(EDITOR_TAG);
   }
 
   constructor() {
@@ -1349,7 +1395,6 @@ export class SillyWalksCard extends Base {
     const relabel =
       !first && (language !== languageOf(this._hass) || this._roomKeyOf(hass) !== this._roomKey);
     this._hass = hass;
-    lastLanguage = language;
     if (first) {
       this._render();
       this._start();
@@ -2105,6 +2150,118 @@ export class SillyWalksCard extends Base {
   }
 }
 
+/**
+ * Make Home Assistant load `<ha-form>`: it comes with the editors of its own
+ * cards, so create an entities card and ask its class for its editor. True
+ * when `ha-form` is defined afterwards.
+ */
+export async function loadHaForm(win = globalThis) {
+  const registry = win.customElements;
+  if (registry?.get('ha-form')) return true;
+  try {
+    const helpers = await win.loadCardHelpers();
+    const card = await helpers.createCardElement({ type: 'entities', entities: [] });
+    await card?.constructor?.getConfigElement?.();
+  } catch {
+    return false;
+  }
+  return Boolean(registry?.get('ha-form'));
+}
+
+/** The card's form: `<ha-form>` with the fields of `editorSchema`. */
+export class SillyWalksCardEditor extends Base {
+  constructor() {
+    super();
+    this._config = {};
+    this._hass = null;
+    this._form = null;
+    this._schemaKey = '';
+    this._loading = false;
+    this._failed = false;
+  }
+
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  connectedCallback() {
+    this._render();
+  }
+
+  _root() {
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    return this.shadowRoot;
+  }
+
+  _load() {
+    if (this._loading) return;
+    this._loading = true;
+    // Defined later (by another editor, say) is as good as loaded.
+    customElements.whenDefined('ha-form').then(() => {
+      this._failed = false;
+      this._render();
+    });
+    loadHaForm().then((loaded) => {
+      if (loaded || customElements.get('ha-form')) return;
+      this._failed = true;
+      this._render();
+    });
+  }
+
+  _render() {
+    const root = this._root();
+    if (!customElements.get('ha-form')) {
+      this._load();
+      const text = this._failed ? textsFor(this._hass).form_unavailable : '';
+      let note = root.querySelector('p.unavailable');
+      if (!note) {
+        root.replaceChildren();
+        note = document.createElement('p');
+        note.className = 'unavailable';
+        root.appendChild(note);
+      }
+      note.textContent = text;
+      return;
+    }
+    if (!this._form) {
+      this._form = document.createElement('ha-form');
+      this._form.addEventListener('value-changed', (event) => this._changed(event));
+      root.replaceChildren(this._form);
+    }
+    const texts = textsFor(this._hass);
+    const schema = editorSchema(this._hass, this._config);
+    // `hass` is set on every state change; a new schema would redraw the form.
+    const key = JSON.stringify(schema);
+    if (key !== this._schemaKey) {
+      this._schemaKey = key;
+      this._form.schema = schema;
+    }
+    this._form.hass = this._hass;
+    this._form.data = this._config;
+    this._form.computeLabel = (field) => texts[`field_${field.name}`];
+  }
+
+  _changed(event) {
+    event.stopPropagation();
+    const config = editedConfig(this._config, event.detail?.value, this._hass);
+    this._config = config;
+    this._render();
+    this.dispatchEvent(
+      new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }),
+    );
+  }
+}
+
 function callUnsub(unsub) {
   try {
     // After `gone` the server has dropped the subscription already and
@@ -2127,4 +2284,7 @@ if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
     description: 'A floor with its rooms, places and sensors, and who is where.',
   });
   console.info(`%c${CARD_TAG} ${CARD_VERSION}`, 'font-weight: bold');
+}
+if (globalThis.customElements && !globalThis.customElements.get(EDITOR_TAG)) {
+  globalThis.customElements.define(EDITOR_TAG, SillyWalksCardEditor);
 }

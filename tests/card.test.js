@@ -24,6 +24,9 @@ import {
   coveragePercent,
   coveragePixels,
   durationText,
+  editedConfig,
+  editorSchema,
+  loadHaForm,
   fanPath,
   floorUnknown,
   fontSizeFor,
@@ -44,6 +47,7 @@ import {
   roomHeat,
   roomLayout,
   roomOfDevice,
+  roomOptions,
   roomOutline,
   sensorTransform,
   sinceText,
@@ -114,47 +118,214 @@ describe('config', () => {
     expect(() => validateConfig({ floor: 3 })).toThrow(/floor/);
   });
 
-  it('offers a form with the floors of this integration', () => {
-    const [floor] = SillyWalksCard.getConfigForm().schema;
-    expect(floor.selector).toEqual({ config_entry: { integration: 'silly_walks' } });
-  });
-
   it('chooses the first view, live without one', () => {
     for (const view of VIEWS) expect(validateConfig({ floor: 'f', view }).view).toBe(view);
     expect(VIEWS).toEqual(['live', 'heat_map', 'coverage']);
     expect(() => validateConfig({ floor: 'f', view: 'map' })).toThrow(/view/);
   });
 
-  it('offers the view in the form', () => {
-    const view = SillyWalksCard.getConfigForm().schema.find((field) => field.name === 'view');
+});
+
+/** hass.devices of two floors, as Home Assistant has them. */
+const DEVICES = {
+  dev_study: {
+    identifiers: [['silly_walks', 'room_study']],
+    config_entries: ['entry_flat'],
+    model: 'Room',
+    name: 'Study',
+    name_by_user: null,
+  },
+  dev_bedroom: {
+    identifiers: [['silly_walks', 'room_bedroom']],
+    config_entries: ['entry_flat'],
+    model: 'Room',
+    name: 'Bedroom',
+    name_by_user: 'Alex sleeps here',
+  },
+  dev_aaa: {
+    identifiers: [['silly_walks', 'room_aaa']],
+    config_entries: ['entry_flat'],
+    model: 'Room',
+    name: 'Ärmel',
+  },
+  dev_attic: {
+    identifiers: [['silly_walks', 'room_attic']],
+    config_entries: ['entry_top'],
+    model: 'Room',
+    name: 'Attic',
+  },
+  dev_sensor: {
+    identifiers: [['silly_walks', 'sensor_desk']],
+    config_entries: ['entry_flat'],
+    model: 'Shelly Presence',
+    name: 'Desk sensor',
+  },
+  dev_place: {
+    identifiers: [['silly_walks', 'place_desk']],
+    config_entries: ['entry_flat'],
+    model: 'Place',
+    name: 'Desk',
+  },
+  dev_other: {
+    identifiers: [['other_integration', 'room']],
+    config_entries: ['entry_flat'],
+    model: 'Room',
+    name: 'Not ours',
+  },
+};
+const hassWith = (language = 'en', devices = DEVICES) => ({ locale: { language }, devices });
+
+describe('the form', () => {
+  const field = (schema, name) => schema.find((f) => f.name === name);
+  const labels = (options) => options.map((o) => o.label);
+
+  it('offers only the rooms of the chosen floor, by the name the user gave them', () => {
+    expect(roomOptions(hassWith(), 'entry_flat')).toEqual([
+      { value: 'dev_bedroom', label: 'Alex sleeps here' },
+      { value: 'dev_aaa', label: 'Ärmel' },
+      { value: 'dev_study', label: 'Study' },
+    ]);
+    expect(roomOptions(hassWith(), 'entry_top')).toEqual([{ value: 'dev_attic', label: 'Attic' }]);
+    expect(roomOptions(hassWith(), 'entry_none')).toEqual([]);
+    expect(roomOptions(hassWith(), '')).toEqual([]);
+    expect(roomOptions({ locale: { language: 'en' } }, 'entry_flat')).toEqual([]);
+  });
+
+  it("sorts the rooms in the user's language", () => {
+    const devices = {
+      a: { identifiers: [['silly_walks', 'a']], config_entries: ['f'], model: 'Room', name: 'Zimmer' },
+      b: { identifiers: [['silly_walks', 'b']], config_entries: ['f'], model: 'Room', name: 'Ärmel' },
+      c: { identifiers: [['silly_walks', 'c']], config_entries: ['f'], model: 'Room', name: 'Bad' },
+    };
+    expect(labels(roomOptions(hassWith('de', devices), 'f'))).toEqual(['Ärmel', 'Bad', 'Zimmer']);
+    expect(labels(roomOptions(hassWith('sv', devices), 'f'))).toEqual(['Bad', 'Zimmer', 'Ärmel']);
+  });
+
+  it('offers the floors of this integration, required', () => {
+    const [floor] = editorSchema(hassWith(), { floor: '' });
+    expect(floor).toEqual({
+      name: 'floor',
+      required: true,
+      selector: { config_entry: { integration: 'silly_walks' } },
+    });
+  });
+
+  it('offers the rooms after the floor, optional, as a dropdown', () => {
+    const schema = editorSchema(hassWith(), { floor: 'entry_flat' });
+    expect(schema.map((f) => f.name)).toEqual(['floor', 'room', 'title', 'view']);
+    const room = field(schema, 'room');
+    expect(room.required).toBeUndefined();
+    expect(room.selector.select.mode).toBe('dropdown');
+    expect(room.selector.select.options.map((o) => o.value)).toEqual([
+      'dev_bedroom',
+      'dev_aaa',
+      'dev_study',
+    ]);
+  });
+
+  it('leaves the room out without a floor or for a floor without rooms', () => {
+    expect(editorSchema(hassWith(), { floor: '' }).map((f) => f.name)).toEqual([
+      'floor',
+      'title',
+      'view',
+    ]);
+    expect(field(editorSchema(hassWith(), { floor: 'entry_none' }), 'room')).toBeUndefined();
+    expect(field(editorSchema({ locale: { language: 'en' } }, { floor: 'entry_flat' }), 'room'))
+      .toBeUndefined();
+  });
+
+  it('keeps a room that no longer exists visible as chosen', () => {
+    const schema = editorSchema(hassWith('de'), { floor: 'entry_flat', room: 'dev_old' });
+    expect(field(schema, 'room').selector.select.options.at(-1)).toEqual({
+      value: 'dev_old',
+      label: 'Raum gibt es nicht mehr',
+    });
+    // A floor without rooms shows it too.
+    const alone = editorSchema(hassWith(), { floor: 'entry_none', room: 'dev_old' });
+    expect(field(alone, 'room').selector.select.options).toEqual([
+      { value: 'dev_old', label: 'Room no longer exists' },
+    ]);
+  });
+
+  it('offers the view', () => {
+    const view = field(editorSchema(hassWith(), { floor: 'f' }), 'view');
     expect(view.required).toBeUndefined();
     expect(view.selector.select.options.map((option) => option.value)).toEqual(VIEWS);
   });
 
-  it("labels the form in the user's language, English otherwise", () => {
-    const labels = (form) => form.schema.map((field) => form.computeLabel(field));
-    const options = (form) =>
-      form.schema.find((f) => f.name === 'view').selector.select.options.map((o) => o.label);
-    const german = SillyWalksCard.getConfigForm('de-CH');
-    expect(labels(german)).toEqual(['Stockwerk', 'Raum', 'Titel', 'Erste Ansicht']);
-    expect(options(german)).toEqual(['Live', 'Heatmap', 'Abdeckung']);
-    const french = SillyWalksCard.getConfigForm('fr');
-    expect(labels(french)).toEqual(['Floor', 'Room', 'Title', 'First view']);
-    expect(options(french)).toEqual(['Live', 'Heat map', 'Coverage']);
-    // In Node there is neither a card nor a page: English.
-    expect(labels(SillyWalksCard.getConfigForm())).toEqual(['Floor', 'Room', 'Title', 'First view']);
+  it("labels the views in the user's language, English otherwise", () => {
+    const options = (language) =>
+      labels(field(editorSchema(hassWith(language), { floor: 'f' }), 'view').selector.select.options);
+    expect(options('de-CH')).toEqual(['Live', 'Heatmap', 'Abdeckung']);
+    expect(options('fr')).toEqual(['Live', 'Heat map', 'Coverage']);
   });
 
-  it('offers the rooms of this integration after the floor, optional', () => {
-    const fields = SillyWalksCard.getConfigForm().schema;
-    expect(fields.map((field) => field.name)).toEqual(['floor', 'room', 'title', 'view']);
-    const room = fields[1];
-    expect(room.required).toBeUndefined();
-    expect(room.selector).toEqual({
-      device: { filter: [{ integration: 'silly_walks', model: 'Room' }] },
+  it('keeps the keys the form does not know', () => {
+    const config = { type: 'custom:silly-walks-card', floor: 'entry_flat', grid_options: { rows: 4 } };
+    expect(editedConfig(config, { floor: 'entry_flat', title: 'Up' }, hassWith())).toEqual({
+      ...config,
+      title: 'Up',
     });
   });
 
+  it('removes an emptied field', () => {
+    const config = { floor: 'entry_flat', room: 'dev_study', title: 'Up', view: 'heat_map' };
+    expect(editedConfig(config, { floor: 'entry_flat', title: '' }, hassWith())).toEqual({
+      floor: 'entry_flat',
+    });
+  });
+
+  it('removes a room that is not on the new floor', () => {
+    const config = { floor: 'entry_flat', room: 'dev_study' };
+    expect(editedConfig(config, { floor: 'entry_top', room: 'dev_study' }, hassWith())).toEqual({
+      floor: 'entry_top',
+    });
+    // Back and forth with a room of the new floor keeps it.
+    expect(
+      editedConfig({ floor: 'entry_top' }, { floor: 'entry_top', room: 'dev_attic' }, hassWith()),
+    ).toEqual({ floor: 'entry_top', room: 'dev_attic' });
+    // Without hass.devices nothing can be told.
+    expect(editedConfig(config, { floor: 'entry_top', room: 'dev_study' }, {})).toEqual({
+      floor: 'entry_top',
+      room: 'dev_study',
+    });
+    // The same floor keeps a room that no longer exists.
+    expect(
+      editedConfig({ floor: 'entry_flat', room: 'dev_old' }, { floor: 'entry_flat', room: 'dev_old' }, hassWith()),
+    ).toEqual({ floor: 'entry_flat', room: 'dev_old' });
+  });
+
+  it('says so when ha-form cannot be loaded, and throws nothing', async () => {
+    const registry = { get: () => undefined };
+    await expect(loadHaForm({ customElements: registry })).resolves.toBe(false);
+    const failing = { customElements: registry, loadCardHelpers: () => Promise.reject(new Error('x')) };
+    await expect(loadHaForm(failing)).resolves.toBe(false);
+    expect(TEXTS.de.form_unavailable).toBeTruthy();
+  });
+
+  it('loads ha-form through the editor of an entities card', async () => {
+    const defined = new Set();
+    const created = [];
+    class Entities {
+      static async getConfigElement() {
+        defined.add('ha-form');
+      }
+    }
+    const win = {
+      customElements: { get: (tag) => defined.has(tag) || undefined },
+      loadCardHelpers: async () => ({
+        createCardElement: (config) => {
+          created.push(config);
+          return new Entities();
+        },
+      }),
+    };
+    await expect(loadHaForm(win)).resolves.toBe(true);
+    expect(created).toEqual([{ type: 'entities', entities: [] }]);
+  });
+});
+
+describe('config, room', () => {
   it('takes a device id as room', () => {
     expect(validateConfig({ floor: 'f', room: 'device_1' }).room).toBe('device_1');
     expect(validateConfig({ floor: 'f', room: '' }).room).toBe('');
