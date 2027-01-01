@@ -46,11 +46,11 @@ there until somebody is seen walking away.
 
 With the people who live on the floor named, a place also empties when nobody
 is home, or when everybody at home is seen elsewhere. Their phones say who is
-home, so guests or children without one are not counted: switch on the floor's
-guest switch while they are here.
+home, so guests or children without one are not counted: switch on the guest
+switch while they are here.
 
 > **Status: beta, for testers.** Settings and names can still
-> change. Tell us what works and what does not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
+> change. Tell us what works or not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
 > How it works and why: [`docs/adr/`](docs/adr/) and
 > [`docs/engine.md`](docs/engine.md).
 
@@ -87,8 +87,8 @@ Copy `custom_components/silly_walks/` into your Home Assistant
 
 Read the [setup guide](docs/setup.md) first: how to draw the plan and the
 rooms, measure where a sensor looks and check it with a test place.
-Each floor is one entry, set up in the UI in metres on a plan of your own:
-pick a corner as zero, x to the right and y upwards.
+Each floor is one entry, set up in the UI in metres: pick a corner as zero,
+x to the right and y upwards.
 
 1. **Floor.** Adding it asks only for its name. *Reconfigure* adds a box
    around it, a *Door contact*, the *People who live here* (`person`
@@ -165,12 +165,12 @@ sensor is back, else the light stays on. A lost connection counts as missing
 only after 60 s: in that minute "off" can be wrong although `sensors_missing`
 is 0.
 
-## The card
+## The page and the card
 
-The Silly Walks card, part of the integration, shows a floor live: its rooms,
-places, sensors and the people seen. On a dashboard, add a card, pick
-**Silly Walks** and choose the floor. Its
-[heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
+**Silly Walks** in the sidebar shows all floors, what needs you and each
+plan; admins see it first, and [can change that](docs/setup.md#11-the-page).
+The card shows a floor live on a dashboard: add a card, pick **Silly Walks**.
+Its [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 
 ![The card: a plan of an invented flat, a dot for each person, an occupied room in light blue.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 

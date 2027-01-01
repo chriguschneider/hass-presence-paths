@@ -135,7 +135,7 @@ is where now, and, when the user wants it, where people stay and walk
 (ADR-0007).
 
 Its own page in the sidebar shows all floors at once, what needs attention, and
-the plan of each floor (ADR-0011, being built). It shows; setting up happens in
+the plan of each floor (ADR-0011). It shows; setting up happens in
 the forms.
 
 It is **not** a light controller (it reports, automations act), not a tracker
@@ -174,8 +174,20 @@ custom_components/silly_walks/
 ├── recorder.py / services.py / services.yaml  # recordings (ADR-0006)
 ├── diagnostics.py       # redacted, never positions
 ├── const.py             # DOMAIN, VERSION, constants
-├── frontend/
-│   └── silly-walks-card.js  # the card: plain ES module, no build (ADR-0007)
+├── overview.py          # the page's overview: floors, rooms, repairs, order (ADR-0011)
+├── page.py              # registers the panel once, removes it with the last entry
+├── frontend/            # plain ES modules, no build (ADR-0007, ADR-0011)
+│   ├── silly-walks-card.js  # the card's entry point, registers the element
+│   ├── silly-walks-page.js  # the page's entry point: frame, address, tabs
+│   ├── card.js / editor.js / config.js  # the card, its form, its options
+│   ├── geometry.js / rooms.js / names.js / svg.js  # plan to SVG, room layout, labels
+│   ├── state.js / heat.js   # states of rooms and places; heat map and coverage views
+│   ├── texts.js / style.js  # card texts (en, de) and the shared look
+│   ├── sidebar-icon.js / version.js  # the page's icon; CARD_VERSION
+│   └── page/            # what only the page has
+│       ├── data.js / texts.js / icons.js / style.js  # subscription, frame texts, symbols, look
+│       ├── tabs.js / today.js / plan.js / setup.js   # the tabs
+│       └── status.js / needs.js / house.js  # the sections of Today
 ├── brand/               # icon.png, icon@2x.png
 ├── icons.json / strings.json / translations/
 └── manifest.json
@@ -238,8 +250,7 @@ Card and page live in `custom_components/silly_walks/frontend/` and ship in the
 release zip with the integration. They are plain ES modules with **no build
 step**: the committed files are what browsers run. The root `package.json`
 exists only for their tests (vitest); nothing from npm is shipped. ADR-0011 and
-the amendments of ADR-0007 are the decision; the issues titled "Page: … (n/11)"
-build it, so until they are merged parts of this section are still to come.
+the amendments of ADR-0007 are the decision.
 
 - **Modules.** Files directly in `frontend/` are shared or belong to the card,
   `frontend/page/` belongs to the page. Imports are relative, with the file

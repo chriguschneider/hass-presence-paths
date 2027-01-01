@@ -57,6 +57,12 @@ and is not used. Places that existed before keep working.
   are offline or have not connected yet. An automation that must not act on
   a wrong "off" checks that it is 0; requires restart.
 
+- **Silly Walks has its own page in the sidebar.** All floors above each
+  other, each room occupied, empty or unknown, what stands out, and the plan
+  of each floor, without building a dashboard. At first only admins see it;
+  an admin can open it to everybody or take it out of the sidebar under
+  *Setup* on the page; requires restart.
+
 ### Changed
 
 - **A place has no sensors of its own any more.** It lies in a room, and the
@@ -106,6 +112,11 @@ and is not used. Places that existed before keep working.
   restart.
 - **A floor whose setup fails no longer keeps its sensors connected**, and
   every retry no longer adds another connection per sensor; requires restart.
+
+### Under the hood
+
+- The card consists of several files now, and their address changes with
+  their content.
 
 ## [v0.1.0-beta.1] — 2026-12-31
 
