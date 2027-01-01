@@ -110,6 +110,12 @@ input.switch:checked::before { left: 20px; width: 18px; height: 18px; background
 .row.signal > .actions { margin-top: 0; flex-basis: 100%; align-items: center; }
 .stepper { display: inline-flex; align-items: center; gap: var(--s2); }
 .stepper > .value { min-width: 5ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* "Add a signal": the box below the signals, a list of rows that are buttons. */
+.signal-list { display: grid; gap: var(--s2); margin-top: var(--s3); }
+.signal-list[hidden] { display: none; }
+.signal-list .candidates { display: grid; gap: var(--s1); }
+.signal-list .candidates > .row { width: 100%; text-align: left; cursor: pointer; }
+.signal-list .candidates .small { overflow-wrap: anywhere; }
 .button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 
 /* What came of a change in Setup: it belongs to the row above it, what follows stands apart. */
