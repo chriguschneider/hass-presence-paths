@@ -1,0 +1,395 @@
+// The setup of a room from signals: `/silly_walks/today/<room id>/setup`, for
+// admins only (ADR-0012). One row per signal: role and minutes, or remove it.
+// Every change sends the whole list with `room/save` at once, one request at a
+// time, the newest last; a failure puts back what was saved last. The rows stay
+// the same elements over an overview message, so the focus is not lost and the
+// list is not read again.
+import { findRoom } from './room.js';
+import { DEFAULT_PREFIX, roomHref } from './house.js';
+import { symbol } from './icons.js';
+import { setChildren, setText, textsOf } from './texts.js';
+
+export const COMMAND_ROOM = 'silly_walks/room';
+export const COMMAND_SAVE = 'silly_walks/room/save';
+
+/** The minutes a signal can be set to, in the order of the buttons (ADR-0012). */
+export const MINUTE_STEPS = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 105, 120, 150, 180, 210, 240,
+];
+
+export const TEXTS = {
+  en: {
+    title: 'How do you know somebody is here?',
+    back: 'Back',
+    not_found: 'This room does not exist, or you may not see it.',
+    now: 'Now: {state}',
+    not_available: 'Not available',
+    present: 'Somebody is there',
+    holds: 'Only holds',
+    role: 'Role',
+    minutes: '{count} min',
+    fewer: 'Fewer minutes',
+    more: 'More minutes',
+    remove: 'Remove',
+    explain:
+      'Somebody is there makes the room occupied. Only holds extends it, but never starts it (a light can be forgotten). The minutes say how long it goes on counting.',
+    no_detector:
+      'No detector here sees whether somebody is still there. So without a signal it says Unknown, never Empty.',
+    drawn: 'The presence sensor decides here, these signals only hold.',
+    none: 'Nothing is set for this room. It shows as No sensor.',
+    saving: 'Saving',
+    saved: 'Saved',
+    not_saved: 'Not saved.',
+    no_answer: 'Home Assistant does not answer.',
+    loading: 'Loading',
+  },
+  de: {
+    title: 'Woran erkennt man, dass jemand da ist?',
+    back: 'Zurück',
+    not_found: 'Diesen Raum gibt es nicht, oder du darfst ihn nicht sehen.',
+    now: 'Jetzt: {state}',
+    not_available: 'Nicht verfügbar',
+    present: 'Jemand da',
+    holds: 'Hält nur',
+    role: 'Rolle',
+    minutes: '{count} Min.',
+    fewer: 'Weniger Minuten',
+    more: 'Mehr Minuten',
+    remove: 'Entfernen',
+    explain:
+      'Jemand da macht den Raum belegt. Hält nur verlängert, macht ihn aber nie von selbst belegt (ein Licht kann vergessen gehen). Die Minuten sagen, wie lange es nachwirkt.',
+    no_detector:
+      'Hier sieht kein Melder, ob noch jemand da ist. Darum heisst es ohne Signal «Unbekannt» und nie «Leer».',
+    drawn: 'Hier entscheidet der Präsenzsensor, diese Signale halten nur.',
+    none: 'Für diesen Raum ist nichts eingetragen. Er erscheint als «Kein Sensor».',
+    saving: 'Speichert',
+    saved: 'Gespeichert',
+    not_saved: 'Nicht gespeichert.',
+    no_answer: 'Home Assistant antwortet nicht.',
+    loading: 'Wird geladen',
+  },
+};
+
+/** The next value of the steps below (`-1`) or above (`1`) `minutes`, or null. */
+export function stepOf(minutes, direction, min = 0) {
+  const found =
+    direction < 0
+      ? [...MINUTE_STEPS].reverse().find((step) => step < minutes && step >= min)
+      : MINUTE_STEPS.find((step) => step > minutes);
+  return found ?? null;
+}
+
+/** What the command takes: the whole list, without what only the page needs. */
+export function toSave(signals) {
+  return signals.map(({ entity_id, role, minutes }) => ({ entity_id, role, minutes }));
+}
+
+function element(tag, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
+
+function reasonOf(error) {
+  const message = typeof error === 'string' ? error : error?.message;
+  return typeof message === 'string' ? message.trim() : '';
+}
+
+function nameOf(hass, entityId) {
+  const name = hass?.states?.[entityId]?.attributes?.friendly_name;
+  return typeof name === 'string' && name !== '' ? name : entityId;
+}
+
+function stateOf(hass, entityId, texts) {
+  const state = hass?.states?.[entityId];
+  if (!state) return texts.not_available;
+  if (typeof hass.formatEntityState === 'function') return hass.formatEntityState(state);
+  return String(state.state);
+}
+
+let counter = 0;
+
+function createRow(onChange, onRemove) {
+  counter += 1;
+  const group = `role-${counter}`;
+  const node = element('div', 'row signal');
+  const lead = element('span');
+  lead.setAttribute('aria-hidden', 'true');
+  lead.appendChild(symbol('radar'));
+  const text = element('div', 'text');
+  const name = element('strong');
+  const now = element('span', 'small');
+  text.append(name, now);
+
+  const controls = element('div', 'actions');
+  const choice = element('div', 'choice');
+  choice.setAttribute('role', 'radiogroup');
+  const inputs = {};
+  const labels = {};
+  const words = {};
+  for (const role of ['present', 'holds']) {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'radio';
+    input.name = group;
+    input.value = role;
+    input.addEventListener('change', () => {
+      if (input.checked) onChange({ role });
+    });
+    const word = element('span');
+    label.append(input, word);
+    choice.appendChild(label);
+    inputs[role] = input;
+    labels[role] = label;
+    words[role] = word;
+  }
+
+  const stepper = element('div', 'stepper');
+  const less = element('button', 'button round-only');
+  less.type = 'button';
+  less.textContent = '−';
+  const value = element('span', 'value');
+  value.setAttribute('aria-live', 'polite');
+  const more = element('button', 'button round-only');
+  more.type = 'button';
+  more.textContent = '+';
+  stepper.append(less, value, more);
+  const remove = element('button', 'button');
+  remove.type = 'button';
+  controls.append(choice, stepper, remove);
+  node.append(lead, text, controls);
+
+  let current = null;
+  less.addEventListener('click', () => {
+    if (less.getAttribute('aria-disabled') === 'true' || !current) return;
+    onChange({ minutes: stepOf(current.minutes, -1, current.min_minutes) });
+  });
+  more.addEventListener('click', () => {
+    if (more.getAttribute('aria-disabled') === 'true' || !current) return;
+    onChange({ minutes: stepOf(current.minutes, 1) });
+  });
+  remove.addEventListener('click', () => onRemove());
+
+  function disable(button, off) {
+    const value = off ? 'true' : 'false';
+    if (button.getAttribute('aria-disabled') !== value) button.setAttribute('aria-disabled', value);
+  }
+
+  return {
+    node,
+    remove,
+    update(signal, hass, drawn) {
+      current = signal;
+      const texts = textsOf(TEXTS, hass);
+      setText(name, nameOf(hass, signal.entity_id));
+      setText(now, texts.now.replace('{state}', stateOf(hass, signal.entity_id, texts)));
+      setText(words.present, texts.present);
+      setText(words.holds, texts.holds);
+      choice.setAttribute('aria-label', texts.role);
+      if (choice.hidden !== drawn) choice.hidden = drawn;
+      inputs.present.checked = signal.role === 'present';
+      inputs.holds.checked = signal.role === 'holds';
+      setText(value, texts.minutes.replace('{count}', String(signal.minutes)));
+      less.setAttribute('aria-label', texts.fewer);
+      more.setAttribute('aria-label', texts.more);
+      disable(less, stepOf(signal.minutes, -1, signal.min_minutes) === null);
+      disable(more, stepOf(signal.minutes, 1) === null);
+      setText(remove, texts.remove);
+    },
+  };
+}
+
+/**
+ * The setup page of the room `id`. Same interface as the page of a room:
+ * `nodes`, `heading`, `back`, `update(context)`, `stop()`.
+ */
+export function create(id) {
+  const back = element('div', 'wide back');
+  const arrow = element('a', 'button round-only');
+  arrow.appendChild(symbol('back'));
+  const heading = element('h2');
+  heading.tabIndex = -1;
+  back.append(arrow, heading);
+
+  const box = element('section', 'box two-thirds');
+  const title = element('h3');
+  title.tabIndex = -1;
+  const list = element('div');
+  const empty = element('p');
+  const drawnNote = element('p', 'small');
+  const detectorNote = element('p', 'small');
+  const explain = element('p', 'small');
+  const line = element('p', 'answer');
+  line.setAttribute('role', 'status');
+  const mark = element('span');
+  const lineText = element('span');
+  box.append(title, list, empty, drawnNote, detectorNote, explain, line);
+
+  const missing = element('div', 'box wide');
+  const missingText = element('p');
+  missing.appendChild(missingText);
+  const waiting = element('div', 'box wide');
+  const waitingText = element('p');
+  waiting.appendChild(waitingText);
+
+  // What the page shows changes when an answer comes, after the host has set the nodes.
+  const stage = element('div', 'stage');
+  const result = { nodes: [back, stage], heading, back: arrow, update, stop };
+  let context = null;
+  let stopped = false;
+  let asked = null;
+  /** `{ drawn, signals }` as shown, and as Home Assistant has it. */
+  let data = null;
+  let confirmed = [];
+  let status = null;
+  let markKind = null;
+  let saving = false;
+  let dirty = false;
+  const rows = new Map();
+
+  async function load(area) {
+    try {
+      const found = await context.hass.callWS({ type: COMMAND_ROOM, area_id: area });
+      if (stopped) return;
+      data = { drawn: found?.drawn === true, signals: (found?.signals ?? []).map((one) => ({ ...one })) };
+      confirmed = data.signals.map((one) => ({ ...one }));
+    } catch (error) {
+      if (stopped) return;
+      data = { drawn: false, signals: [] };
+      status = { kind: 'error', reason: reasonOf(error) };
+    }
+    render();
+  }
+
+  async function flush(area) {
+    if (saving) {
+      dirty = true;
+      return;
+    }
+    saving = true;
+    do {
+      dirty = false;
+      const sent = data.signals.map((one) => ({ ...one }));
+      status = { kind: 'saving' };
+      render();
+      try {
+        await context.hass.callWS({ type: COMMAND_SAVE, area_id: area, signals: toSave(sent) });
+        confirmed = sent;
+        status = { kind: 'saved' };
+      } catch (error) {
+        data.signals = confirmed.map((one) => ({ ...one }));
+        dirty = false;
+        status = { kind: 'error', reason: reasonOf(error) };
+      }
+      if (stopped) return;
+    } while (dirty);
+    saving = false;
+    render();
+  }
+
+  function change(area, entityId, patch) {
+    if (!data) return;
+    data.signals = data.signals.map((one) => (one.entity_id === entityId ? { ...one, ...patch } : one));
+    // Shown at once, so the next press goes on from this value.
+    render();
+    flush(area);
+  }
+
+  function removeSignal(area, entityId) {
+    if (!data) return;
+    data.signals = data.signals.filter((one) => one.entity_id !== entityId);
+    render();
+    // The row that had the focus is gone: it goes to the title.
+    title.focus();
+    flush(area);
+  }
+
+  function message(texts) {
+    if (!status) return '';
+    if (status.kind === 'saving') return texts.saving;
+    if (status.kind === 'saved') return texts.saved;
+    return [texts.not_saved, status.reason || texts.no_answer].join(' ');
+  }
+
+  function render() {
+    if (!context || stopped) return;
+    const { hass } = context;
+    const texts = textsOf(TEXTS, hass);
+    arrow.setAttribute('href', roomHref(context.prefix || DEFAULT_PREFIX, id));
+    arrow.setAttribute('aria-label', texts.back);
+    const found = findRoom(context.overview, id);
+    if (!found?.card || !found.area) {
+      setText(missingText, texts.not_found);
+      setChildren(stage, [missing]);
+      setText(heading, '');
+      return;
+    }
+    setText(heading, found.card.name);
+    if (!data) {
+      setText(waitingText, texts.loading);
+      setChildren(stage, [waiting]);
+      return;
+    }
+    setChildren(stage, [box]);
+    setText(title, texts.title);
+    const area = found.area;
+    const signals = data.signals;
+    const seen = new Set();
+    for (const signal of signals) {
+      seen.add(signal.entity_id);
+      if (!rows.has(signal.entity_id)) {
+        const entityId = signal.entity_id;
+        rows.set(
+          entityId,
+          createRow(
+            (patch) => change(area, entityId, patch),
+            () => removeSignal(area, entityId),
+          ),
+        );
+      }
+      rows.get(signal.entity_id).update(signal, hass, data.drawn);
+    }
+    for (const key of [...rows.keys()]) if (!seen.has(key)) rows.delete(key);
+    setChildren(list, signals.map((signal) => rows.get(signal.entity_id).node));
+    list.hidden = signals.length === 0;
+
+    setText(empty, texts.none);
+    empty.hidden = signals.length !== 0;
+    setText(drawnNote, texts.drawn);
+    drawnNote.hidden = !data.drawn || signals.length === 0;
+    setText(detectorNote, texts.no_detector);
+    detectorNote.hidden = data.drawn || signals.length === 0 || signals.some((one) => one.detector === true);
+    setText(explain, texts.explain);
+    explain.hidden = data.drawn || signals.length === 0;
+
+    const text = message(texts);
+    const icon = status?.kind === 'saved' ? 'check' : status?.kind === 'error' ? 'problem' : null;
+    if (icon !== markKind) {
+      markKind = icon;
+      setChildren(mark, icon ? [symbol(icon)] : []);
+    }
+    setText(lineText, text);
+    setChildren(line, text ? [mark, lineText] : []);
+    const lineClass = status?.kind === 'error' ? 'answer problem' : 'answer';
+    if (line.className !== lineClass) line.className = lineClass;
+  }
+
+  function update(next) {
+    context = next;
+    const found = findRoom(next.overview, id);
+    // Read the list once per area, not on every overview message.
+    if (found?.area && asked !== found.area) {
+      asked = found.area;
+      data = null;
+      status = null;
+      load(found.area);
+    }
+    render();
+  }
+
+  function stop() {
+    stopped = true;
+  }
+
+  return result;
+}

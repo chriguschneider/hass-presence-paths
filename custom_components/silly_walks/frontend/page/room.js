@@ -3,7 +3,7 @@
 // counts now: the sensors that see it and its places. A floor without rooms has
 // such a page too, under the id of the floor. No count of people (ADR-0008),
 // never unknown shown as empty (ADR-0004). Names are written with `textContent`.
-import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPlan, sinceText } from './house.js';
+import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPlan, roomHref, sinceText } from './house.js';
 import { symbol } from './icons.js';
 import { planHref } from './plan.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -15,6 +15,7 @@ export const TEXTS = {
     not_available: 'Not available',
     counts_now: 'What counts now',
     on_plan: 'On the plan',
+    set_up: 'Set up',
     reports: 'Reports',
     silent_since: 'Silent since {when}',
     place_occupied: 'Occupied',
@@ -49,6 +50,7 @@ export const TEXTS = {
     not_available: 'Nicht verfügbar',
     counts_now: 'Was gerade zählt',
     on_plan: 'Auf dem Plan',
+    set_up: 'Einrichten',
     reports: 'Meldet sich',
     silent_since: 'Still seit {when}',
     place_occupied: 'Belegt',
@@ -135,6 +137,7 @@ export function findRoom(overview, id) {
       floor,
       card,
       reason: room.reason,
+      area: room.area ?? null,
       sensors: all.filter((s) => ids.has(s.id)),
       signals: room.signals ?? [],
       places,
@@ -273,7 +276,8 @@ export function create(id) {
   const none = element('p');
   const actions = element('div', 'actions');
   const onPlan = element('a', 'button');
-  actions.appendChild(onPlan);
+  const setUp = element('a', 'button');
+  actions.append(onPlan, setUp);
   box.append(boxHeading, list, none, actions);
 
   const sentence = element('div', 'box wide');
@@ -344,10 +348,16 @@ export function create(id) {
     none.hidden = wanted.length !== 0;
     setText(none, texts.why_none);
     setText(onPlan, texts.on_plan);
+    setText(setUp, texts.set_up);
     // Only a floor with a plan has one to go to.
     const planned = hasPlan(found.floor);
-    if (actions.hidden === planned) actions.hidden = !planned;
+    if (onPlan.hidden === planned) onPlan.hidden = !planned;
     onPlan.setAttribute('href', planHref(prefix, found.floor.id));
+    // Only an admin sets up a room that has an area (ADR-0012).
+    const settable = hass?.user?.is_admin === true && typeof found.area === 'string' && found.area !== '';
+    if (setUp.hidden === settable) setUp.hidden = !settable;
+    setUp.setAttribute('href', `${roomHref(prefix, id)}/setup`);
+    actions.hidden = onPlan.hidden && setUp.hidden;
   }
 
   return result;

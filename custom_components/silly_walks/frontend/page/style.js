@@ -103,6 +103,15 @@ input.switch { appearance: none; margin: 0; cursor: pointer; }
 input.switch:checked { border-color: var(--accent); background: var(--accent); }
 input.switch:checked::before { left: 20px; width: 18px; height: 18px; background: var(--on-accent); }
 
+/* The part of the setup that changes when an answer comes takes no place of its own. */
+.stage { display: contents; }
+/* A signal of a room: its name, then role, minutes and remove, which wrap below it. */
+.row.signal { flex-wrap: wrap; align-items: flex-start; }
+.row.signal > .actions { margin-top: 0; flex-basis: 100%; align-items: center; }
+.stepper { display: inline-flex; align-items: center; gap: var(--s2); }
+.stepper > .value { min-width: 5ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+
 /* What came of a change in Setup: it belongs to the row above it, what follows stands apart. */
 .answer .symbol { width: 16px; height: 16px; }
 .answer + .stack { margin-top: var(--s3); }
