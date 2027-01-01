@@ -172,7 +172,7 @@ places, sensors and the people seen. On a dashboard, add a card, pick
 **Silly Walks** and choose the floor. Its
 [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 
-![The card: a plan of an invented flat, a dot for each person, an occupied room in light green.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
+![The card: a plan of an invented flat, a dot for each person, an occupied room in light blue.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 
 ## Recording a scene
 

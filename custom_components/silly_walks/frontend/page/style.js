@@ -38,9 +38,6 @@ export const STYLE = `
   /* The card on the page takes these over without knowing about the page. */
   --primary-color: var(--accent);
   --ha-card-border-radius: var(--box);
-  --silly-walks-occupied: #84d1fd;
-  --silly-walks-room-opacity: 0.27;
-  --silly-walks-place-opacity: 0.55;
   --silly-walks-held: var(--accent-text);
   /* What is visible of the window, less the header, the tabs, the floors and
      the card's own padding and legend. */
@@ -63,7 +60,6 @@ export const STYLE = `
   --soft: rgba(255, 255, 255, 0.1);
   --hatch: rgba(255, 255, 255, 0.2);
   --line: rgba(255, 255, 255, 0.5);
-  --silly-walks-place-opacity: 0.4;
 }
 :host(.narrow) { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 

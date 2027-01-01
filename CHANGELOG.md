@@ -34,7 +34,7 @@ and is not used. Places that existed before keep working.
   and how many cells it has; requires restart.
 - **The Silly Walks card shows a floor live:** its rooms, places and sensors,
   and a dot for every person the sensors see, moving once per second. An
-  occupied place turns green; one held with nobody seen in it gets a dashed
+  occupied place turns blue; one held with nobody seen in it gets a dashed
   circle; one that is unknown (no sensor available, just started, or a new
   place) is hatched grey with a "?", and so is an unknown floor. A sensor is a dot with a light fan
   in the direction it looks. The card and its settings speak English and
@@ -48,7 +48,7 @@ and is not used. Places that existed before keep working.
   on a sensor shows
   only its part. Both need the floor's heat map switched on; requires
   restart.
-- **Rooms on the card:** an occupied room turns light green, and the card
+- **Rooms on the card:** an occupied room turns light blue, and the card
   option *Room* shows one room instead of the whole floor. Below the coverage
   a list says how much of each room was seen so far, and by which sensor;
   requires restart.
@@ -82,6 +82,12 @@ and is not used. Places that existed before keep working.
   as before; requires restart.
 - **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
   requires restart.
+- **The card looks like the Silly Walks page:** an occupied room is light
+  blue, an occupied place a stronger blue (a little lighter on a dark theme),
+  instead of the theme's green. The dashed circle *Not seen, still there* has
+  the theme's colour. *Live*, *Heat map* and *Coverage* are one rounded group,
+  and every button and check box takes taps on 44 px. In the card's form,
+  *View* now comes before *Title*; requires restart.
 
 ### Fixed
 

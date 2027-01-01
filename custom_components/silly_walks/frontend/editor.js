@@ -20,8 +20,8 @@ export function editorSchema(hass, config) {
   if (config?.floor && options.length) {
     schema.push({ name: 'room', selector: { select: { mode: 'dropdown', options } } });
   }
+  // What it shows (floor, room) comes first, then how it looks (view, title).
   schema.push(
-    { name: 'title', selector: { text: {} } },
     {
       name: 'view',
       selector: {
@@ -31,6 +31,7 @@ export function editorSchema(hass, config) {
         },
       },
     },
+    { name: 'title', selector: { text: {} } },
   );
   return schema;
 }
