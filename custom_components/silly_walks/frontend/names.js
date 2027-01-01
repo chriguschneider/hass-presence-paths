@@ -1,4 +1,4 @@
-import { boxToSvg, EPS, heldRadius, round, toSvg } from './geometry.js';
+import { boxToSvg, EPS, heldRadius, placePieces, placeShape, round, toSvg } from './geometry.js';
 
 // --- Names on the plan ----------------------------------------------------
 // Where the names of rooms and places go (issue #112). All in font sizes.
@@ -120,7 +120,15 @@ export function labelLayout(
   // A count or "?" follows the name in the same text: room for it from the start.
   const reserve = (bold) => NAME_PAD * s + Math.max(measure('?', bold), measure('9', bold));
   const width = (text, bold) => measure(text, bold) + reserve(bold);
-  const placeRects = new Map((layout?.places ?? []).map((p) => [p.id, boxToSvg(p.box)]));
+  // What is drawn of a place: its box clipped to its room (issue #226).
+  const shapes = new Map(
+    (layout?.places ?? []).map((p) => [p.id, placeShape(p, layout.rooms)]),
+  );
+  // The boxes of a place's room: a name beside its shape stays in the room.
+  const roomBoxes = (place) => {
+    const room = place.room && placePieces(place, layout.rooms) ? layout.rooms.find((r) => r.id === place.room) : null;
+    return room ? room.boxes.map(boxToSvg) : null;
+  };
   const dots = (layout?.sensors ?? []).map((sensor) => ({
     ...toSvg(sensor.x, sensor.y),
     r: s * SENSOR_CLEAR,
@@ -144,7 +152,9 @@ export function labelLayout(
   const free = (spot, own, within = null) =>
     contains(view, spot.box) &&
     (!within || within.some((box) => contains(box, spot.box))) &&
-    ![...placeRects].some(([id, rect]) => id !== own && overlaps(rect, spot.box)) &&
+    ![...shapes].some(
+      ([id, shape]) => id !== own && shape.rects.some((rect) => overlaps(rect, spot.box)),
+    ) &&
     !taken.some((box) => overlaps(box, spot.box)) &&
     !dots.some((dot) => touchesCircle(spot.box, dot));
   const choose = (texts, spots, ok) => {
@@ -201,8 +211,9 @@ export function labelLayout(
 
   const rest = [];
   for (const place of layout?.places ?? []) {
-    const rect = placeRects.get(place.id);
-    const spot = choose([String(place.name ?? '')], [inside(rect)], (f) => free(f, place.id));
+    const spot = choose([String(place.name ?? '')], [inside(shapes.get(place.id).main)], (f) =>
+      free(f, place.id),
+    );
     if (spot) put(places, place.id, spot);
     else rest.push(place);
   }
@@ -226,12 +237,14 @@ export function labelLayout(
   }
 
   for (const place of rest) {
-    const rect = placeRects.get(place.id);
+    const { main, bbox: rect } = shapes.get(place.id);
+    const within = roomBoxes(place);
     const spots = [
-      inside(rect),
+      inside(main),
       ...['above', 'below'].flatMap((where) => [0, 0.5, 1].map((align) => outside(rect, where, align))),
     ];
-    let spot = choose(nameCuts(place.name), spots, (f) => free(f, place.id));
+    // Beside the shape, but inside the room; only then the fallback.
+    let spot = choose(nameCuts(place.name), spots, (f) => free(f, place.id, f.where === 'inside' ? null : within));
     if (!spot) {
       // Cut to the box; above it, or below when only there no name lies.
       const text = fitting(place.name, rect.width);

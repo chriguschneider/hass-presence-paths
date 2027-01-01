@@ -35,7 +35,8 @@ import { Base, SillyWalksCard } from './card.js';
 export { CARD_VERSION } from './version.js';
 export { format, languageOf, TEXTS, textsFor } from './texts.js';
 export {
-  boxesPath, boxToSvg, FAN_DEG, FAN_M, fanPath, FONT_PX, fontSizeFor, heldRadius, inBox, MARGIN_M,
+  boxesPath, boxToSvg, dotPosition, FAN_DEG, FAN_M, fanPath, FONT_PX, fontSizeFor, heldRadius,
+  inBox, MARGIN_M, placePieces, placeShape,
   MIN_WIDTH_PX, outlinePath, roomOutline, sensorTransform, toSvg, viewBoxFor,
 } from './geometry.js';
 export { estimateWidth, labelLayout, nameCuts } from './names.js';
