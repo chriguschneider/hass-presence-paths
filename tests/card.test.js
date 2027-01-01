@@ -54,6 +54,12 @@ import {
   viewBoxFor,
 } from '../custom_components/silly_walks/frontend/silly-walks-card.js';
 import {
+  estimateWidth,
+  heldRadius,
+  labelLayout,
+  nameCuts,
+} from '../custom_components/silly_walks/frontend/silly-walks-card.js';
+import {
   HEAT,
   HEAT_COVERAGE,
   HEAT_EMPTY,
@@ -854,5 +860,203 @@ describe('people over missing messages', () => {
   it('does not keep anybody who was never seen', () => {
     expect(trackPeople(new Map(), [], 0).size).toBe(0);
     expect(trackPeople(undefined, undefined, 0).size).toBe(0);
+  });
+});
+
+describe('names on the plan', () => {
+  const EPS = 1e-6;
+  const box = (x0, y0, x1, y1) => ({ x_from: x0, y_from: y0, x_to: x1, y_to: y1 });
+  const room = (id, name, boxes) => ({ id, name, boxes });
+  const place = (id, name, b) => ({ id, name, box: b });
+  const round = (value) => Math.round(value * 1e4) / 1e4;
+  // A floor of 8 x 6 m: at 360 px one metre is 45 px, a place of 1 x 1 m is small.
+  const plan = (rooms, places, sensors = []) => ({
+    floor: { name: 'Home', box: box(0, 0, 8, 6) },
+    rooms,
+    places,
+    sensors,
+  });
+  const touch = (a, b) =>
+    a.x < b.x + b.width - EPS &&
+    b.x < a.x + a.width - EPS &&
+    a.y < b.y + b.height - EPS &&
+    b.y < a.y + a.height - EPS;
+  const within = (outer, inner) =>
+    inner.x >= outer.x - EPS &&
+    inner.y >= outer.y - EPS &&
+    inner.x + inner.width <= outer.x + outer.width + EPS &&
+    inner.y + inner.height <= outer.y + outer.height + EPS;
+  const onCircle = (r, c) =>
+    Math.hypot(
+      Math.max(r.x - c.x, 0, c.x - (r.x + r.width)),
+      Math.max(r.y - c.y, 0, c.y - (r.y + r.height)),
+    ) < c.r;
+
+  function layOut(layout) {
+    const view = viewBoxFor(layout);
+    const size = fontSizeFor(view);
+    return { view, size, ...labelLayout(layout, view, size) };
+  }
+
+  /** Every rule of issue #112 that holds whatever the layout. */
+  function expectReadable(layout) {
+    const result = layOut(layout);
+    const { view, size, rooms, places } = result;
+    const all = [...rooms.values(), ...places.values()];
+    for (const spot of all) expect(within(view, spot.box), spot.text).toBe(true);
+    for (let i = 0; i < all.length; i += 1) {
+      for (let j = i + 1; j < all.length; j += 1) {
+        expect(touch(all[i].box, all[j].box), `${all[i].text} / ${all[j].text}`).toBe(false);
+      }
+    }
+    for (const p of layout.places) {
+      const spot = places.get(p.id);
+      const rect = boxToSvg(p.box);
+      const middle = {
+        x: rect.x + rect.width / 2,
+        y: rect.y + rect.height / 2,
+        r: heldRadius(rect, size),
+      };
+      expect(onCircle(spot.box, middle), p.name).toBe(false);
+      for (const other of layout.places) {
+        if (other !== p) expect(touch(spot.box, boxToSvg(other.box)), p.name).toBe(false);
+      }
+    }
+    for (const r of layout.rooms) {
+      const spot = rooms.get(r.id);
+      if (spot.where === 'fallback') continue;
+      expect(r.boxes.some((b) => within(boxToSvg(b), spot.box)), r.name).toBe(true);
+      for (const p of layout.places) expect(touch(spot.box, boxToSvg(p.box)), r.name).toBe(false);
+    }
+    return result;
+  }
+
+  it('keeps names of 4, 10 and 24 letters on places of 1 x 1 m clear of everything', () => {
+    const layout = plan(
+      [room('living', 'Living room', [box(0, 0, 8, 6)])],
+      [
+        place('sofa', 'Sofa', box(1, 1, 2, 2)),
+        place('board', 'Sideboards', box(3.5, 1, 4.5, 2)),
+        place('nook', 'Reading nook by the door', box(6, 1, 7, 2)),
+        place('chair', 'Sofa', box(1, 3.5, 2, 4.5)),
+        place('shelf', 'Sideboards', box(3.5, 3.5, 4.5, 4.5)),
+        place('lamp', 'Reading nook by the door', box(6, 3.5, 7, 4.5)),
+      ],
+      [
+        { id: 's1', name: 'Sensor', x: 0, y: 0, heading: 45 },
+        { id: 's2', name: 'Sensor', x: 8, y: 6, heading: 225 },
+      ],
+    );
+    const { places } = expectReadable(layout);
+    // Too small for a name inside: the dot and the circle would cover it.
+    for (const spot of places.values()) expect(spot.where).not.toBe('inside');
+    expect(places.get('nook').text).toBe('Reading nook by the door');
+  });
+
+  it('moves a room name away from a place in its top left corner, complete', () => {
+    const layout = plan(
+      [room('study', 'Study', [box(0, 0, 4, 3)]), room('hall', 'Hall', [box(4, 0, 8, 3)])],
+      [place('desk', 'Desk', box(0, 2, 1.5, 3))],
+    );
+    const { rooms, size } = expectReadable(layout);
+    const study = rooms.get('study');
+    expect(study.text).toBe('Study');
+    expect(study.where).toBe('corner');
+    // Not at the top left, where it was before.
+    expect(study.x === round(size * 0.4) && study.y === round(-3 + size * 1.2)).toBe(false);
+  });
+
+  it('keeps names apart when a place covers a whole small room', () => {
+    const layout = plan(
+      [room('hall', 'Hall', [box(0, 0, 3, 6)]), room('wc', 'Washroom', [box(3, 2, 4.5, 3.5)])],
+      [place('toilet', 'Toilet', box(3, 2, 4.5, 3.5))],
+    );
+    const { rooms } = expectReadable(layout);
+    expect(rooms.get('wc').where).toBe('fallback');
+  });
+
+  it('keeps the names of two places side by side apart', () => {
+    const layout = plan(
+      [room('living', 'Living room', [box(0, 0, 8, 6)])],
+      [
+        place('left', 'Armchair left', box(2, 2, 3, 3)),
+        place('right', 'Armchair right', box(3, 2, 4, 3)),
+      ],
+    );
+    const { places } = expectReadable(layout);
+    expect(places.get('left').text).toBe('Armchair left');
+    expect(places.get('right').text).toBe('Armchair right');
+  });
+
+  it('keeps the name of a place at the edge of the plan within the plan', () => {
+    const layout = plan(
+      [room('living', 'Living room', [box(0, 0, 8, 6)])],
+      [
+        place('shelf', 'Shelf by the window', box(7, 5, 8, 6)),
+        place('chest', 'Chest of drawers', box(7, 0, 8, 1)),
+      ],
+    );
+    const { places } = expectReadable(layout);
+    expect(places.get('shelf').where).toBe('below');
+    expect(places.get('chest').where).toBe('above');
+    expect(places.get('shelf').text).toBe('Shelf by the window');
+  });
+
+  it('keeps the name of an L-shaped room within the room', () => {
+    const layout = plan(
+      [room('bedroom', 'Bedroom', [box(0, 0, 4, 2), box(0, 2, 2, 5)])],
+      [place('wardrobe', 'Wardrobe', box(0, 4, 1.5, 5))],
+    );
+    const { rooms } = expectReadable(layout);
+    expect(rooms.get('bedroom').text).toBe('Bedroom');
+    expect(rooms.get('bedroom').where).toBe('corner');
+  });
+
+  it('keeps the name of a big place where it always was, with room for a count', () => {
+    const layout = plan(
+      [room('living', 'Living room', [box(0, 0, 8, 6)])],
+      [place('table', 'Dining table', box(2, 1, 5, 3))],
+    );
+    const { places, size } = expectReadable(layout);
+    const table = places.get('table');
+    expect(table.where).toBe('inside');
+    expect(table.text).toBe('Dining table');
+    expect(table.x).toBe(round(2 + size * 0.4));
+    expect(table.y).toBe(round(-3 + size * 1.2));
+    // A "?" or a count after the name stays in the box.
+    const end = table.x + estimateWidth(table.text, size) + size * 0.4 + estimateWidth('?', size);
+    expect(end).toBeLessThanOrEqual(table.box.x + table.box.width);
+    expect(table.box.x + table.box.width).toBeLessThanOrEqual(5 + EPS);
+  });
+
+  it('cuts a name that is too long with "…", never below three letters', () => {
+    expect(nameCuts('Bed')).toEqual(['Bed']);
+    expect(nameCuts('Sofa')).toEqual(['Sofa', 'Sof…']);
+    expect(nameCuts('ab cd')).toEqual(['ab cd', 'ab c…']);
+    const name = 'A very long name for a place that no small plan can ever show';
+    const layout = {
+      floor: { name: 'Box room', box: box(0, 0, 2, 1.5) },
+      rooms: [],
+      places: [place('p', name, box(0.5, 0.5, 1, 1))],
+      sensors: [],
+    };
+    const { places } = expectReadable(layout);
+    const spot = places.get('p');
+    expect(spot.text.endsWith('…')).toBe(true);
+    expect(Array.from(spot.text).length).toBeGreaterThanOrEqual(4);
+    expect(name.startsWith(spot.text.slice(0, -1))).toBe(true);
+  });
+
+  it('measures with the given function', () => {
+    const layout = plan(
+      [room('living', 'Living room', [box(0, 0, 8, 6)])],
+      [place('sofa', 'Sofa', box(1, 1, 2.5, 2))],
+    );
+    const view = viewBoxFor(layout);
+    const size = fontSizeFor(view);
+    expect(labelLayout(layout, view, size).places.get('sofa').where).not.toBe('inside');
+    // Far narrower letters: the name fits inside the box.
+    const narrow = labelLayout(layout, view, size, (text) => text.length * size * 0.05);
+    expect(narrow.places.get('sofa').where).toBe('inside');
   });
 });

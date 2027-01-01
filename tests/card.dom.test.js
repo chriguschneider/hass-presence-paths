@@ -139,6 +139,60 @@ describe('drawing', () => {
     expect($(card, '.room text').textContent).toBe('<b>Study</b>');
   });
 
+  it('gives every room and place its full name as a title, the plan a cut one if it must', async () => {
+    const card = await mount();
+    const layout = structuredClone(LAYOUT);
+    // Wider than the whole plan of 8 m, even above or below the box.
+    const long = 'A place with a name far too long for a box of one metre, or for the flat';
+    layout.places[0].name = long;
+    layout.places[0].box = { x_from: 1, y_from: 3, x_to: 2, y_to: 4 };
+    connection.last.callback(layout);
+
+    expect($$(card, '.room > title').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
+    expect($$(card, '.place > title').map((t) => t.textContent)).toEqual([long, 'Bed']);
+    const shown = $$(card, '.place .name')[0].textContent;
+    expect(shown.endsWith('…'), shown).toBe(true);
+    expect(long.startsWith(shown.slice(0, -1))).toBe(true);
+    // The aria text keeps the full name.
+    connection.last.callback(STATE);
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toContain(`Occupied: ${long}, Bed.`);
+  });
+
+  it('measures names with a canvas when there is one', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    // Estimated without a canvas, "Desk" does not fit beside the circle: below
+    // its box, because the Study's name lies above it.
+    const desk = () => $$(card, '.plan .place text')[0];
+    expect(Number(desk().getAttribute('y'))).toBeGreaterThan(-3.5);
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
+      measureText: (text) => ({ width: text.length }),
+    }));
+    connection.last.callback(LAYOUT);
+    // Narrow letters: at the top left inside the box (0.5..2 x 3.5..4.5).
+    expect(Number(desk().getAttribute('x'))).toBeCloseTo(0.5 + (8 * 11 * 0.4) / 360, 3);
+    expect(Number(desk().getAttribute('y'))).toBeGreaterThan(-4.5);
+  });
+
+  it('moves no name when a count or "?" appears, and adds no node over 100 states', async () => {
+    const card = await mount();
+    const layout = structuredClone(LAYOUT);
+    layout.places[0].name = 'Reading nook by the door';
+    connection.last.callback(layout);
+    const where = () =>
+      $$(card, '.plan text').map((t) => [t.getAttribute('x'), t.getAttribute('y')].join(' '));
+    const before = where();
+    connection.last.callback(STATE);
+    const nodes = countNodes(card);
+    for (let step = 0; step < 100; step += 1) {
+      vi.advanceTimersByTime(1000);
+      connection.last.callback(step % 2 ? STATE_UNKNOWN : STATE);
+    }
+    expect(where()).toEqual(before);
+    expect(countNodes(card)).toBe(nodes);
+  });
+
   it('adds no nodes over 100 state messages', async () => {
     const card = await mount();
     connection.last.callback(LAYOUT);
