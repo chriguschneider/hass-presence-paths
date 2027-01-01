@@ -154,6 +154,15 @@ export function heatSummary(cells) {
 }
 
 /**
+ * A cell is on the heat map once somebody stayed at least STAY_MIN_S or
+ * walked through it. The hint and the screen reader follow this, as the
+ * picture below does per layer.
+ */
+function cellDrawn(stay, walked) {
+  return stay >= STAY_MIN_S || walked > 0;
+}
+
+/**
  * The heat map as RGBA pixels: staying in blue on a log scale from
  * STAY_MIN_S to the longest stay, walking in orange with its opacity by the
  * number of walks. Where both are, staying wins from STAY_WINS_S on.
@@ -344,18 +353,21 @@ export function heatIsEmpty(heat, view) {
     const blocks = coverageBlocks(heat?.coverage, heat?.cell_m ?? CELL_M);
     return !Object.values(blocks.coverage).some((cells) => cells.length);
   }
-  return !(heat?.cells ?? []).length;
+  return !(heat?.cells ?? []).some(([, , stay, walked]) => cellDrawn(stay, walked));
 }
 
 /**
  * The SVG's label in the heat map: where the longest stay is, by the name
- * of its place (or room), never by coordinates.
+ * of its place (or room), never by coordinates. Walks with no long stay get
+ * their own sentence. Cells under STAY_MIN_S with no walk count as nothing.
  */
 export function heatAriaText(texts, layout, heat) {
   const parts = [format(texts.aria_floor, { floor: layout?.floor?.name ?? '' })];
-  const { maxStay, longest } = heatSummary(heat?.cells);
+  const cells = heat?.cells ?? [];
+  const { maxStay, longest } = heatSummary(cells);
   if (!longest || maxStay < STAY_MIN_S) {
-    parts.push(texts.heat_empty);
+    const walked = cells.some(([, , , steps]) => steps > 0);
+    parts.push(walked ? texts.aria_walked : texts.heat_empty);
     return parts.join(' ');
   }
   const c = heat.cell_m ?? CELL_M;

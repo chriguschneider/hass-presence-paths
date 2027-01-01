@@ -67,6 +67,7 @@ export const TEXTS = {
     duration_d: '{n} d',
     aria_longest: 'Longest stay: {place}, {duration}.',
     aria_longest_outside: 'Longest stay outside every place: {duration}.',
+    aria_walked: 'Walked through, no long stay.',
     aria_coverage: 'Seen by: {sensors}.',
   },
   de: {
@@ -138,6 +139,7 @@ export const TEXTS = {
     duration_d: '{n} T',
     aria_longest: 'Längster Aufenthalt: {place}, {duration}.',
     aria_longest_outside: 'Längster Aufenthalt ausserhalb aller Orte: {duration}.',
+    aria_walked: 'Durchgegangen, kein langer Aufenthalt.',
     aria_coverage: 'Gesehen von: {sensors}.',
   },
 };

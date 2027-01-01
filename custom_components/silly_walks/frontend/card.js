@@ -242,9 +242,13 @@ export class SillyWalksCard extends Base {
 
   _fail(status) {
     this._stop();
+    // The timer would keep serving the map from before the reload.
+    this._stopHeat();
     this._setStatus(status);
     this._clearState();
     if (status === 'unauthorized') return;
+    // A reload may follow a refused heat map; the new layout asks again.
+    this._heatStatus = '';
     this._retry = setTimeout(() => {
       this._retry = null;
       this._start();
@@ -283,8 +287,11 @@ export class SillyWalksCard extends Base {
   }
 
   _heatWanted() {
+    // An unauthorized floor or heat map is not polled: neither comes back.
     return (
       this._connected &&
+      this._status !== 'unauthorized' &&
+      this._heatStatus !== 'unauthorized' &&
       this._view !== 'live' &&
       !this._otherVersion() &&
       Boolean(this._config?.floor) &&
@@ -337,6 +344,7 @@ export class SillyWalksCard extends Base {
       (err) => {
         if (token !== this._heatToken) return;
         this._heatStatus = err?.code === 'unauthorized' ? 'unauthorized' : 'heat_error';
+        if (this._heatStatus === 'unauthorized') this._stopHeat();
         this._render();
       },
     );
