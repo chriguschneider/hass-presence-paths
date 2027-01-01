@@ -1,6 +1,7 @@
 {
   "domain": "silly_walks",
   "name": "Silly Walks",
+  "after_dependencies": ["recorder"],
   "codeowners": ["@chriguschneider"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom"],

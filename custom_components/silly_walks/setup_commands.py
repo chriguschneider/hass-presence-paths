@@ -40,6 +40,7 @@ from .engine.signals import (
     Role,
 )
 from .overview import _loaded, _registry_floor, floor_entries
+from .preview import async_preview, recorder_loaded
 from .signal_rooms import (
     KEY_ENTITY_ID,
     KEY_MINUTES,
@@ -50,6 +51,7 @@ from .signal_rooms import (
 
 COMMAND_ROOM = f"{DOMAIN}/room"
 COMMAND_ROOM_SAVE = f"{DOMAIN}/room/save"
+COMMAND_ROOM_PREVIEW = f"{DOMAIN}/room/preview"
 COMMAND_AREAS = f"{DOMAIN}/areas"
 COMMAND_AREAS_SAVE = f"{DOMAIN}/areas/save"
 COMMAND_TAKE_DETECTORS = f"{DOMAIN}/areas/take_detectors"
@@ -63,6 +65,7 @@ def async_setup_setup_commands(hass: HomeAssistant) -> None:
     for command in (
         ws_room,
         ws_room_save,
+        ws_room_preview,
         ws_areas,
         ws_areas_save,
         ws_take_detectors,
@@ -248,6 +251,38 @@ def ws_room(
             "candidates": candidates,
         },
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_ROOM_PREVIEW,
+        vol.Required("area_id"): str,
+        vol.Required("signals"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_room_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """How the last 24 hours would have been with these signals; stores nothing."""
+    area = ar.async_get(hass).async_get_area(msg["area_id"])
+    if area is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Area not found")
+        return
+    if area.id in _drawn_areas(hass):
+        connection.send_error(msg["id"], "has_sensor", "A drawn room claims this area")
+        return
+    signals = _valid_signals(hass, msg["signals"])
+    if signals is None:
+        connection.send_error(msg["id"], ERR_INVALID, "Invalid signals")
+        return
+    if not recorder_loaded(hass):
+        connection.send_error(msg["id"], "no_recorder", "The recorder is not loaded")
+        return
+    connection.send_result(msg["id"], await async_preview(hass, signals))
 
 
 @websocket_api.websocket_command(
