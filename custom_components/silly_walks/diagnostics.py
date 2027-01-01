@@ -56,6 +56,7 @@ from .const import (
     CONF_KIND,
     CONF_OUTDOOR_AREAS,
     CONF_PEOPLE,
+    CONF_PLAIN,
     CONF_RELEASE_DELAY_S,
     CONF_ROOMS,
     CONF_SENSORS,
@@ -206,6 +207,7 @@ ROOMS_RULES: Rules = {
     CONF_HIDDEN_FLOORS: _count,
     CONF_HIDDEN_AREAS: _count,
     CONF_OUTDOOR_AREAS: _count,
+    CONF_PLAIN: _keep,
 }
 # The data of a room from signals is never shown as stored: only how many rooms
 # there are and, under "rooms", what `SignalRooms.diagnostics` tells.

@@ -720,9 +720,30 @@ async def test_without_the_right_to_read_nothing(
     msg_id = await _subscribe(client)
     assert await _event(client, msg_id) == {
         "version": VERSION,
+        "plain": False,
         "floors": [],
         "repairs": [],
     }
+
+
+async def test_plain_is_for_every_user_and_off_from_the_start(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    mock_upstream: FakeUpstream,
+) -> None:
+    entry = _rooms_entry(hass, plain=True)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass_admin_user.groups = []
+    hass_admin_user.invalidate_cache()
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert (await _event(client, msg_id))["plain"] is True
+
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "plain": False})
+    events = await _quiet(hass, client, msg_id)
+    assert events[-1]["plain"] is False
 
 
 def _walk(value: Any, keys: set[str], values: list[Any]) -> None:

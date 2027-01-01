@@ -20,6 +20,7 @@ from custom_components.silly_walks.const import (
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
+    CONF_PLAIN,
     CONF_SIGNALS,
     DOMAIN,
     ROOMS_UNIQUE_ID,
@@ -35,6 +36,7 @@ ROOM_SAVE = f"{DOMAIN}/room/save"
 AREAS = f"{DOMAIN}/areas"
 AREAS_SAVE = f"{DOMAIN}/areas/save"
 TAKE = f"{DOMAIN}/areas/take_detectors"
+PAGE_SAVE = f"{DOMAIN}/page/save"
 
 ALL = (
     {"type": ROOM, "area_id": "x"},
@@ -47,6 +49,7 @@ ALL = (
         "outdoor_areas": [],
     },
     {"type": TAKE},
+    {"type": PAGE_SAVE, "plain": True},
 )
 
 
@@ -330,6 +333,48 @@ async def test_first_save_makes_the_entry_once_and_reloads_no_floor(
         assert registry.async_get_entity_id(
             "binary_sensor", DOMAIN, f"{subentry_id}_occupied"
         )
+
+
+async def test_page_save_makes_the_entry_keeps_the_value_and_reloads_no_floor(
+    hass: HomeAssistant, hass_ws_client, home, mock_upstream
+) -> None:
+    top = floor(hass, sensor("study", "Study"))
+    coordinator = await _setup(hass, top)
+    sources = len(mock_upstream.created)
+    client = await hass_ws_client(hass)
+    assert _rooms_entry(hass) is None
+
+    answer = await _call(client, {"type": PAGE_SAVE, "plain": True})
+    await hass.async_block_till_done()
+
+    assert answer["success"] and answer["result"] == {}
+    assert _rooms_entry(hass).data[CONF_PLAIN] is True
+    assert top.state is ConfigEntryState.LOADED
+    assert top.runtime_data.coordinator is coordinator
+    assert len(mock_upstream.created) == sources
+
+    # Saving the areas afterwards keeps it.
+    await _call(
+        client,
+        {
+            "type": AREAS_SAVE,
+            "hidden_floors": [],
+            "hidden_areas": [],
+            "outdoor_areas": [],
+        },
+    )
+    assert _rooms_entry(hass).data[CONF_PLAIN] is True
+    await _call(client, {"type": PAGE_SAVE, "plain": False})
+    assert _rooms_entry(hass).data[CONF_PLAIN] is False
+
+
+async def test_page_save_wants_a_bool(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    answer = await _call(client, {"type": PAGE_SAVE, "plain": "yes"})
+    assert not answer["success"]
+    assert _rooms_entry(hass) is None
 
 
 _MOTION = "binary_sensor.kitchen_motion"

@@ -27,6 +27,7 @@ from .const import (
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
+    CONF_PLAIN,
     CONF_SIGNALS,
     DOMAIN,
     ROOMS_UNIQUE_ID,
@@ -55,6 +56,7 @@ COMMAND_ROOM_PREVIEW = f"{DOMAIN}/room/preview"
 COMMAND_AREAS = f"{DOMAIN}/areas"
 COMMAND_AREAS_SAVE = f"{DOMAIN}/areas/save"
 COMMAND_TAKE_DETECTORS = f"{DOMAIN}/areas/take_detectors"
+COMMAND_PAGE_SAVE = f"{DOMAIN}/page/save"
 
 ERR_INVALID = websocket_api.ERR_INVALID_FORMAT
 
@@ -69,6 +71,7 @@ def async_setup_setup_commands(hass: HomeAssistant) -> None:
         ws_areas,
         ws_areas_save,
         ws_take_detectors,
+        ws_page_save,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -410,6 +413,24 @@ async def ws_areas_save(
             CONF_HIDDEN_AREAS: hidden_areas,
             CONF_OUTDOOR_AREAS: outdoors,
         },
+    )
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): COMMAND_PAGE_SAVE, vol.Required("plain"): bool}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_page_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Save whether the page keeps to plain words; for everybody who sees it."""
+    entry = await async_ensure_rooms_entry(hass)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_PLAIN: msg["plain"]}
     )
     connection.send_result(msg["id"], {})
 

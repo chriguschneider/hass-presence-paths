@@ -43,7 +43,8 @@ function mount({ connection = fakeConnection(FLAT), narrow = false, path = '', .
 const $ = (page, selector) => page.shadowRoot.querySelector(selector);
 const $$ = (page, selector) => [...page.shadowRoot.querySelectorAll(selector)];
 const headline = (page) => $(page, '.status strong')?.textContent;
-const second = (page) => $(page, '.status p')?.textContent;
+// The plain line; the expression beside it has a test of its own.
+const second = (page) => $(page, '.status p > span:first-child')?.textContent;
 const todayLink = (page) => $(page, '#tab-today');
 const tabIds = (page) => $$(page, '[role="tab"]').map((link) => link.id.slice(4));
 const flush = () => vi.advanceTimersByTimeAsync(0);

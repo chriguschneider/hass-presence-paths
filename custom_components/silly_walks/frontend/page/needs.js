@@ -8,6 +8,7 @@ import { durationText } from '../heat.js';
 import { textsFor } from '../texts.js';
 import { roomHref } from './house.js';
 import { symbol } from './icons.js';
+import { STUCK_KEY, createQuip, quipOf } from './quips.js';
 import { needs } from './status.js';
 import { languageCode, setChildren, setText, textsOf } from './texts.js';
 
@@ -89,6 +90,7 @@ function repairRows(overview, texts, localize, severe, prefix) {
       key: `${id}:${n}`,
       state: isSevere(repair) ? 'problem' : 'notice',
       title: title || fill(texts.found, { floor: floorName(overview, repair.floor) }),
+      quip: repair.key === STUCK_KEY ? 'stuck' : null,
       text: localized(localize, repair.key, 'description', repair.placeholders),
       // A repair of a room goes to the room, any other to the repairs.
       href: typeof repair.room === 'string' && repair.room ? roomHref(prefix, repair.room) : REPAIRS_PATH,
@@ -164,6 +166,10 @@ function createRow() {
   const word = element('span', 'sr-only');
   const text = element('div', 'text');
   const title = element('strong');
+  // The plain title keeps its own node, and the expression is no part of any label.
+  const titleText = element('span');
+  const quip = createQuip();
+  title.append(titleText, quip.node);
   const small = element('p', 'small');
   const actions = element('div', 'actions');
   const button = element('a', 'button');
@@ -173,14 +179,15 @@ function createRow() {
   let state = null;
   return {
     node,
-    fill(spec, { texts, admin, main }) {
+    fill(spec, { texts, admin, main, hass, plain }) {
       if (state !== spec.state) {
         state = spec.state;
         mark.className = `mark little ${state}`;
         mark.replaceChildren(signs[state]);
       }
       setText(word, texts[state]);
-      setText(title, spec.title);
+      setText(titleText, spec.title);
+      quip.set(spec.quip ? quipOf(spec.quip, hass, plain) : '');
       setText(small, spec.text);
       small.hidden = spec.text === '';
       // An admin only: somebody else sees no button, not a disabled one.
@@ -250,7 +257,7 @@ function create() {
     const nodes = rows.map((spec, index) => {
       if (!open.has(spec.key)) open.set(spec.key, createRow());
       const row = open.get(spec.key);
-      row.fill(spec, { texts, admin, main: index === 0 });
+      row.fill(spec, { texts, admin, main: index === 0, hass, plain: overview.plain });
       return row.node;
     });
     setChildren(list, nodes);

@@ -284,7 +284,7 @@ Written by Claude for the maintainer.
 ## Amendment 2027-01-01 (#193: the shared design as a file, the rooms on *Today*)
 
 **`design.css` goes in unchanged,** as the text of `frontend/page/design.js`. Its
-first line names the commit in repo-standard (9a682d9 today), and a test compares
+first line names the commit in repo-standard (3a909f4 today), and a test compares
 the hash. Nobody edits it here: a newer state replaces the whole file. The page
 puts `page/style.js` after it, which holds only what the page needs on top or
 does differently. Where a value in the amendment above differs from the file, the
@@ -349,3 +349,22 @@ entries without a floor of Home Assistant, areas without a floor, and everything
 outdoors. Rooms on a floor: presence sensor, detector, other signals, none.
 
 Decided by: ADR-0012.
+
+## Amendment 2027-01-01 (#223: humour beside the plain statement)
+
+**Words, changed:** the rule "No joke in a state, an error or a button" now reads:
+a few short expressions from the world of the name may stand **beside** the plain
+statement, as in the shared rules (repo-standard, design, "Humour"), never
+instead of it. Never in an error, a button, a question before something is
+deleted, a message to the phone, the name or state of an entity or an alarm, and
+never about a person in the house. The card and the sidebar symbol stay plain.
+
+**Three places,** one table in `frontend/page/quips.js`: everything fine on the
+status field, a room that is unknown (on its page), a stuck detector under *Needs
+you*. The same state always has the same expression.
+
+**A switch turns them off.** *Setup*, box *This page*, last row: "I have no sense
+of humour". One setting for the whole installation, `plain` in the data of the
+"Rooms" entry, off from the start. The command `silly_walks/page/save` is for
+admins only, creates the entry like the other saving commands and reloads
+nothing. The overview carries `plain` for every user.

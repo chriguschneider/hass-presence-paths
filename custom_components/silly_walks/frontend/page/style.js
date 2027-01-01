@@ -147,7 +147,6 @@ silly-walks-card > section[slot='rooms'] > a.row > .text { flex: 1; min-width: 0
 /* ---------- Today: the floors and their room cards ---------- */
 
 /* .top, .rooms, .room, .round, .mark and .unknown-area come from design.css. */
-.back { display: flex; align-items: center; gap: var(--s1); }
 .floor-list { display: grid; gap: var(--s4); }
 .narrow .floor-list { gap: var(--s3); }
 .top h2 { display: flex; align-items: center; gap: var(--s2); overflow-wrap: anywhere; }
