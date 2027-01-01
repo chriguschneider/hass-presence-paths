@@ -306,9 +306,8 @@ describe('the answer in Setup', () => {
 describe('the frame', () => {
   it('is as high as the window, less the insets Home Assistant pads it by', () => {
     frame(false, '');
-    const height = said(document.querySelector('.frame'), 'height');
-    expect(height.at(-1)).toBe(
-      'calc(100dvh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))',
+    expect(wins(document.querySelector('.frame'), 'height')).toBe(
+      'calc(var(--screen) - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))',
     );
   });
 

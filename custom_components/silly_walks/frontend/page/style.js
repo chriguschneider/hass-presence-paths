@@ -15,14 +15,6 @@ export const STYLE = `
 }
 .narrow { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 
-/* Home Assistant pads the element around the page by the insets of a phone,
-   so 100dvh alone would make the whole document scroll. The bar at the bottom
-   is clear of the edge of the phone without an inset of its own. */
-:host(.page) .frame {
-  height: calc(100vh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px));
-  height: calc(100dvh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px));
-}
-.narrow .tabs { padding-bottom: 8px; }
 /* design.css keeps 88 px free for a main button; the page has none. */
 .narrow .content { padding-bottom: 24px; }
 /* <main> is only a landmark: the open tab's .content is the item of the grid. */
@@ -51,23 +43,11 @@ svg.logo { flex: none; display: block; width: 34px; height: 34px; }
 }
 .small, .status, .count { font-variant-numeric: tabular-nums; }
 
-/* Links that look like buttons, rows or tabs have no underline. */
-a.button, a.row, .tabs a, .choice > a { color: inherit; text-decoration: none; }
-a.row { cursor: pointer; }
-
-/* ---------- Tabs: links (ADR-0011), design.css styles buttons ---------- */
-
-.tabs a { display: flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; white-space: nowrap; }
-.tabs a[aria-selected='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-@container page (max-width: 760px) { .tabs a { padding: 0 10px; } }
-.narrow .tabs a { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 0; font-size: 12px; color: var(--secondary-text-color); position: relative; }
-.narrow .tabs a .symbol { display: block; box-sizing: content-box; width: 22px; height: 22px; padding: 4px 15px; border-radius: 99px; }
-.narrow .tabs a[aria-selected='true'] { background: none; color: var(--accent-text); }
-.narrow .tabs a[aria-selected='true'] .symbol { background: var(--accent-soft); }
+/* design.css does not draw the ring of a tab inside the bar, where it would be cut off. */
 .narrow .tabs a:focus-visible { outline-offset: -2px; }
 
 @media (hover: hover) {
-  .menu:hover, .tabs a:not([aria-selected='true']):hover { background-image: linear-gradient(var(--soft) 0 0); }
+  .menu:hover { background-image: linear-gradient(var(--soft) 0 0); }
 }
 
 /* ---------- A column of Today: its sections one below the other ---------- */
@@ -80,8 +60,6 @@ a.row { cursor: pointer; }
 .status > .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .box > .head { display: flex; align-items: center; gap: var(--s3); }
 .box > .head > .text { flex: 1; min-width: 0; }
-/* A box that could not be loaded. In design.css .box comes after .problem and would win. */
-.box.problem { border-color: transparent; background: var(--problem-soft); }
 .row > .text { overflow-wrap: anywhere; }
 /* The sign stands beside the title, also when text and buttons follow below. */
 .row:has(> .mark) { align-items: flex-start; }
@@ -92,12 +70,12 @@ fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
 
 /* ---------- To operate ---------- */
 
-/* One of a few as links or as radio buttons in labels: the declarations of
-   .choice button. The real input lies over the label, invisible, so it takes
-   the taps and the focus. */
-.choice > a, .choice > label { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 36px; padding: 0 14px; border-radius: 99px; white-space: nowrap; position: relative; cursor: pointer; }
-.choice > a::after, .choice > label::after { content: ''; position: absolute; inset: -4px 0; } /* 44 px to tap */
-.choice > a[aria-current='page'], .choice > label:has(:checked) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+/* One of a few as radio buttons in labels: design.css styles buttons and links,
+   this gives the label the same look. The real input lies over it, invisible,
+   so it takes the taps and the focus. */
+.choice > label { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 36px; padding: 0 14px; border-radius: 99px; white-space: nowrap; position: relative; cursor: pointer; }
+.choice > label::after { content: ''; position: absolute; inset: -4px 0; } /* 44 px to tap */
+.choice > label:has(:checked) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .choice > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice > label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
@@ -149,7 +127,6 @@ silly-walks-card > section[slot='rooms'] > a.row > .text { flex: 1; min-width: 0
 .top h2 { display: flex; align-items: center; gap: var(--s2); overflow-wrap: anywhere; }
 ul.rooms { margin: 0; padding: 0; list-style: none; }
 .rooms > li { display: grid; min-width: 0; } /* all cards of a row are equally high */
-a.room { color: inherit; text-decoration: none; }
 .room .small { white-space: nowrap; }
 /* The symbol chosen in Home Assistant: the one element of it the page uses. */
 ha-icon.symbol { display: block; flex: none; width: 20px; height: 20px; --mdc-icon-size: 20px; }
