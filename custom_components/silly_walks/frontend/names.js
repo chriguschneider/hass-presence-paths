@@ -15,12 +15,22 @@ const NAME_STROKE = 0.15;
 const NAME_GAP = 0.15;
 /** A cut name keeps at least this many letters. */
 const NAME_MIN = 3;
+/**
+ * From a room's side to its name: clear of the wall drawn on it. Its baseline
+ * also moves NAME_WALL further from the room's top or bottom.
+ */
+const ROOM_PAD = 0.6;
+const NAME_WALL = 0.2;
+/** How much wider bold letters (a room's name, weight 600) are drawn. */
+const BOLD = 1.06;
+/** Clear around a sensor's dot (radius 0.5 font sizes with its line). */
+const SENSOR_CLEAR = 0.6;
 
 /**
  * A text's width without a canvas, on the safe side: a little wider per
  * letter than common sans-serif fonts draw it, so a name estimated to fit does.
  */
-export function estimateWidth(text, size) {
+export function estimateWidth(text, size, bold = false) {
   let em = 0;
   for (const ch of Array.from(String(text ?? ''))) {
     if (ch.codePointAt(0) >= 0x2e80) em += 1;
@@ -29,7 +39,7 @@ export function estimateWidth(text, size) {
     else if (ch !== ch.toLowerCase()) em += 0.75;
     else em += 0.62;
   }
-  return em * size;
+  return em * size * (bold ? BOLD : 1);
 }
 
 /**
@@ -85,9 +95,10 @@ function touchesCircle(rect, circle) {
  * Maps from id to `{ text, x, y, box, where }`. `text` is what is drawn (the
  * name, or cut with "…"), `x`/`y` the start of its baseline, `box` what it
  * covers together with a count or "?" after it, `where` one of `inside`,
- * `above`, `below`, `corner` or `fallback`. `measure(text)` is a text's width
- * at font size `size`. Computed once per layout: a state never moves a name,
- * because the room for a count or "?" is kept from the start.
+ * `above`, `below`, `corner` or `fallback`. `measure(text, bold)` is a text's
+ * width at font size `size`; a room's name is bold. Computed once per layout:
+ * a state never moves a name, because the room for a count or "?" is kept
+ * from the start.
  *
  * 1. A place's full name at the top left inside its box, clear of the held
  *    circle and the dot in its middle.
@@ -99,28 +110,37 @@ function touchesCircle(rect, circle) {
  * Free means clear of other places' boxes, of names already placed and of
  * sensors, and within the plan (a room's name: within the room).
  */
-export function labelLayout(layout, view, size, measure = (text) => estimateWidth(text, size)) {
+export function labelLayout(
+  layout,
+  view,
+  size,
+  measure = (text, bold) => estimateWidth(text, size, bold),
+) {
   const s = size;
   // A count or "?" follows the name in the same text: room for it from the start.
-  const reserve = NAME_PAD * s + Math.max(measure('?'), measure('9'));
+  const reserve = (bold) => NAME_PAD * s + Math.max(measure('?', bold), measure('9', bold));
+  const width = (text, bold) => measure(text, bold) + reserve(bold);
   const placeRects = new Map((layout?.places ?? []).map((p) => [p.id, boxToSvg(p.box)]));
   const dots = (layout?.sensors ?? []).map((sensor) => ({
     ...toSvg(sensor.x, sensor.y),
-    r: s * 0.45,
+    r: s * SENSOR_CLEAR,
   }));
   // The "?" of an unknown floor in its top right corner.
   const whole = layout?.floor?.box ? boxToSvg(layout.floor.box) : view;
-  const markWidth = measure('?');
+  const markWidth = measure('?', true);
   const taken = [
     textBox(whole.x + whole.width - NAME_PAD * s - markWidth, whole.y + NAME_TOP * s, markWidth, s),
   ];
   const rooms = new Map();
   const places = new Map();
 
-  const make = (text, x, baseline, where) => {
-    const width = measure(text) + reserve;
-    return { text, x: round(x), y: round(baseline), where, box: textBox(x, baseline, width, s) };
-  };
+  const make = (text, x, baseline, where, bold = false) => ({
+    text,
+    x: round(x),
+    y: round(baseline),
+    where,
+    box: textBox(x, baseline, width(text, bold), s),
+  });
   const free = (spot, own, within = null) =>
     contains(view, spot.box) &&
     (!within || within.some((box) => contains(box, spot.box))) &&
@@ -137,9 +157,9 @@ export function labelLayout(layout, view, size, measure = (text) => estimateWidt
     return null;
   };
   // The longest cut that fits `width` with the room for a count, else the shortest.
-  const fitting = (name, width) => {
+  const fitting = (name, room, bold = false) => {
     const cuts = nameCuts(name);
-    return cuts.find((text) => measure(text) + reserve <= width + EPS) ?? cuts.at(-1);
+    return cuts.find((text) => width(text, bold) <= room + EPS) ?? cuts.at(-1);
   };
 
   const inside = (rect) => (text) => {
@@ -153,25 +173,26 @@ export function labelLayout(layout, view, size, measure = (text) => estimateWidt
     return contains(rect, spot.box) && !touchesCircle(spot.box, middle) ? spot : null;
   };
   const outside = (rect, where, align = 0) => (text) => {
-    const width = measure(text) + reserve;
+    const wide = width(text);
     const baseline =
       where === 'above'
         ? rect.y - (NAME_GAP + NAME_DESCENT) * s
         : rect.y + rect.height + (NAME_GAP + NAME_ASCENT) * s;
     // Starts with its box (0), in the middle of it (0.5) or ends with it (1);
     // at the plan's edge it moves in.
-    const right = view.x + view.width - NAME_STROKE * s - width;
-    const from = rect.x + (rect.width - width) * align;
+    const right = view.x + view.width - NAME_STROKE * s - wide;
+    const from = rect.x + (rect.width - wide) * align;
     const x = Math.max(view.x + NAME_STROKE * s, Math.min(from, right));
     return make(text, x, baseline, where);
   };
+  // A room's name, bold and clear of the walls on the room's sides.
   const corner = (box, right, bottom) => (text) => {
-    const width = measure(text) + reserve;
-    const x = right ? box.x + box.width - NAME_PAD * s - width : box.x + NAME_PAD * s;
+    const wide = width(text, true);
+    const x = right ? box.x + box.width - ROOM_PAD * s - wide : box.x + ROOM_PAD * s;
     const baseline = bottom
-      ? box.y + box.height - (NAME_TOP - NAME_ASCENT + NAME_DESCENT) * s
-      : box.y + NAME_TOP * s;
-    return make(text, x, baseline, 'corner');
+      ? box.y + box.height - (NAME_TOP - NAME_ASCENT + NAME_DESCENT + NAME_WALL) * s
+      : box.y + (NAME_TOP + NAME_WALL) * s;
+    return make(text, x, baseline, 'corner', true);
   };
   const put = (map, id, spot) => {
     map.set(id, spot);
@@ -198,7 +219,7 @@ export function labelLayout(layout, view, size, measure = (text) => estimateWidt
     let spot = choose(nameCuts(room.name), spots, (f) => free(f, null, boxes));
     if (!spot) {
       const first = boxes[0];
-      spot = corner(first, false, false)(fitting(room.name, first.width - 2 * NAME_PAD * s));
+      spot = corner(first, false, false)(fitting(room.name, first.width - 2 * ROOM_PAD * s, true));
       spot.where = 'fallback';
     }
     put(rooms, room.id, spot);

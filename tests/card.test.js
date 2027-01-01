@@ -1376,14 +1376,14 @@ describe('names on the plan', () => {
   it('keeps the name of a big place where it always was, with room for a count', () => {
     const layout = plan(
       [room('living', 'Living room', [box(0, 0, 8, 6)])],
-      [place('table', 'Dining table', box(2, 1, 5, 3))],
+      [place('table', 'Dining table', box(2, 1, 5, 3.5))],
     );
     const { places, size } = expectReadable(layout);
     const table = places.get('table');
     expect(table.where).toBe('inside');
     expect(table.text).toBe('Dining table');
     expect(table.x).toBe(round(2 + size * 0.4));
-    expect(table.y).toBe(round(-3 + size * 1.2));
+    expect(table.y).toBe(round(-3.5 + size * 1.2));
     // A "?" or a count after the name stays in the box.
     const end = table.x + estimateWidth(table.text, size) + size * 0.4 + estimateWidth('?', size);
     expect(end).toBeLessThanOrEqual(table.box.x + table.box.width);

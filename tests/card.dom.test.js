@@ -103,7 +103,7 @@ describe('drawing', () => {
     expect(svg.getAttribute('viewBox')).toBe('0 -5 8 5');
     expect(svg.getAttribute('role')).toBe('img');
     expect($$(card, '.room path')).toHaveLength(2);
-    expect($$(card, '.room text').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
+    expect($$(card, '.room-name').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
     expect($$(card, '.plan .place')).toHaveLength(2);
     expect($$(card, '.plan .sensor')).toHaveLength(2);
     expect($$(card, '.legend > span')).toHaveLength(6);
@@ -119,7 +119,7 @@ describe('drawing', () => {
     expect(live(card)).toHaveLength(1);
     expect(live(card)[0].style.transform).toBe('translate(1.2px, -4px)');
     expect($$(card, '.plan .place.occupied')).toHaveLength(2);
-    expect($$(card, '.place .count').map((t) => t.textContent)).toEqual(['', '2']);
+    expect($$(card, '.place-name .count').map((t) => t.textContent)).toEqual(['', '2']);
     const held = $$(card, '.plan circle.held');
     expect(held.map((c) => c.getAttribute('visibility'))).toEqual(['hidden', 'visible']);
     expect($$(card, '.sensor.offline')).toHaveLength(1);
@@ -137,7 +137,7 @@ describe('drawing', () => {
 
     expect($$(card, 'b')).toHaveLength(0);
     expect($$(card, 'img')).toHaveLength(0);
-    expect($(card, '.room text').textContent).toBe('<b>Study</b>');
+    expect($(card, '.room-name').textContent).toBe('<b>Study</b>');
   });
 
   it('gives every room and place its full name as a title, the plan a cut one if it must', async () => {
@@ -151,7 +151,7 @@ describe('drawing', () => {
 
     expect($$(card, '.room > title').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
     expect($$(card, '.place > title').map((t) => t.textContent)).toEqual([long, 'Bed']);
-    const shown = $$(card, '.place .name')[0].textContent;
+    const shown = $$(card, '.place-name .name')[0].textContent;
     expect(shown.endsWith('…'), shown).toBe(true);
     expect(long.startsWith(shown.slice(0, -1))).toBe(true);
     // The aria text keeps the full name.
@@ -164,7 +164,7 @@ describe('drawing', () => {
     connection.last.callback(LAYOUT);
     // Estimated without a canvas, "Desk" does not fit beside the circle: below
     // its box, because the Study's name lies above it.
-    const desk = () => $$(card, '.plan .place text')[0];
+    const desk = () => $$(card, '.plan .place-name')[0];
     expect(Number(desk().getAttribute('y'))).toBeGreaterThan(-3.5);
 
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
@@ -172,7 +172,7 @@ describe('drawing', () => {
     }));
     connection.last.callback(LAYOUT);
     // Narrow letters: at the top left inside the box (0.5..2 x 3.5..4.5).
-    expect(Number(desk().getAttribute('x'))).toBeCloseTo(0.5 + (8 * 11 * 0.4) / 360, 3);
+    expect(Number(desk().getAttribute('x'))).toBeCloseTo(0.5 + (8 * 12 * 0.4) / 360, 3);
     expect(Number(desk().getAttribute('y'))).toBeGreaterThan(-4.5);
   });
 
@@ -266,7 +266,7 @@ describe('drawing', () => {
     expect(bed.classList.contains('unknown')).toBe(true);
     expect(bed.classList.contains('occupied')).toBe(false);
     expect(desk.classList.contains('unknown')).toBe(false);
-    expect($$(card, '.place .count').map((t) => t.textContent)).toEqual(['', '?']);
+    expect($$(card, '.place-name .count').map((t) => t.textContent)).toEqual(['', '?']);
     expect($(card, '.plan pattern#sw-hatch')).not.toBeNull();
     expect($(card, '.floor-unknown').getAttribute('visibility')).toBe('visible');
     expect($(card, '.floor-mark').getAttribute('visibility')).toBe('visible');
@@ -287,14 +287,18 @@ describe('drawing', () => {
 
   it('puts a place name at the top left of its box, the count next to it', async () => {
     const card = await mount();
-    connection.last.callback(LAYOUT);
+    // At 12 px on a plan 360 px wide a bed of 2 x 2 m has its name above the
+    // held circle only when it is a little deeper.
+    const layout = structuredClone(LAYOUT);
+    layout.places[1].box = { x_from: 5, y_from: 0.5, x_to: 7, y_to: 3 };
+    connection.last.callback(layout);
     connection.last.callback(STATE);
-    const text = $$(card, '.plan .place text')[1];
-    // Bed: 5..7 x 0.5..2.5, so its top left in SVG is (5, -2.5).
+    const text = $$(card, '.plan .place-name')[1];
+    // Bed: 5..7 x 0.5..3, so its top left in SVG is (5, -3).
     expect(Number(text.getAttribute('x'))).toBeGreaterThan(5);
     expect(Number(text.getAttribute('x'))).toBeLessThan(5.5);
-    expect(Number(text.getAttribute('y'))).toBeGreaterThan(-2.5);
-    expect(Number(text.getAttribute('y'))).toBeLessThan(-2);
+    expect(Number(text.getAttribute('y'))).toBeGreaterThan(-3);
+    expect(Number(text.getAttribute('y'))).toBeLessThan(-2.5);
     expect(text.querySelector('.name').textContent).toBe('Bed');
     expect(text.querySelector('.count').textContent).toBe('2');
   });
@@ -380,7 +384,7 @@ describe('drawing', () => {
 
 describe('rooms', () => {
   const fills = (card) => $$(card, '.plan .room-fill');
-  const marks = (card) => $$(card, '.room .mark').map((m) => m.textContent);
+  const marks = (card) => $$(card, '.room-name .mark').map((m) => m.textContent);
   const has = (node, name) => node.classList.contains(name);
 
   it('fills an occupied room lightly, below the outlines, places and people', async () => {
@@ -393,7 +397,7 @@ describe('rooms', () => {
     expect(has(bedroom, 'occupied')).toBe(false);
     expect(has(study, 'unknown')).toBe(false);
     expect(marks(card)).toEqual(['', '']);
-    expect($$(card, '.room text').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
+    expect($$(card, '.room-name').map((t) => t.textContent)).toEqual(['Study', 'Bedroom']);
     // A held room has no circle: the dashed circle means a place.
     expect($$(card, '.plan circle.held')).toHaveLength(2);
     // Fills come first in the rooms, the rooms before places, sensors and people.
@@ -477,7 +481,7 @@ describe('rooms', () => {
     connection.last.callback(LAYOUT);
     connection.last.callback(STATE_UNKNOWN);
     const style = $(card, 'style').textContent;
-    expect(style).toContain('.plan.quiet .room .mark, .plan.quiet .room-fills { display: none; }');
+    expect(style).toContain('.plan.quiet .room-name .mark, .plan.quiet .room-fills { display: none; }');
     for (const view of ['heat_map', 'coverage']) {
       $(card, `.views button[data-view="${view}"]`).click();
       await flush();
@@ -532,8 +536,8 @@ describe('one room', () => {
 
     // Study 0..4 x 0..5 and its sensor at (0, 0), with the margin.
     expect($(card, 'svg.plan').getAttribute('viewBox')).toBe('-0.5 -5.5 5 6');
-    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
-    expect($$(card, '.plan .place .name').map((t) => t.textContent)).toEqual(['Desk']);
+    expect($$(card, '.room-name .name').map((t) => t.textContent)).toEqual(['Study']);
+    expect($$(card, '.plan .place-name .name').map((t) => t.textContent)).toEqual(['Desk']);
     expect($$(card, '.plan .sensor title').map((t) => t.textContent)).toEqual(['Study sensor']);
     expect(aria(card)).toBe('Plan of Study. 1 person seen. Occupied rooms: Study. Occupied: Desk.');
     // The title is the user's.
@@ -667,11 +671,11 @@ describe('one room', () => {
     expect($(card, 'svg.plan').getAttribute('viewBox')).toBe('0 -5 8 5');
 
     card.setConfig({ floor: 'entry_flat', room: 'dev_bedroom' });
-    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Bedroom']);
+    expect($$(card, '.room-name .name').map((t) => t.textContent)).toEqual(['Bedroom']);
     expect(aria(card)).toBe('Plan of Bedroom. Nobody seen. Occupied rooms: Bedroom. Occupied: Bed.');
 
     card.setConfig({ floor: 'entry_flat', room: 'dev_study' });
-    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
+    expect($$(card, '.room-name .name').map((t) => t.textContent)).toEqual(['Study']);
     expect(live(card)).toHaveLength(1);
 
     card.setConfig({ floor: 'entry_flat' });
@@ -713,7 +717,7 @@ describe('one room', () => {
     );
 
     card.hass = { connection, callWS, locale: { language: 'en' }, devices: DEVICES };
-    expect($$(card, '.room text .name').map((t) => t.textContent)).toEqual(['Study']);
+    expect($$(card, '.room-name .name').map((t) => t.textContent)).toEqual(['Study']);
     // Another hass with the same devices draws nothing new.
     const plan = $(card, 'svg.plan');
     card.hass = { connection, callWS, locale: { language: 'en' }, devices: { ...DEVICES } };
