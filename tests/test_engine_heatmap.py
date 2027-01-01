@@ -107,13 +107,76 @@ def test_walk_line_has_no_gaps_on_a_diagonal() -> None:
     assert all(w == 1 for _s, w in (v for k, v in got.items() if k != (0, 0)))
 
 
-def test_seen_by_counts_to_five_and_covers() -> None:
+def test_seen_by_counts_to_five_with_its_seconds() -> None:
+    # view() gives every cell from 1 s on, with its seconds; the card decides
+    # from how many a block is seen.
     scene = Scene(person(stand((1.05, 1.05), 0, 3), sensors=("a", "b")))
     heat = collect(scene, 3)
-    assert heat.view()["coverage"] == {"a": [], "b": []}
+    assert heat.view()["coverage"] == {"a": [[10, 10, 4]], "b": [[10, 10, 4]]}
     heat = collect(Scene(person(stand((1.05, 1.05), 0, 9), sensors=("a",))), 9)
-    assert heat.view()["coverage"] == {"a": [[10, 10]]}
+    assert heat.view()["coverage"] == {"a": [[10, 10, 5]]}
     assert heat.snapshot()["seen"]["a"]["cells"] == {"10,10": 5}
+
+
+def seen(heat: HeatMap, sensor: str) -> dict[tuple[int, int], int]:
+    return {(ix, iy): n for ix, iy, n in heat.view()["coverage"].get(sensor, [])}
+
+
+def line_steps(sensors_at=lambda t: ("a",), missed=()) -> HeatMap:
+    """1 m/s from x=0.05 to 4.05 on one row, one step per second."""
+    heat = HeatMap(POSES)
+    for t in range(5):
+        if t in missed:
+            continue
+        heat.step(float(t), [Track(1, 0.05 + t, 0.05, frozenset(sensors_at(t)))])
+    return heat
+
+
+def test_seen_by_counts_the_line_between_two_sightings() -> None:
+    assert seen(line_steps(), "a") == {(ix, 0): 1 for ix in range(41)}
+
+
+def test_seen_by_draws_no_line_over_a_missed_second() -> None:
+    got = seen(line_steps(missed={2}), "a")
+    assert set(got) == {(ix, 0) for ix in range(11)} | {(ix, 0) for ix in range(30, 41)}
+    assert all(n == 1 for n in got.values())
+
+
+def test_seen_by_line_only_for_the_sensor_that_saw_both() -> None:
+    # "b" skips the second at t=2; the track goes on with "a".
+    heat = line_steps(sensors_at=lambda t: ("a",) if t == 2 else ("a", "b"))
+    assert seen(heat, "a") == {(ix, 0): 1 for ix in range(41)}
+    assert set(seen(heat, "b")) == (
+        {(ix, 0) for ix in range(11)} | {(ix, 0) for ix in range(30, 41)}
+    )
+
+
+def test_seen_by_a_line_needs_consecutive_steps() -> None:
+    heat = HeatMap(POSES)
+    heat.step(0.0, [Track(1, 0.05, 0.05, frozenset({"a"}))])
+    heat.step(2.0, [Track(1, 0.55, 0.05, frozenset({"a"}))])
+    assert seen(heat, "a") == {(0, 0): 1, (5, 0): 1}
+
+
+def test_seen_by_standing_still_counts_one_cell() -> None:
+    heat = collect(Scene(person(stand((1.05, 1.05), 0, 2), sensors=("a",))), 2)
+    assert seen(heat, "a") == {(10, 10): 3}
+
+
+def test_snapshot_from_before_the_lines_is_restored() -> None:
+    # Written by the version that counted single cells only: same format.
+    snapshot = {
+        "cells": {"10,10": [7, 0], "11,10": [0, 2]},
+        "seen": {
+            "a": {
+                "pose": [0.0, 0.0, 0.0, 0.0, 0.0],
+                "cells": {"10,10": 5, "11,10": 2},
+            }
+        },
+    }
+    heat = HeatMap(POSES, snapshot)
+    assert heat.snapshot() == snapshot
+    assert heat.view()["coverage"] == {"a": [[10, 10, 5], [11, 10, 2]]}
 
 
 def test_unknown_sensor_is_ignored() -> None:

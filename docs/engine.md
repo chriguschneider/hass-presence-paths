@@ -380,7 +380,7 @@ nothing. The constants stand at the top of the module.
 | Walk | every cell on the straight line from the track's last position counts one walk through, each cell once per walk |
 | End of a walk | the track did not walk for 3 s, or was not seen for more than 3 s |
 | Gap | up to 3 s without the track: the walk goes on and the line runs over the gap |
-| Seen by | for each sensor in `track.sensors` the cell counts up to 5 s, then stops; a sensor covers a cell once it reached 5 |
+| Seen by | for each sensor in `track.sensors` the cell counts up to 5 s, then stops. When the same sensor saw the track in the step before (at most 1.5 s earlier: one step plus the timer's jitter), every cell on the straight line from there counts, without the first, which counted then. After a second in which the sensor saw nobody only the cell counts: that second proves nothing |
 
 Gaps are common: in the recordings a track often misses one step. After a longer
 one the track starts at its own cell, without a line over the gap. The line runs from cell to cell without gaps, each cell
@@ -395,7 +395,16 @@ heading, dx, dy], "cells": {"12,-3": 5}}}}`. It holds no time, no track id and
 no order (keys are sorted), and not the positions of the last 3 s. A broken
 snapshot, or a broken part of it, is ignored. `HeatMap.view()` gives the card
 `{"cell_m": 0.1, "cells": [[ix, iy, stay_s, walks], ...], "coverage":
-{"<sensor>": [[ix, iy], ...]}}`, coverage with the cells that reached 5 only.
+{"<sensor>": [[ix, iy, seen_s], ...]}}`, coverage with every cell that has at
+least 1 s. The card adds up the seconds of a block of 0.3 m per sensor; the
+sensor sees the block from 5 s on.
+
+Why lines and blocks: somebody who walks 1 m/s is in one cell of 0.1 m per
+second and jumps over nine, so on a way the sensors see whole most cells never
+reached 5 s alone. On private recordings, after one day, of the blocks people
+had walked through at least ten times 52 % were shown as seen; with the seconds
+added up per block and the lines counted it is 100 % (at least three times:
+44 % becomes 97 %; any walk: 38 % becomes 87 %).
 
 The integration runs the collector only while the floor's option *Heat map* is
 on (issue #56). It keeps `{"since": "<local date>", "map": <snapshot>}` in

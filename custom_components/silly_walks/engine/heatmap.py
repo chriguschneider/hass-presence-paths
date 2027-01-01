@@ -22,6 +22,10 @@ WALK_DISTANCE_M = 1.0
 WALK_END_S = 3.0
 GAP_S = 3.0
 SEEN_MAX_S = 5
+# A sensor's line runs only between sightings of consecutive steps (1 s
+# apart); the margin is for the timer's jitter, and a skipped step (2 s)
+# stays without a line: a second in which the sensor saw nobody proves nothing.
+SEEN_LINE_S = 1.5
 
 Cell = tuple[int, int]
 _PoseKey = tuple[float, float, float, float, float]
@@ -35,6 +39,7 @@ class _Walker:
         self.last: Cell | None = None
         self.last_walk: float | None = None
         self.walked: set[Cell] = set()
+        self.seen_by: dict[str, tuple[float, Cell]] = {}
 
 
 class HeatMap:
@@ -84,7 +89,15 @@ class HeatMap:
                     walker.walked.clear()
                     walker.last_walk = None
             walker.last = cell
-            self._see(track.sensors, cell)
+            for sensor in track.sensors:
+                before = walker.seen_by.get(sensor)
+                if before is not None and now - before[0] <= SEEN_LINE_S:
+                    # The first cell was counted in the step before.
+                    seen = _line(before[1], cell)[1:] or [cell]
+                else:
+                    seen = [cell]
+                walker.seen_by[sensor] = (now, cell)
+                self._see(sensor, seen)
 
     @property
     def cell_count(self) -> int:
@@ -112,9 +125,7 @@ class HeatMap:
                 [ix, iy, v[0], v[1]] for (ix, iy), v in sorted(self._cells.items())
             ],
             "coverage": {
-                sensor: [
-                    [ix, iy] for (ix, iy), n in sorted(cells.items()) if n >= SEEN_MAX_S
-                ]
+                sensor: [[ix, iy, n] for (ix, iy), n in sorted(cells.items())]
                 for sensor, (_pose, cells) in sorted(self._seen.items())
             },
         }
@@ -130,16 +141,16 @@ class HeatMap:
         else:
             entry[0] += 1
 
-    def _see(self, sensors: Iterable[str], cell: Cell) -> None:
-        for sensor in sensors:
-            pose = self._poses.get(sensor)
-            if pose is None:
-                continue
-            key = _pose_key(pose)
-            stored = self._seen.get(sensor)
-            if stored is None or stored[0] != key:
-                stored = self._seen[sensor] = (key, {})
-            cells = stored[1]
+    def _see(self, sensor: str, seen: Iterable[Cell]) -> None:
+        pose = self._poses.get(sensor)
+        if pose is None:
+            return
+        key = _pose_key(pose)
+        stored = self._seen.get(sensor)
+        if stored is None or stored[0] != key:
+            stored = self._seen[sensor] = (key, {})
+        cells = stored[1]
+        for cell in seen:
             n = cells.get(cell)
             if n is None:
                 if len(cells) >= MAX_CELLS:
