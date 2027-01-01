@@ -68,3 +68,23 @@ entities and a device. The sentence "No rule of the engine reads them, and they
 create no entity" no longer holds. The heat map is unchanged: nothing reads it
 to decide. The card gets coverage per room and can show one room. Decided by:
 owner.
+
+## Amendment 2027-01-01 (issues #127, #128, #133)
+
+**The card and the integration speak only their own version.** The first live
+message carries the version. A card of another version, for example on a page
+that stayed open during an update, asks to reload the browser and draws nothing.
+So neither side carries fallbacks for older messages.
+
+**A card for one room shows what the engine decided.** The live messages say
+which room each person counts in and which sensors see each room. The card does
+not work either of them out a second time.
+
+**A moved sensor is noticed.** The heat map keeps the pose of each sensor that
+saw somebody. When one differs from the configured pose, the map remembers that
+it is a mixture, and the card says so and names the button. Nothing is deleted
+without the user, and when the sensor was moved is not kept. A new map forgets
+it. Sensors that were added or removed do not count: what the others collected
+is right.
+
+Written by Claude for the maintainer after the review before v0.1.0-beta.2.

@@ -40,3 +40,13 @@ until the disk is full.
   when the recording started, so its first minute can differ.
 - A change of the engine's configuration or of the step input changes the
   format: `FORMAT` in `engine/recording.py` goes up with it.
+
+## Amendment 2027-01-01 (issue #132)
+
+Rooms (ADR-0008) changed the configuration in the first line, but not the
+format number. A floor with rooms now writes format 2. A floor without rooms
+writes the same file as before, with format 1, so an older `scripts/replay.py`
+still reads it. The current one reads both, and also files with format 1 that
+have rooms, written in between.
+
+Written by Claude for the maintainer after the review before v0.1.0-beta.2.

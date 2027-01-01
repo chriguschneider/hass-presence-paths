@@ -141,6 +141,29 @@ reported empty exactly as often as before this change.
 
 Written by Claude for the maintainer after the test of 2027-01-01.
 
+## Amendment 2027-01-01 (issue #131)
+
+A place keeps its id when its box changes, and with it kept its count. A bed
+drawn somewhere else stayed occupied although nobody was there, or was reported
+empty at once although somebody slept there. So the saved count now belongs to
+the box it was counted in:
+
+- While at least a third of that box lies in the new one, the place keeps its
+  state. Correcting a box by a few decimetres must not wake a sleeper: a new
+  place is empty after 10 minutes in which nobody is seen.
+- Otherwise the place is new, as if it had just been drawn.
+
+It is the share of the old box, because the people counted are somewhere in it.
+A third, because a box of 1 x 1 m corrected by 0.4 m in both directions keeps
+36 %, and sensors disagree by 0.4 to 0.7 m about the same person. In doubt the
+count stays: a place that is occupied too long is freed by a path out or the
+emergency exit, a sleeper reported as empty is not noticed by anybody.
+
+The snapshot holds the box for this. It is what the user typed in, not where
+somebody was. A snapshot without it, from v0.1.0-beta.1, stays valid.
+
+Written by Claude for the maintainer after the review before v0.1.0-beta.2.
+
 ## Not built (2026-12-31)
 
 The door contact of a single place is not built; only the floor has one.
