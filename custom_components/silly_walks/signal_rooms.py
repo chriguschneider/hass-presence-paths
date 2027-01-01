@@ -245,6 +245,8 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         for subentry in self._signal_subentries().values():
             stored = parse_signals(subentry.data)
             if not stored:
+                # Emptied while unloaded: its entity may still be registered.
+                self._remove_entity(subentry.subentry_id)
                 continue
             snapshot = self._saved_rooms.get(subentry.subentry_id)
             self._rooms[subentry.subentry_id] = self._build(
@@ -345,8 +347,11 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         )
         if entity_id is not None:
             entities.async_remove(entity_id)
+        assert self.config_entry is not None
         devices = dr.async_get(self.hass)
-        device = devices.async_get_device(identifiers={(DOMAIN, subentry_id)})
+        device = devices.async_get_device_by_identifier(
+            (DOMAIN, subentry_id), self.config_entry.entry_id
+        )
         if device is not None:
             devices.async_remove_device(device.id)
 
