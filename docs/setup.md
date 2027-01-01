@@ -105,8 +105,8 @@ occupied room is light blue, an occupied place a stronger blue. Places appear
 once you have added them (step 8). A dashed circle, "Not seen, still there",
 means that somebody is still in the place although no sensor sees them right
 now. A hatched area with "?" is unknown: no sensor is available, Silly Walks
-just started, or the place is new. A sensor is a grey dot with a fan in the direction it looks; one that
-is offline is a dashed ring without the fan.
+just started, or the place is new. A sensor is a grey dot with a fan in the
+direction it looks; one that is offline is a dashed ring without the fan.
 
 ![The Live view of an invented flat: one person on the sofa, one in the living
 room, and a bed that stays occupied though nobody is seen in it.](images/card-live.png)
