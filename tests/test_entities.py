@@ -53,11 +53,12 @@ async def test_occupied_empty_and_unknown(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, mock_upstream: FakeUpstream
 ) -> None:
     await _setup(hass, _study(hass, _desk()))
-    # Nothing has been seen yet and the sensor has not been up for a minute.
+    # The desk is new: unknown itself, but the floor says what it sees
+    # (ADR-0004, amendment of 2027-01-01).
     assert _state(hass, DESK) == STATE_UNKNOWN
     assert _state(hass, "sensor.desk_people") == STATE_UNKNOWN
-    assert _state(hass, FLOOR) == STATE_UNKNOWN
-    assert _state(hass, "sensor.top_floor_people") == STATE_UNKNOWN
+    assert _state(hass, FLOOR) == STATE_OFF
+    assert _state(hass, "sensor.top_floor_people") == "0"
 
     await _run(hass, freezer, 8, mock_upstream, AT_DESK)
     assert _state(hass, DESK) == STATE_ON

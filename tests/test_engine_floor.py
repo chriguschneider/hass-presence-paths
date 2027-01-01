@@ -268,10 +268,28 @@ def test_a_sensor_not_connected_yet_keeps_an_occupied_floor() -> None:
 
 
 def test_an_unknown_place_makes_an_empty_floor_unknown() -> None:
-    # No saved state: the bed is unknown until its exit time.
-    states = run_engine(Engine(CONFIG), steps(Scene(), 10, POSES))
+    # The saved state was lost: the bed is unknown until its exit time.
+    engine = Engine(CONFIG, known={"desk", "bed"})
+    states = run_engine(engine, steps(Scene(), 10, POSES))
     assert states[10].places["bed"].occupied is None
     assert states[10].floor.occupied is None
+
+
+def test_a_new_place_leaves_an_empty_floor_empty() -> None:
+    """ADR-0004, amendment of 2027-01-01 (issue #110)."""
+    states = run_engine(Engine(CONFIG), steps(Scene(), 700, POSES))
+    assert all(states[t].places["bed"].occupied is None for t in range(600))
+    assert not any(states[t].places["bed"].maybe for t in range(701))
+    assert all(states[t].floor.occupied is False for t in range(701))
+    assert states[700].places["bed"].occupied is False
+
+
+def test_somebody_coming_makes_the_floor_with_a_new_place_occupied() -> None:
+    alex = person(walk([DOOR, HALL], 30), stand(HALL, 33, 60), sensors=("a", "b"))
+    states = run_engine(Engine(CONFIG), steps(Scene(alex), 60, POSES))
+    assert all(states[t].floor.occupied is False for t in range(30))
+    assert states[40].floor.occupied
+    assert states[40].places["bed"].occupied is None
 
 
 def _bed_and_desk(home, witnesses=lambda _t: ()):
@@ -454,8 +472,8 @@ def test_without_a_floor_snapshot_the_floor_starts_empty() -> None:
 
 
 def test_places_that_are_not_a_mapping_are_ignored() -> None:
-    # Unknown, never empty.
-    state = Engine(CONFIG, {"places": []}).step(0.0, [])
+    # Unknown, never empty. Known places, or they would be new (issue #110).
+    state = Engine(CONFIG, {"places": []}, known={"desk", "bed"}).step(0.0, [])
     assert state.floor.reason is FloorReason.UNKNOWN
 
 

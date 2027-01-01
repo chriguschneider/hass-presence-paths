@@ -84,7 +84,8 @@ class PlaceState:
     """What a place publishes after one step. None means unknown.
 
     `maybe` is true when the place is unknown and its own count is not 0:
-    it was occupied when its last sensor failed, or its state was lost.
+    it was occupied when its last sensor failed, or its state was lost. It is
+    false for a new place: drawing a box changes nothing about who is there.
     """
 
     count: int | None
@@ -107,6 +108,16 @@ class _Side:
     # Started at the edge and was never seen inside nor counted: while a sensor
     # is missing it may be somebody passing by, so it is no path out.
     edge: bool = False
+    # Started outside and was never counted: in a new place a visit.
+    visitor: bool = False
+
+
+@dataclass
+class _Visit:
+    """A visitor's track in a new place, until it is seen leaving."""
+
+    in_box_at: float
+    away_since: float | None = None
 
 
 class Place:
@@ -141,6 +152,7 @@ class Place:
         self._new = new
         # Start of the quiet time that empties a new place.
         self._new_from: float | None = None
+        self._visits: dict[int, _Visit] = {}
         self._covering = config.sensors
         if snapshot is not None:
             self._restore(snapshot)
@@ -227,6 +239,7 @@ class Place:
         if sensors and sensors <= offline:
             self._offline = True
             self._new_from = None
+            self._visits.clear()
             return self._publish_offline(now, tracks, offline, witness)
         if self._offline:
             # Counting goes on with the old count, the quiet times start again.
@@ -248,7 +261,7 @@ class Place:
             self._set_count(now, 0, Reason.NOBODY_HOME)
         if not witness and now - self._quiet_since() >= self.config.exit_after_s:
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
-        self._new_place_rule(now, inside, witness, waiting)
+        self._new_place_rule(now, tracks, inside, witness, waiting)
         return self._publish(now, tracks, witness, waiting)
 
     def _seen_inside(
@@ -287,7 +300,12 @@ class Place:
             side = self._sides.get(track.id)
             if side is None:
                 # A continued track keeps its id, so it finds its old side.
-                side = _Side(inside=d <= NEAR_M, last_seen=now, edge=0 < d <= NEAR_M)
+                side = _Side(
+                    inside=d <= NEAR_M,
+                    last_seen=now,
+                    edge=0 < d <= NEAR_M,
+                    visitor=d > NEAR_M,
+                )
                 self._sides[track.id] = side
             side.last_seen = now
             if d == 0:
@@ -314,6 +332,7 @@ class Place:
                     side.run_since = now
                 if now - side.run_since >= cfg.enter_s:
                     side.inside, side.run_since, side.edge = True, None, False
+                    side.visitor = False
                     self._set_count(
                         now, min(cfg.capacity, (self._count or 0) + 1), None
                     )
@@ -337,6 +356,7 @@ class Place:
             for track in inside:
                 side = self._sides[track.id]
                 side.inside, side.run_since, side.edge = True, None, False
+                side.visitor = False
 
     def _finish_exit(self, now: float, witness: bool) -> None:
         """Rule 3 for the last person."""
@@ -368,21 +388,57 @@ class Place:
     def _new_place_rule(
         self,
         now: float,
+        tracks: list[Track],
         inside: list[Track],
         witness: bool,
         waiting: frozenset[str],
     ) -> None:
         """A new place is empty after a quiet time with no sensor waiting.
 
-        While all its sensors are offline, `step` starts the quiet time again.
+        Somebody who came from outside and is seen leaving does not start the
+        quiet time again (ADR-0004, amendment of 2027-01-01). While all its
+        sensors are offline, `step` starts the quiet time again.
         """
         if not self._is_new():
+            self._visits.clear()
             return
-        if self._new_from is None or inside or witness or self._covering & waiting:
+        if self._new_from is None:
             self._new_from = now
+        stays = False
+        for track in inside:
+            if self._sides[track.id].visitor:
+                self._visits[track.id] = _Visit(in_box_at=now)
+            else:
+                stays = True
+        if stays or witness or self._covering & waiting:
+            self._new_from = now
+        self._end_visits(now, tracks)
         quiet = min(NEW_PLACE_EMPTY_S, self.config.exit_after_s)
-        if now - self._new_from >= quiet:
+        if now - self._new_from >= quiet and not self._visits:
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
+
+    def _end_visits(self, now: float, tracks: list[Track]) -> None:
+        """A visit seen leaving leaves no trace; one that was lost may stay."""
+        assert self._new_from is not None
+        box = self.config.box
+        seen = {t.id: t for t in tracks}
+        for tid, visit in list(self._visits.items()):
+            track = seen.get(tid)
+            if track is None:
+                if tid not in self._sides:
+                    # Forgotten without being seen leaving: somebody may lie
+                    # there whom the sensors lost.
+                    self._new_from = max(self._new_from, visit.in_box_at)
+                    del self._visits[tid]
+                continue
+            d = box.distance((track.x, track.y))
+            if d == 0:
+                visit.away_since = None
+            elif d > FAR_M:
+                if visit.away_since is None:
+                    visit.away_since = now
+                if now - visit.away_since >= PATH_OUT_S:
+                    del self._visits[tid]
 
     def _quiet_since(self) -> float:
         assert self._quiet_from is not None
@@ -454,7 +510,7 @@ class Place:
             self._occupied = occupied
             self._since = now
         assert self._since is not None
-        maybe = occupied is None and self._count != 0
+        maybe = occupied is None and self._count != 0 and not self._is_new()
         return PlaceState(count, occupied, reason, self._since, self._last_seen, maybe)
 
 

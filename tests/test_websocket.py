@@ -129,7 +129,8 @@ async def test_layout_then_state(
     assert state["people"] == []
     assert set(state["floor"]) == {"count", "occupied"}
     assert set(state["places"]) == {"desk", "bed"}
-    assert state["rooms"] == {"room": {"count": None, "occupied": None}}
+    # The desk is new and does not make its room unknown (issue #110).
+    assert state["rooms"] == {"room": {"count": 0, "occupied": False}}
     assert state["offline"] == []
 
     # A state after every step, also when nothing changed.
