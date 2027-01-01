@@ -67,7 +67,8 @@ added to the list, the others do not change.
 
 | Tab | Address | Shows |
 |---|---|---|
-| Today | `/silly_walks/today` | the status, what needs you, the house |
+| Today | `/silly_walks/today` | the status, what needs you, the rooms of every floor |
+| Today, one room | `/silly_walks/today/<room>` | the room: its state, why, since when, its places and sensors |
 | Plan | `/silly_walks/plan/<floor>` | the card, large |
 | Setup | `/silly_walks/setup` | admins only: who sees the page, the way to the forms |
 
@@ -187,9 +188,9 @@ least 44 px high; content at most 1240 px wide, a plan may take the whole width.
 
 **The look has one source now:**
 [repo-standard, docs/home-assistant-design](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md),
-for the pages and cards of all sibling integrations. Its `design.css` is not
-taken over as a file yet; its values count. They stand here because agents on
-GitHub cannot open the link. Where "The look" above differs, this counts. The
+for the pages and cards of all sibling integrations. Its `design.css` is in this
+repo as `frontend/page/design.js` (amendment below). Where "The look" above
+differs, this counts. The
 pictures there are mockups with invented contents: what the page can do is
 decided here. So no dot on the plan gets a name or a letter (ADR-0004), and
 only admins change something.
@@ -219,8 +220,8 @@ they replace `--silly-walks-accent`. The other variables are internal.
 - Text 13, 15 and 18 px, weight 400 and 600. 12 px only for the words in the bar
   at the bottom, number marks and the legend on a map.
 - Distances 4, 8, 16 and 24 px; 12 px inside a row and between boxes on a narrow
-  screen. Corners 16 px for a box and the status, 8 px for a part of a box (the
-  window of a room, a field), fully round for what one presses.
+  screen. Corners 16 px for a box and the status, 8 px for a part of a box (a
+  field), fully round for what one presses.
 - At least 44 px to tap, also where the thing looks smaller. The sign in the
   status has 38 px, in a row 20 px.
 - No shadow on boxes. Nothing scrolls sideways at 320 px. Numbers that change use
@@ -232,10 +233,9 @@ link, so it has an address and Home Assistant routes it. Symbols:
 number of entries under *Needs you*. The menu button is our own and sends
 `hass-toggle-menu`.
 
-**Today.** Status field over the whole width. Below it, wide: at the left, one
-third, *Needs you* (only when there is something) and later the people
-(ADR-0010); at the right, two thirds, the house. Without anything at the left the
-house takes the whole width. Narrow: one below the other, in this order.
+**Today.** One below the other, each over the whole width: the status field,
+*Needs you* (only when there is something), later a row of tiles for the home and
+its people (ADR-0010), then the rooms, floor by floor (amendment below).
 
 **Setup.** At the left the areas, each a row that says in its second line what is
 set, with an arrow; at the right what concerns the page itself. Floors, rooms and
@@ -278,5 +278,54 @@ looks once for its own entry in the sidebar and, when that is drawn already, set
 its symbol again. It changes nothing else there, and does nothing when Home
 Assistant is built differently one day. When the module cannot be loaded at all,
 only the name shows until the next reload.
+
+Written by Claude for the maintainer.
+
+## Amendment 2027-01-01 (#193: the shared design as a file, the rooms on *Today*)
+
+**`design.css` goes in unchanged,** as the text of `frontend/page/design.js`. Its
+first line names the commit in repo-standard (6ae30dc today), and a test compares
+the hash. Nobody edits it here: a newer state replaces the whole file. The page
+puts `page/style.js` after it, which holds only what the page needs on top or
+does differently. Where a value in the amendment above differs from the file, the
+file counts. `page` and `dark` are classes of the host element, `narrow` is one of
+an element around `.frame`. The card does not use the file: on a dashboard it
+follows the same rules with the theme's primary colour.
+
+What the page does differently, and why:
+- Tabs and the choice of a floor are links, and the choices under *Setup* are
+  radio buttons and a check box. `design.css` styles buttons, so `style.js` gives
+  the links and fields the same look with the variables of the file.
+- Home Assistant pads the element around a page by the safe areas of a phone
+  (`ha-panel-custom`). The page is that much lower than `100dvh`, otherwise the
+  whole document scrolls.
+
+**Head and content are at most 1240 px wide on every tab,** also under *Plan*.
+With a plan over the whole width the head and the tabs jumped when one changed
+the tab.
+
+**The rooms on *Today*.** Per floor a heading (symbol, name, how many rooms are
+occupied) and below it one card per room, built like the area card of Home
+Assistant: symbol, name, state and since when. No roof and no cross-section of a
+house. A floor without rooms has one card for the whole floor.
+
+**The order says how much is known, never what is going on.** Floors: as above,
+the highest `level` first. Rooms on a floor: first those with a presence sensor;
+later kinds of signals follow, and rooms without any signal come last. Equal ones
+stand in the order of their areas in Home Assistant, rooms without an area after
+them. The order comes from the setup only, so no card moves because somebody
+enters a room. A room belongs to the area of its device, otherwise to the area
+with its name or alias.
+
+**A room has a page of its own,** not a dialog: `/silly_walks/today/<room>`, with an
+arrow back to *Today*. So the browser's *Back* works and a room can be linked. For
+a floor without rooms `<room>` is the id of the floor.
+
+**Symbols of areas and floors** are those chosen in Home Assistant, any `mdi:` name or
+one of another icon set. Only Home Assistant's `ha-icon` can draw them, so it is the
+one exception from "no element `ha-…`": only for such a symbol, and only when
+`customElements.get('ha-icon')` knows it. Otherwise, and without a chosen symbol, the
+page draws the one Home Assistant falls back to: `mdi:texture-box` for an area, the
+house with the level for a floor. Nothing depends on `ha-icon` being there.
 
 Written by Claude for the maintainer.

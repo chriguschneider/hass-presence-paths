@@ -185,7 +185,8 @@ custom_components/silly_walks/
 │   ├── texts.js / style.js  # card texts (en, de) and the shared look
 │   ├── sidebar-icon.js / version.js  # the page's icon; CARD_VERSION
 │   └── page/            # what only the page has
-│       ├── data.js / texts.js / icons.js / style.js  # subscription, frame texts, symbols, look
+│       ├── data.js / texts.js / icons.js  # subscription, frame texts, symbols
+│       ├── design.js / style.js  # the shared look, unchanged; what the page adds
 │       ├── tabs.js / today.js / plan.js / setup.js   # the tabs
 │       └── status.js / needs.js / house.js  # the sections of Today
 ├── brand/               # icon.png, icon@2x.png
@@ -239,10 +240,11 @@ an `event` platform and fixture files under `tests/fixtures/`.
   messages and logs hold no position, host, entity id or person.
 - **The page's look is shared with the sibling integrations:**
   [home-assistant-design in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/home-assistant-design/README.md).
-  Who cannot open the link finds the values in the amendment of ADR-0011; it
-  counts before the section "The look". Colours and sizes stand once in
-  `frontend/page/style.js`; none is invented for one section. Certain is filled,
-  unknown is hatched, and there is no green for "good".
+  Its `design.css` is in `frontend/page/design.js`, unchanged: never edit it here.
+  What the page needs on top stands once in `frontend/page/style.js`, made of the
+  variables of `design.js`; no colour or size is invented for one section. What
+  ADR-0011 says in its amendments counts before its section "The look". Certain is
+  filled, unknown is hatched, and there is no green for "good".
 
 ### The bundled frontend: card and page
 
