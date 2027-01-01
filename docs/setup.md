@@ -44,9 +44,11 @@ floor's ⋮ → *Reconfigure*:
 
 ## 3. Draw the rooms
 
-*Add room* on the floor: a name and one or more boxes in metres, entered like
-the ignore boxes. A room that is not a rectangle, such as an L-shaped one,
-needs two boxes.
+*Add room* on the floor: a *Name* and one or more *Boxes* in metres. *Boxes*
+is a list: *Add* opens a box with four values, *x from*, *y from*, *x to* and
+*y to*. The study of step 1 is one box, `x` 0 to 4, `y` 0 to 3: enter 0, 0,
+4, 3, and the list shows it as `0 · 0 · 4 · 3`. A room that is not a
+rectangle, such as an L-shaped one, needs two boxes.
 
 - Rooms touch each other without gaps. Where two meet, the wall belongs to one
   of them.
@@ -55,6 +57,8 @@ needs two boxes.
   counts only in a room it sees, or up to 0.5 m beside one.
 - A sensor without rooms sees everything, as before. So you can add the
   sensors first and draw the rooms later.
+- A place needs a room: on a floor without one, *Add place* stops with "Add a
+  room to this floor first". Draw the rooms before the places.
 - A room is occupied or empty and has *Occupied* and *People*. The floor's
   door contact never holds a room, and the people of the rooms do not add up
   to the floor's number: someone on the way is held in one room and seen in
@@ -125,16 +129,18 @@ of the share seen per room and sensor.](images/card-coverage.png)
 
 *Heat map* and *Coverage* need the floor's option *Heat map*. It is off until
 you switch it on; what it keeps is described in step 2. After you moved or
-turned a sensor, press the floor's button *Delete heat map*: what it
-kept belongs to the old position.
+turned a sensor, the *Heat map* view says that part of the picture is from its
+old position. The floor's button *Delete heat map* starts it again.
 
 ### Is my sensor measured in well?
 
 Use the *Live* view. You need no place and no heat map.
 
-1. Stand on a spot you know, for example the middle of the desk chair. Compare
-   the dot with the plan.
-2. Walk along a wall. The dot must follow the wall on the plan.
+1. Stand on a spot whose `x` and `y` you know from the plan on paper, for
+   example the middle of the study, 2, 1.5. No place is on the map yet, so
+   compare the dot with where that spot is on the card, measured from the
+   walls of the room.
+2. Walk along a wall. The dot must follow the wall of the room on the card.
 3. Walk where two sensors overlap. One person must be one dot, not two.
 
 If the dot is far off, the *Viewing direction* is probably wrong. If it is off
@@ -160,7 +166,7 @@ wrong viewing direction shows up only as places that never fill.
 2. Stand on the spot for 15 seconds. *Test Occupied* turns on after about
    5 seconds.
 3. Walk out of the room. About 20 seconds later it is off again, with the
-   reason `path_out`.
+   reason "Someone was seen leaving" (`path_out`, step 10).
 
 If it stays off while you stand there (and the sensor's *Connected* is on):
 
@@ -188,7 +194,10 @@ sensor sees you 0.5 m too far right: Correction x = 1.5 − 2.0 = −0.5.
 
 Two sensors disagree by 0.4 to 0.7 m about the same person, and sightings
 less than 1 m apart are merged, so do not chase less than half a metre. Check
-each sensor on its own, then delete the test place (⋮ → *Delete*).
+each sensor on its own, then delete the test place (⋮ → *Delete*). Give every
+sensor you took the room from for the check its room back (⋮ → *Change
+sensor*, *Rooms it sees*): a sensor with rooms counts nobody in a room it does
+not name.
 
 ## 7. Ignore boxes
 
@@ -221,7 +230,11 @@ value can be changed there:
   covers most of its box, and the sensors that see this room cover it. Draw
   the room first. A sensor with rooms sees only them and up to 0.5 m around
   them, so a place is unknown, never empty, while no sensor may see all of
-  it. Three repairs can appear, at most one per place:
+  it. Four repairs can appear, at most one per place or room:
+  - "No sensor sees {room}": no sensor names the room and no sensor without
+    rooms is left, so the room is unknown, and so are its places. Choose the
+    room in a sensor (*Rooms it sees*). The places in it have no repair of
+    their own then.
   - "has no sensor": no sensor sees the place's room, so the place is
     unknown while nobody is seen there. Choose the room in a sensor.
   - "No sensor covers all of": the place, or a part of it, lies in no room
@@ -249,7 +262,9 @@ value can be changed there:
   seconds, and not at all when someone is back before; a bed has 30 s.
 
 A new place is unknown for up to 10 minutes, until its sensors have seen that
-nobody is inside; its room and the floor stay what they are. Places may
+nobody is inside; its room and the floor stay what they are. A place you move
+somewhere else is a new place in this sense; a small correction of its box,
+with at least a third of the old box still inside, keeps its state. Places may
 overlap.
 
 ## 9. From the first beta
@@ -277,8 +292,20 @@ again.
 ## 10. When a place was wrong
 
 1. Look at the place's *Reason* in its history: it says why the place was
-   occupied or empty at each moment (`seen`, `held`, `witness`, `path_out`,
-   `elsewhere`, `nobody_home`, `emergency_exit`, `unknown`).
+   occupied or empty at each moment. The entity shows the text; an
+   automation, the `reason` attribute and the replay use the code:
+
+   | Text | Code |
+   |---|---|
+   | Someone is seen inside | `seen` |
+   | Not seen, nobody left | `held` |
+   | Not seen, a witness is on | `witness` |
+   | Someone was seen leaving | `path_out` |
+   | Everyone is seen elsewhere | `elsewhere` |
+   | Nobody is home | `nobody_home` |
+   | Emergency exit time passed | `emergency_exit` |
+   | Unknown | `unknown` |
+
 2. If that does not explain it, start a recording (Developer tools → Actions →
    *Silly Walks: Start recording*), wait until it happens again, and stop it.
 3. Replay it with `python3 scripts/replay.py <file>`, or with `--compare`.
