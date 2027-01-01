@@ -351,6 +351,29 @@ step, the last sighting and the last steady one, with the same constants.
 A room has boxes, the sensors that see it (none: no sensor does) and a hold,
 `hold_s`, by default 5 min.
 
+### From the stored floor to the engine
+
+`model.py` works this out at each load; no subentry is rewritten for it, so a
+floor stored before rooms gives the same config as before (ADR-0008):
+
+- **A sensor's rooms** are the ids in its optional `rooms`; ids of rooms that
+  are gone or cannot be read are left out. None left: it sees everywhere.
+- **A place's room** is the room that covers most of its box, the first one
+  when two cover the same; no overlap, no room (`room_of`). A box is inside a
+  room when the room's boxes together cover all of it (`is_inside`), so a
+  place across the two boxes of an L-shaped room is inside.
+- **The sensors that see a room** are those that name it; if none does, those
+  without rooms; if there are none either, nobody.
+- **The sensors that cover a place**, first match: (1) the sensors that name
+  its room; (2) its stored `sensors`, also when they were removed; (3) the
+  sensors that see its room; (4) every sensor of the floor.
+- A place that this leaves without a sensor of the floor is **unknown**: the
+  sensors it refers to (its own id when there are none) are reported offline
+  in every step.
+- Repairs: a place without a sensor, a room without a sensor (instead of the
+  place repair for its places), and a place that lies in no room of a floor
+  with rooms. Each disappears when its cause is gone.
+
 ### Which room a track is in
 
 Once per step, for every track:

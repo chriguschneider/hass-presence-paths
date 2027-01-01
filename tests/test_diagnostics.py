@@ -36,6 +36,7 @@ from custom_components.silly_walks.const import (
     CONF_HEADING,
     CONF_IGNORE,
     CONF_PEOPLE,
+    CONF_ROOMS,
     CONF_SENSORS,
     CONF_WITNESSES,
     CONF_X,
@@ -84,6 +85,7 @@ def _populated(hass: HomeAssistant) -> MockConfigEntry:
                     CONF_DX: 0.1234,
                     CONF_DY: 0.4321,
                     CONF_IGNORE: [_box(3.1111, 0.2222, 4.1111, 1.2222)],
+                    CONF_ROOMS: ["room-a", "room-b"],
                 },
             ),
             sensor("sensor-b", "Emu wall"),
@@ -190,7 +192,9 @@ async def test_diagnostics_keep_counts_domains_sizes_and_numbering(
     assert desk[CONF_SENSORS] == ["sensor-a", "sensor-b"]
     assert desk[CONF_EXIT_AFTER_S] == 900.0
     assert by_id["sensor-a"]["data"] == {
-        CONF_IGNORE: [{"width_m": 1.0, "depth_m": 1.0}]
+        CONF_IGNORE: [{"width_m": 1.0, "depth_m": 1.0}],
+        # Subentry ids as stored, no name.
+        CONF_ROOMS: ["room-a", "room-b"],
     }
     assert by_id["room-a"]["title"] == "room 1"
     assert by_id["room-b"]["title"] == "room 2"
