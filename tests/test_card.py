@@ -68,9 +68,13 @@ async def test_frontend_is_served_under_the_fingerprint(
             holders.append(name)
     assert len(holders) == 1
 
-    # The old address is not served any more.
-    old = await client.get(f"/silly_walks/frontend/{CARD_FILENAME}?v={VERSION}")
-    assert old.status == HTTPStatus.NOT_FOUND
+    # The old address does not serve the card any more. Everything below
+    # /silly_walks is the page now (ADR-0011), so the frontend answers it.
+    old = await client.get(
+        f"/silly_walks/frontend/{CARD_FILENAME}?v={VERSION}", allow_redirects=False
+    )
+    assert "javascript" not in old.content_type
+    assert f"CARD_VERSION = '{VERSION}'" not in await old.text()
 
 
 def _copy(tmp_path: Path) -> Path:

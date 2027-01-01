@@ -1,18 +1,27 @@
-"""Serves the bundled frontend (card and, later, page) under a fingerprint."""
+"""Serves the bundled frontend under a fingerprint and puts the page in the
+sidebar (ADR-0011)."""
 
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
 
+from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 URL_BASE = f"/{DOMAIN}_static"
 _FINGERPRINT_KEY = f"{DOMAIN}_frontend_fingerprint"
+
+PAGE_FILENAME = "silly-walks-page.js"
+PAGE_ELEMENT = "silly-walks-page"
+SIDEBAR_ICON_FILENAME = "sidebar-icon.js"
+SIDEBAR_TITLE = "Silly Walks"
+# Defined by sidebar-icon.js in window.customIcons (ADR-0011, amendment).
+SIDEBAR_ICON = "silly-walks:walk"
 
 
 def fingerprint(directory: Path) -> str:
@@ -56,3 +65,41 @@ async def async_serve_frontend(hass: HomeAssistant) -> None:
 def frontend_url(hass: HomeAssistant, filename: str) -> str:
     """The address of a file in frontend/."""
     return f"{URL_BASE}/{hass.data[_FINGERPRINT_KEY]}/{filename}"
+
+
+async def async_register_page(hass: HomeAssistant) -> None:
+    """Put the page in the sidebar, once for all floors.
+
+    Two floors can be set up at the same time, so nothing is awaited between
+    the check and the registration: panel_custom registers without a pause.
+    Whether only admins see it is stored by Home Assistant per panel and
+    applied on top of what is registered here.
+    """
+    if frontend.async_panel_exists(hass, DOMAIN):
+        return
+    # The symbol has to be in window.customIcons before the sidebar draws it.
+    frontend.add_extra_js_url(hass, frontend_url(hass, SIDEBAR_ICON_FILENAME))
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=DOMAIN,
+        webcomponent_name=PAGE_ELEMENT,
+        sidebar_title=SIDEBAR_TITLE,
+        sidebar_icon=SIDEBAR_ICON,
+        module_url=frontend_url(hass, PAGE_FILENAME),
+        require_admin=True,
+        config_panel_domain=DOMAIN,
+    )
+
+
+@callback
+def async_remove_page(hass: HomeAssistant) -> None:
+    """Take the page and its symbol out of the sidebar.
+
+    Only when the last floor is removed, never at unload: Home Assistant sends
+    an open page to the default dashboard when its panel is missing, and every
+    change of a floor reloads the entry.
+    """
+    if not frontend.async_panel_exists(hass, DOMAIN):
+        return
+    frontend.async_remove_panel(hass, DOMAIN, warn_if_unknown=False)
+    frontend.remove_extra_js_url(hass, frontend_url(hass, SIDEBAR_ICON_FILENAME))
