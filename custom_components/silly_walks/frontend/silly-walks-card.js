@@ -7,7 +7,7 @@
 // HTMLElement and customElements do not exist. What the card may show and
 // where its data comes from: docs/adr/0007-map-card-and-heat-map.md.
 
-export const CARD_VERSION = '0.1.0-beta.1';
+export const CARD_VERSION = '0.1.0-beta.2';
 export const CARD_TAG = 'silly-walks-card';
 export const EDITOR_TAG = 'silly-walks-card-editor';
 

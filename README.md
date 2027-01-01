@@ -158,12 +158,12 @@ automation:
           entity_id: light.study
 ```
 
-`unknown` does not match `to: "off"`: no sensor is available, or Silly Walks
-just started. When one of several sensors fails, the others go on and "off" can
-be wrong, so `sensors_missing` must be 0; the second trigger acts once the
-sensor is back, else the light stays on. A lost connection counts as missing
-only after 60 s: in that minute "off" can be wrong although `sensors_missing`
-is 0.
+`unknown` does not match `to: "off"`. It is unknown when no sensor is
+available or Silly Walks just started. When one of several sensors fails, the
+others go on and "off" can be wrong, so `sensors_missing` must be 0; the
+second trigger acts once the sensor is back, else it stays on. A lost
+connection counts as missing only after 60 s: until then "off" can be wrong
+although `sensors_missing` is 0.
 
 ## The card
 

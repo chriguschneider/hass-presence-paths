@@ -9,97 +9,44 @@ release notes.
 
 ## [Unreleased]
 
-**Going back to v0.1.0-beta.1:** make a backup before the update. After going
-back, places added since have no sensors of their own, and the first beta
-leaves them out with a repair. The rooms a sensor sees are ignored, so every
-sensor counts everywhere again. The file of the heat map stays in `.storage`
-and is not used. Places that existed before keep working.
+## [v0.1.0-beta.2] — 2027-01-01
 
-### Added
+![The Silly Walks card of an invented flat, twice: live with occupied rooms, and the coverage view with the share of each room seen so far.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/release-rooms.png)
 
-- **Rooms:** a floor has rooms, each a name and one or more boxes, added and
-  changed like a place. A sensor sees the rooms you choose in *Rooms it sees*:
-  a sighting counts only in such a room or up to 0.5 m beside it. A room is
-  occupied or empty with *Occupied* and *People*, and it hangs between the
-  floor and its sensors and places in the device list. The floor's door
-  contact never holds a room. A sensor without rooms sees everything, as
-  before; requires restart.
-- **Heat map, off until you switch it on:** under the floor's *Reconfigure*.
-  It keeps, per spot of 10 cm, how long somebody stayed, how often somebody
-  walked through and which sensors saw somebody: sums only, no times, no
-  paths, no names, stored on this device for the map card. The button *Delete
-  heat map* empties it; switching the option off or removing the floor
-  deletes it. After a sensor was moved, the card says that part of the
-  picture is from its old position. Diagnostics tell only whether it is on
-  and how many cells it has; requires restart.
-- **The Silly Walks card shows a floor live:** its rooms, places and sensors,
-  and a dot for every person the sensors see, moving once per second. An
-  occupied place turns green; one held with nobody seen in it gets a dashed
-  circle; one that is unknown (no sensor available, just started, or a new
-  place) is hatched grey with a "?", and so is an unknown floor. A sensor is a dot with a light fan
-  in the direction it looks. The card and its settings speak English and
-  German, following your language. Add it on a dashboard and choose the
-  floor; requires restart.
-- **Heat map and coverage on the card:** buttons above the plan switch
-  between *Live*, *Heat map* and *Coverage*, and the card option *view*
-  chooses the first. The heat map shows in blue where people stayed and in
-  orange where they walked through, each with a check box; coverage shows
-  in blocks of 30 cm what one, two or three and more sensors see, and a tap
-  on a sensor shows
-  only its part. Both need the floor's heat map switched on; requires
-  restart.
-- **Rooms on the card:** an occupied room turns light green, and the card
-  option *Room* shows one room instead of the whole floor. Below the coverage
-  a list says how much of each room was seen so far, and by which sensor;
-  requires restart.
-- **How many sensors are missing:** *Occupied* of every place, room and the
-  floor has the attribute `sensors_missing`, the number of its sensors that
-  are offline or have not connected yet. An automation that must not act on
-  a wrong "off" checks that it is 0; requires restart.
+**Every room now says whether somebody is in it.** Draw your rooms, and an automation can follow the kitchen instead of the whole floor. Rooms are new and have not run long in a real home yet.
 
-### Changed
+This beta is for testers with a Shelly Presence Gen4: choose *Include pre-releases* in the ⋮ menu of Silly Walks, then update.
 
-- **A place has no sensors of its own any more.** It lies in a room, and the
-  sensors that see that room cover it. **What you need to do:** nothing at
-  once. Without rooms, existing places keep the list of sensors stored in them
-  and work as before, but that list can no longer be changed in a form, only
-  through rooms: to change it, draw the room and choose it in the sensors
-  (*Rooms it sees*). To add a new place, draw its room first. Most ignore
-  boxes can go afterwards. Names, ids and history stay; requires restart.
-- **When a sensor fails, the others go on.** A place or the floor is *unknown*
-  only when none of its sensors is available. A sensor that hardly ever saw
-  someone in a place does not count for it. **What you need to do:** if an
-  automation must not act while a sensor is missing, add the condition
-  `sensors_missing` = 0. After a start, places wait up to
-  90 s for a sensor that does not connect; requires restart.
-- **Clearer forms and buttons:** the button for a new floor is called *Add
-  floor* (not *Add hub*), and the buttons on the page of the integration stand
-  in the order room, sensor, place. The help for *Ignore boxes* is now shown,
-  boxes say how to read their list, and the follow-up pages no longer name a
-  button that Home Assistant may rename; requires restart.
-- **Recordings of a floor with rooms have format 2.** Replay them with the
-  `scripts/replay.py` of this version; a floor without rooms writes format 1
-  as before; requires restart.
-- **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
-  requires restart.
+**What you need to do:** restart Home Assistant and reload open pages; if an automation must not act while a sensor is missing, add the condition `sensors_missing` = 0.
 
-### Fixed
+### Details
 
-- **A new place no longer makes its room and the floor unknown.** Drawing a
-  place made an empty floor unknown for up to 10 minutes, and much longer
-  where people often pass: everybody walking through started the 10 minutes
-  again. Now the new place alone is unknown until its sensors have seen that
-  nobody stays in it, and people who only pass through do not make it wait
-  longer; requires restart.
-- **A place drawn somewhere else starts afresh.** Moving a place kept the
-  count of its old spot: a bed drawn elsewhere stayed occupied for hours, or
-  was reported empty at once although somebody slept there. Now a place moved
-  to another spot is treated as a new place, unknown for up to 10 minutes,
-  until its sensors have seen that nobody is in it. A small correction of its box, with
-  at least a third of the old box still inside, keeps its state; requires
-  restart.
-- **A floor whose setup fails no longer keeps its sensors connected**, and
-  every retry no longer adds another connection per sensor; requires restart.
+#### Added
+
+- **Rooms.** The plan now goes floor, rooms, sensors, places. A room is one or more boxes with *Occupied* and *People*. A sensor counts people only in the rooms it sees, or up to 0.5 m beside them; a sensor without rooms sees everything, as before. The floor's door contact never holds a room; requires restart.
+- **A card that shows the floor live:** rooms, places, sensors and a dot for every person seen, for the whole floor or one room, in English and German. Add it to a dashboard and choose the floor; requires restart.
+- **Heat map and coverage,** off until you switch them on under the floor's *Reconfigure*. They show where people stayed and walked, and how much of each room every sensor has seen so far. Only sums are kept, on your Home Assistant: no times, paths or names. A hint tells you when a sensor was moved, and *Delete heat map* starts again; requires restart.
+- **`sensors_missing`,** an attribute of every *Occupied*: how many of its sensors are offline or not connected yet; requires restart.
+- **A new guide** that goes from drawing the rooms to checking them on the card; frontend only (browser reload).
+
+#### Changed
+
+- **Places take their sensors from their room.** Without rooms, existing places keep their stored list of sensors and work as before, but no form can change that list any more: draw the room and choose it in the sensors. A new place needs its room first. Names, ids and history stay; requires restart.
+- **When a sensor fails, the others go on.** A place or the floor is *unknown* only when none of its sensors is available, and a sensor that hardly sees a place does not count for it. After a start, places wait up to 90 s for a sensor that does not connect; requires restart.
+- **Clearer forms and buttons,** a button *Add floor*, and a new icon; requires restart.
+
+#### Fixed
+
+- **A new place no longer makes its room and floor unknown.** Only the place itself is unknown until its sensors have seen that nobody stays in it; requires restart.
+- **A moved place starts afresh** instead of keeping the count of its old spot. A small correction of its box keeps its state; requires restart.
+- **A floor whose setup fails** no longer keeps its sensors connected; requires restart.
+
+#### Under the hood
+
+- Thanks to Sinchu-xD for a fix in how a room reports why it became empty (#108).
+- A recording of a floor with rooms has format 2; a floor without rooms still writes format 1.
+
+**Going back to v0.1.0-beta.1:** make a backup before the update. After going back, places added since have no sensors of their own, and the first beta leaves them out with a repair. The rooms a sensor sees are ignored, so every sensor counts everywhere again. The file of the heat map stays in `.storage` and is not used. Places that existed before keep working.
 
 ## [v0.1.0-beta.1] — 2026-12-31
 
@@ -171,5 +118,6 @@ the [setup guide](https://github.com/chriguschneider/hass-silly-walks/blob/maste
   recorded steps replay exactly (ADR-0003).
 - The coordinator only wakes listeners when a published value changes.
 
-[Unreleased]: https://github.com/chriguschneider/hass-silly-walks/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-silly-walks/compare/v0.1.0-beta.2...HEAD
+[v0.1.0-beta.2]: https://github.com/chriguschneider/hass-silly-walks/releases/tag/v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/chriguschneider/hass-silly-walks/releases/tag/v0.1.0-beta.1
