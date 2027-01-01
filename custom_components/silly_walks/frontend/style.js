@@ -101,7 +101,7 @@ export const STYLE = `
     color: var(--secondary-text-color, #727272); font-size: 13px;
   }
   .legend span { display: inline-flex; align-items: center; gap: 4px; }
-  .legend svg { width: 14px; height: 14px; }
+  .legend svg { width: 14px; height: 14px; flex: none; }
   .legend .person { transition: none; }
   /* A layer of the heat map: the whole label takes taps on 44 px. */
   .legend label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; cursor: pointer; }
@@ -109,9 +109,14 @@ export const STYLE = `
   .legend .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
   .legend .ramp { display: inline-block; width: 64px; height: 10px; border-radius: 2px; }
   /* One rounded group on a quiet surface; 36 px to see, taps on 44 px. */
+  /* Above the plan: the page's floors (slot), then the views. */
+  .top {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px 16px; margin-bottom: 8px;
+  }
   .views {
     display: inline-flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box;
-    gap: 2px; padding: 4px; margin-bottom: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.065);
+    gap: 2px; padding: 4px; border-radius: 99px; background: rgba(0, 0, 0, 0.065);
   }
   :host(.dark) .views { background: rgba(255, 255, 255, 0.1); }
   .views button {
@@ -142,4 +147,13 @@ export const STYLE = `
   .room-coverage > ul > li > span { color: var(--primary-text-color, #212121); }
   .note, .moved { margin-top: 8px; }
   .note:empty { display: none; }
+  /* The page says it has room beside the plan; how much the card really has, its
+     own width decides, because the sidebar may be open. Dashboards never set it. */
+  :host([beside]) .card-content { container: plan / inline-size; }
+  @container plan (min-width: 700px) {
+    .top { margin-bottom: 16px; }
+    .body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; }
+    .side > .legend { margin-top: 0; }
+    .side > .legend.live { flex-direction: column; gap: 8px; }
+  }
 `;

@@ -117,13 +117,13 @@ there are no rooms.
 room, and a bed that stays occupied though nobody is seen in it.](images/card-live.png)
 
 **Heat map.** Blue is where people stayed, orange where they walked through.
-The legend below the plan shows which blue stands for how long.
+The legend beside or below the plan shows which blue stands for how long.
 
 ![The Heat map view of the same flat: blue on the sofa, the desk and the bed,
 orange paths between them.](images/card-heat-map.png)
 
 **Coverage.** The colours say how many sensors have seen somebody on a spot.
-Tap a sensor to see only its own. The list below the plan says, per room and
+Tap a sensor to see only its own. The list beside or below the plan says, per room and
 sensor, how much was "so far seen": the part where somebody was seen since the
 heat map was switched on, not all that the sensor could see. It grows with the
 days. An empty spot only means that nobody was seen there yet. The number stays
@@ -377,7 +377,10 @@ with "Reports" or "Silent since …", and its places, each with its state. *On t
 plan* opens the floor. A floor without rooms has such a page too, and so has the
 address of a room that is gone: it says so.
 
-**Plan** shows the floor you choose, with the card of step 5.
+**Plan** shows the floor you choose, with the card of step 5, as large as the
+page allows. Floor and view are chosen on one line above it. In *Live* it also
+lists the rooms of the floor with their state (occupied, empty or unknown);
+tap a room to open its page.
 
 **Setup**, for admins only, has a link to the forms for floors, rooms and
 sensors, and two settings:
