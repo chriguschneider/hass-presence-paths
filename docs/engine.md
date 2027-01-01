@@ -575,6 +575,79 @@ sighting, the last steady one, `since` and the reason why it is empty, and
 position and no track. A broken part is ignored, and a room without a snapshot
 starts empty.
 
+## 8. Rooms from signals (`signals.py`)
+
+A room without a presence sensor is made of signals of Home Assistant:
+motion sensors, doors, lights, a television. `SignalRoom` decides for one such
+room whether it is occupied, empty or unknown, since when and why. It reads no
+position and has no clock: the caller gives the time with every value and step
+(ADR-0012).
+
+Constants: `HOLD_CAP_S` 4 h, `STUCK_AFTER_S` 24 h, `START_WAIT_S` 90 s,
+`MINUTES_MAX` 240, `SIGNALS_MAX` 20.
+
+### Kinds
+
+| Domain, device class | Counts | Detector | Role | Minutes |
+|---|---|---|---|---|
+| `binary_sensor` motion, occupancy, presence, moving | while on | yes | present | 5 |
+| `event`, `button`, `input_button` | at time | no | present | 30 |
+| `binary_sensor` door, window, opening, garage_door | on change | no | present | 5 |
+| `media_player` tv, receiver | while on | no | holds | 10 |
+| `media_player` other | while on | no | present | 10 |
+| `light`, `switch`, `input_boolean`, `fan`, other `binary_sensor` | while on | no | holds | 0 |
+
+Anything else is no signal. A value is `True`, `False`, a time (seconds since
+1970) or `None` for `unavailable` and no state. For a `media_player`, `playing`
+and `on` are `True`, `unknown` is `None`, the rest `False`. For `event`,
+`button` and `input_button` the state is a time; `unknown` (never happened) is
+`False`.
+
+### When a signal counts
+
+- **While on:** as long as the value is `True`, then the signal's hold from the
+  moment it became `False` or `None`. A first value `False` after a snapshot
+  that said on counts as off since the snapshot was saved.
+- **At time:** while `now < t + hold`; a `t` in the future counts as now.
+- **On change:** the hold from a change between `True` and `False`. A change
+  from or to `None`, and the first value, count nothing.
+
+**Stuck.** A detector whose value has been `True` for 24 h, without a `False`
+in between (`None` does not restart the time; the start is in the snapshot),
+counts nothing, is no detector for *empty*, and its `off` starts no hold. It
+counts again after that `off`.
+
+### The rule
+
+The first row that matches:
+
+| When | Occupied | Reason |
+|---|---|---|
+| a present signal counts and one is on (while on) | yes | `signal` |
+| a present signal counts | yes | `signal_recent` |
+| was occupied, a holds signal counts, `now < last_seen + HOLD_CAP_S` | yes | `signal_held` |
+| in the first 90 s, a signal is `None`, was occupied | yes | `signal_held` |
+| in the first 90 s, a signal is `None`, was not occupied | unknown | `unknown` |
+| a detector that is not stuck has a value | no | `quiet` |
+| otherwise | unknown | `unknown` |
+
+A holds signal extends occupancy, it never starts it. `last_seen` is the last
+time a present signal counted; a present signal starts the cap anew. A room
+without a detector is never empty. `since` is the last change of `occupied`
+(yes, no, unknown); `missing` counts the signals whose value is `None`.
+
+### Snapshot, next change, timeline
+
+`snapshot()` is JSON: whether the room was occupied, `since`, `last_seen` and
+per signal whether it was on, `on_since`, `off_since` and the last change. A
+snapshot that is broken in any part is ignored; the caller drops one that is
+too old. `next_change(now)` is the earliest future moment at which `step` could
+answer differently without a new value: the end of a hold, of the cap, of the
+start wait, or a detector becoming stuck. `timeline(signals, events, start, end)`
+replays `(time, signal_id, value)` events into joined segments
+`(from, to, occupied)`; values at or before `start` build the state there
+without a start wait.
+
 ## Not decided yet
 
 - Which of two people left a bed. The engine counts, it does not identify
