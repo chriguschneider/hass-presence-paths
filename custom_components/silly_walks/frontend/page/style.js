@@ -127,7 +127,8 @@ silly-walks-card > section[slot='rooms'] > a.row > .text { flex: 1; min-width: 0
 .top h2 { display: flex; align-items: center; gap: var(--s2); overflow-wrap: anywhere; }
 ul.rooms { margin: 0; padding: 0; list-style: none; }
 .rooms > li { display: grid; min-width: 0; } /* all cards of a row are equally high */
-.room .small { white-space: nowrap; }
+/* "Occupied since 14:05" is wider than a card on a phone: two even lines. */
+.room .small { text-wrap: balance; }
 /* The symbol chosen in Home Assistant: the one element of it the page uses. */
 ha-icon.symbol { display: block; flex: none; width: 20px; height: 20px; --mdc-icon-size: 20px; }
 `;

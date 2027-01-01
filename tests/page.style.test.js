@@ -154,8 +154,9 @@ describe('the room cards of Today', () => {
     }
   });
 
-  it('keep the time on one line', () => {
-    expect(said(cards().living.querySelector('.small'), 'white-space')).toEqual(['nowrap']);
+  it('let the word and the time wrap inside a narrow card', () => {
+    const small = cards().living.querySelector('.small');
+    expect(said(small, 'white-space')).toEqual([]);
   });
 });
 
