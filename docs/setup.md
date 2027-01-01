@@ -47,7 +47,7 @@ floor's ⋮ → *Reconfigure*:
 *Add room* on the floor: a *Name* and one or more *Boxes* in metres. *Boxes*
 is a list: *Add* opens a box with four values, *x from*, *y from*, *x to* and
 *y to*. The study of step 1 is one box, `x` 0 to 4, `y` 0 to 3: enter 0, 0,
-4, 3, and the list shows it as `0 · 0 · 4 · 3`. A room that is not a
+4, 3, and the list shows it as `0 m · 0 m · 4 m · 3 m`. A room that is not a
 rectangle, such as an L-shaped one, needs two boxes.
 
 - Rooms touch each other without gaps. Where two meet, the wall belongs to one

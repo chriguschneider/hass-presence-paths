@@ -29,13 +29,14 @@ and is not used. Places that existed before keep working.
   walked through and which sensors saw somebody: sums only, no times, no
   paths, no names, stored on this device for the map card. The button *Delete
   heat map* empties it; switching the option off or removing the floor
-  deletes it. Diagnostics tell only whether it is on and how many cells it
-  has; requires restart.
+  deletes it. After a sensor was moved, the card says that part of the
+  picture is from its old position. Diagnostics tell only whether it is on
+  and how many cells it has; requires restart.
 - **The Silly Walks card shows a floor live:** its rooms, places and sensors,
   and a dot for every person the sensors see, moving once per second. An
   occupied place turns green; one held with nobody seen in it gets a dashed
-  circle; one that is unknown, because none of its sensors is available, is
-  hatched grey with a "?", and so is an unknown floor. A sensor is a dot with a light fan
+  circle; one that is unknown (no sensor available, just started, or a new
+  place) is hatched grey with a "?", and so is an unknown floor. A sensor is a dot with a light fan
   in the direction it looks. The card and its settings speak English and
   German, following your language. Add it on a dashboard and choose the
   floor; requires restart.
@@ -45,8 +46,8 @@ and is not used. Places that existed before keep working.
   orange where they walked through, each with a check box; coverage shows
   in blocks of 30 cm what one, two or three and more sensors see, and a tap
   on a sensor shows
-  only its part. Both need the floor's heat map switched on; frontend only
-  (browser reload).
+  only its part. Both need the floor's heat map switched on; requires
+  restart.
 - **Rooms on the card:** an occupied room turns light green, and the card
   option *Room* shows one room instead of the whole floor. Below the coverage
   a list says how much of each room was seen so far, and by which sensor;
@@ -76,6 +77,9 @@ and is not used. Places that existed before keep working.
   in the order room, sensor, place. The help for *Ignore boxes* is now shown,
   boxes say how to read their list, and the follow-up pages no longer name a
   button that Home Assistant may rename; requires restart.
+- **Recordings of a floor with rooms have format 2.** Replay them with the
+  `scripts/replay.py` of this version; a floor without rooms writes format 1
+  as before; requires restart.
 - **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
   requires restart.
 
@@ -90,8 +94,8 @@ and is not used. Places that existed before keep working.
 - **A place drawn somewhere else starts afresh.** Moving a place kept the
   count of its old spot: a bed drawn elsewhere stayed occupied for hours, or
   was reported empty at once although somebody slept there. Now a place moved
-  to another spot is treated as a new place, unknown until its sensors have
-  seen for 10 minutes that nobody is in it. A small correction of its box, with
+  to another spot is treated as a new place, unknown for up to 10 minutes,
+  until its sensors have seen that nobody is in it. A small correction of its box, with
   at least a third of the old box still inside, keeps its state; requires
   restart.
 - **A floor whose setup fails no longer keeps its sensors connected**, and
