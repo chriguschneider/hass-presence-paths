@@ -23,6 +23,7 @@ export const TEXTS = {
     no_level: '{name} has no level, so it stands after the others.',
     set_level: 'Set the level',
     take: 'Take over detectors',
+    floor_done: 'All rooms of this floor are on the plan.',
     take_help: 'Every room that was never set up counts its motion and presence detectors.',
     taken_one: '{count} room set up',
     taken_many: '{count} rooms set up',
@@ -42,6 +43,7 @@ export const TEXTS = {
     no_level: '{name} hat keine Ebene und steht darum nach den anderen.',
     set_level: 'Ebene eintragen',
     take: 'Melder übernehmen',
+    floor_done: 'Alle Räume dieses Stockwerks sind auf dem Plan.',
     take_help: 'Jeder noch nie eingerichtete Raum zählt seine Bewegungs- und Präsenzmelder.',
     taken_one: '{count} Raum eingerichtet',
     taken_many: '{count} Räume eingerichtet',
@@ -77,8 +79,7 @@ function createSwitch(onChange) {
 }
 
 /** The page of Setup > areas. Same interface as a tab. */
-export function create() {
-  const node = element('div', 'content');
+export function create(onNodes = () => {}) {
   const head = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
@@ -90,13 +91,20 @@ export function create() {
   const mark = element('span');
   const lineText = element('span');
 
-  const boxes = element('div', 'stack');
-  const takeBox = element('section', 'box');
+  line.className = 'answer wide';
+  const takeBox = element('section', 'box wide');
   const takeButton = element('button', 'button');
   takeButton.type = 'button';
   const takeHelp = element('p', 'small');
   takeBox.append(takeButton, takeHelp);
-  node.append(head, line, boxes, takeBox);
+  // Not hidden for anybody but an admin: then the tab has no nodes at all.
+  let hidden = false;
+  let floorBoxes = [];
+  const result = { nodes: [], stop, update };
+  function publish() {
+    result.nodes = hidden ? [] : [head, line, takeBox, ...floorBoxes];
+    onNodes();
+  }
 
   let context = null;
   let data = null;
@@ -188,7 +196,7 @@ export function create() {
   }
 
   function createArea(area) {
-    const row = element('fieldset', 'stack');
+    const row = element('fieldset', 'area');
     const legend = element('legend');
     const strong = element('strong');
     legend.appendChild(strong);
@@ -199,15 +207,16 @@ export function create() {
   }
 
   function createBox(key) {
-    const box = element('section', 'box');
+    const box = element('section', 'box wide');
     const title = element('h3');
     const whole = createSwitch((on) => save((next) => toggled(next.floors, key, !on)));
+    const done = element('p', 'small');
     const note = element('p', 'small');
     const noteText = element('span');
     const link = element('a');
     link.setAttribute('href', LEVEL_PATH);
     note.append(noteText, document.createTextNode(' '), link);
-    return { box, title, whole, note, noteText, link, areas: new Map() };
+    return { box, title, whole, note, noteText, link, done, grid: element('div', 'areas'), areas: new Map() };
   }
 
   function updateBox(entry, texts, group) {
@@ -224,6 +233,7 @@ export function create() {
       children.push(entry.note);
     }
     const seen = new Set();
+    const parts = [];
     for (const area of group.areas) {
       seen.add(area.id);
       if (!entry.areas.has(area.id)) entry.areas.set(area.id, createArea(area));
@@ -233,9 +243,16 @@ export function create() {
       setText(part.out.text, texts.outdoors);
       part.show.input.checked = !working.areas.has(area.id);
       part.out.input.checked = working.outdoors.has(area.id);
-      children.push(part.row);
+      parts.push(part.row);
     }
     for (const id of [...entry.areas.keys()]) if (!seen.has(id)) entry.areas.delete(id);
+    if (parts.length) {
+      setChildren(entry.grid, parts);
+      children.push(entry.grid);
+    } else if (group.id !== '') {
+      setText(entry.done, texts.floor_done);
+      children.push(entry.done);
+    }
     setChildren(entry.box, children);
   }
 
@@ -269,8 +286,9 @@ export function create() {
     }
     const keep = new Set(groups.map((group) => group.id));
     for (const key of [...cache.keys()]) if (!keep.has(key)) cache.delete(key);
-    setChildren(boxes, shown);
+    floorBoxes = shown;
 
+    publish();
     setText(takeButton, texts.take);
     setText(takeHelp, texts.take_help);
     takeButton.setAttribute('aria-disabled', saving ? 'true' : 'false');
@@ -283,28 +301,29 @@ export function create() {
     }
     setText(lineText, text);
     setChildren(line, text ? [mark, lineText] : []);
-    const lineClass = status?.kind === 'error' ? 'answer problem' : 'answer';
+    const lineClass = status?.kind === 'error' ? 'answer problem wide' : 'answer wide';
     if (line.className !== lineClass) line.className = lineClass;
   }
 
-  return {
-    node,
-    update(next) {
-      context = next;
-      // Only an admin has these commands; the tab is not shown to anybody else.
-      if (next.hass?.user?.is_admin === false) {
-        node.hidden = true;
-        return;
-      }
-      node.hidden = false;
-      if (!asked) {
-        asked = true;
-        load();
-      }
-      render();
-    },
-    stop() {
-      stopped = true;
-    },
-  };
+  function update(next) {
+    context = next;
+    // Only an admin has these commands; the tab is not shown to anybody else.
+    if (next.hass?.user?.is_admin === false) {
+      hidden = true;
+      publish();
+      return;
+    }
+    hidden = false;
+    if (!asked) {
+      asked = true;
+      load();
+    }
+    render();
+  }
+
+  function stop() {
+    stopped = true;
+  }
+
+  return result;
 }
