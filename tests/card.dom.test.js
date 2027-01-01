@@ -1655,6 +1655,33 @@ describe('views', () => {
     ]);
   });
 
+  it('says nothing was collected when every cell stayed under 5 s and nobody walked', async () => {
+    heatAnswer = { ...HEAT_EMPTY, cells: [[10, 40, 4, 0], [30, 20, 0, 0]] };
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    await flush();
+    connection.last.callback(LAYOUT);
+    expect(note(card)).toBe('Nothing has been collected yet.');
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. Nothing has been collected yet.',
+    );
+    expect($(card, '.legend')).toBeNull();
+  });
+
+  it('draws walked paths and does not say that nothing was collected', async () => {
+    const drawn = fakeCanvas();
+    heatAnswer = { ...HEAT_EMPTY, cells: [[30, 20, 0, 4], [31, 20, 3, 0]] };
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    await flush();
+    connection.last.callback(LAYOUT);
+    expect(note(card)).toBe('');
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. Walked through, no long stay.',
+    );
+    const opaque = [...drawn.at(-1).data].filter((v, i) => i % 4 === 3 && v > 0).length;
+    expect(opaque).toBe(1);
+    expect($(card, '.legend')).not.toBeNull();
+  });
+
   describe('a moved sensor', () => {
     const moved = (card) => $(card, '.moved')?.textContent ?? null;
 
@@ -1720,6 +1747,92 @@ describe('views', () => {
     const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
     await flush();
     expect(note(card)).toBe('The heat map could not be loaded.');
+  });
+
+  // The timer would keep the map from before `gone`, so the new layout asks at once.
+  const asksAgainAfterGone = async (view) => {
+    await mount({ floor: 'entry_flat', view });
+    connection.last.callback(LAYOUT);
+    expect(heatCalls).toHaveLength(1);
+    connection.last.callback({ type: 'gone' });
+    vi.advanceTimersByTime(RETRY_MS);
+    expect(heatCalls).toHaveLength(1);
+    connection.last.callback(LAYOUT);
+    expect(heatCalls).toHaveLength(2);
+    expect(heatCalls.at(-1)).toEqual({ type: HEAT_COMMAND, entry_id: 'entry_flat' });
+  };
+
+  it('asks for the heat map again at once after the floor comes back', async () => {
+    await asksAgainAfterGone('heat_map');
+  });
+
+  it('asks for the coverage again at once after the floor comes back', async () => {
+    await asksAgainAfterGone('coverage');
+  });
+
+  it('makes no further heat map request after unauthorized', async () => {
+    connection = new FakeConnection();
+    connection.fail = { code: 'unauthorized', message: 'Unauthorized' };
+    heatCalls = [];
+    const card = document.createElement(CARD_TAG);
+    card.setConfig({ floor: 'entry_flat', view: 'heat_map' });
+    card.hass = { connection, callWS, locale: { language: 'en' } };
+    document.body.appendChild(card);
+    await flush();
+    await flush();
+
+    expect($(card, '.status').textContent).toBe('You may not see this floor.');
+    const calls = heatCalls.length;
+    expect(calls).toBeGreaterThan(0);
+    vi.advanceTimersByTime(HEAT_REFRESH_MS * 3);
+    expect(heatCalls).toHaveLength(calls);
+    $(card, '.views button[data-view="live"]').click();
+    $(card, '.views button[data-view="heat_map"]').click();
+    vi.advanceTimersByTime(HEAT_REFRESH_MS);
+    expect(heatCalls).toHaveLength(calls);
+  });
+
+  it('makes no further heat map request by the timer when the heat map is unauthorized', async () => {
+    heatAnswer = Object.assign(new Error('denied'), { code: 'unauthorized' });
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    await flush();
+    expect(note(card)).toBe('You may not see this floor.');
+    const calls = heatCalls.length;
+    vi.advanceTimersByTime(HEAT_REFRESH_MS * 3);
+    expect(heatCalls).toHaveLength(calls);
+    connection.last.callback(LAYOUT);
+    $(card, '.views button[data-view="live"]').click();
+    $(card, '.views button[data-view="heat_map"]').click();
+    vi.advanceTimersByTime(HEAT_REFRESH_MS);
+    expect(heatCalls).toHaveLength(calls);
+  });
+
+  it('asks again after a reload even when the heat map was unauthorized', async () => {
+    heatAnswer = Object.assign(new Error('denied'), { code: 'unauthorized' });
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    await flush();
+    const calls = heatCalls.length;
+    vi.advanceTimersByTime(HEAT_REFRESH_MS);
+    expect(heatCalls).toHaveLength(calls);
+    heatAnswer = HEAT;
+    connection.last.callback({ type: 'gone' });
+    vi.advanceTimersByTime(RETRY_MS);
+    connection.last.callback(LAYOUT);
+    expect(heatCalls).toHaveLength(calls + 1);
+    await flush();
+    expect($(card, 'svg.plan').getAttribute('aria-label')).toBe(
+      'Plan of Flat. Longest stay: Bed, 3 h.',
+    );
+  });
+
+  it('asks again after an error that is not unauthorized', async () => {
+    heatAnswer = Object.assign(new Error('boom'), { code: 'unknown_error' });
+    const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+    await flush();
+    expect(note(card)).toBe('The heat map could not be loaded.');
+    const calls = heatCalls.length;
+    vi.advanceTimersByTime(HEAT_REFRESH_MS);
+    expect(heatCalls).toHaveLength(calls + 1);
   });
 
   it('asks again every 5 minutes while the view stays open', async () => {

@@ -1019,6 +1019,49 @@ describe('heat map texts', () => {
       false,
     );
   });
+
+  it('counts a stay under 5 s with no walk as nothing, and a walk as collected', () => {
+    const row = { ix: 30, iy: 20, width: 2, height: 1, cellM: 0.1 };
+    const flicker = { ...HEAT_EMPTY, cells: [[30, 20, 4, 0], [31, 20, 0, 0]] };
+    expect(heatIsEmpty(flicker, 'heat_map')).toBe(true);
+    expect(heatIsEmpty(null, 'heat_map')).toBe(true);
+    expect(heatMapPixels(flicker.cells, row).data.every((v) => v === 0)).toBe(true);
+    expect(heatAriaText(TEXTS.en, LAYOUT, flicker)).toBe(
+      'Plan of Flat. Nothing has been collected yet.',
+    );
+    expect(heatAriaText(TEXTS.de, LAYOUT, flicker)).toBe(
+      'Plan von Flat. Es wurde noch nichts gesammelt.',
+    );
+    expect(heatAriaText(TEXTS.en, LAYOUT, null)).toBe(
+      'Plan of Flat. Nothing has been collected yet.',
+    );
+    expect(heatAriaText(TEXTS.en, LAYOUT, HEAT_OFF)).toBe(
+      'Plan of Flat. Nothing has been collected yet.',
+    );
+
+    // 5 s is the first stay the picture draws.
+    const stayed = { ...HEAT_EMPTY, cells: [[10, 40, 5, 0]] };
+    expect(heatIsEmpty(stayed, 'heat_map')).toBe(false);
+    expect(heatAriaText(TEXTS.en, LAYOUT, stayed)).toBe('Plan of Flat. Longest stay: Desk, 5 s.');
+
+    const walked = { ...HEAT_EMPTY, cells: [[30, 20, 4, 0], [31, 20, 1, 2]] };
+    expect(heatIsEmpty(walked, 'heat_map')).toBe(false);
+    const pixels = heatMapPixels(walked.cells, row);
+    expect(pixel(pixels, row, 30, 20)).toEqual([0, 0, 0, 0]);
+    expect(pixel(pixels, row, 31, 20)[3]).toBeGreaterThan(0);
+    for (const texts of Object.values(TEXTS)) {
+      expect(texts.aria_walked).toBeTruthy();
+      const spoken = heatAriaText(texts, LAYOUT, walked);
+      expect(spoken).toContain(texts.aria_walked);
+      expect(spoken).not.toContain(texts.heat_empty);
+    }
+    expect(heatAriaText(TEXTS.en, LAYOUT, walked)).toBe(
+      'Plan of Flat. Walked through, no long stay.',
+    );
+    expect(heatAriaText(TEXTS.de, LAYOUT, walked)).toBe(
+      'Plan von Flat. Durchgegangen, kein langer Aufenthalt.',
+    );
+  });
 });
 
 describe('plan to SVG', () => {
