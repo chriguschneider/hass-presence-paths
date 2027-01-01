@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { create } from '../custom_components/silly_walks/frontend/page/today.js';
 import { MINUTE_STEPS, stepOf } from '../custom_components/silly_walks/frontend/page/room-setup.js';
+import { STYLE } from '../custom_components/silly_walks/frontend/page/style.js';
 import { floor, message, room } from './page.data.js';
 
 const signal = (id, extra = {}) => ({
@@ -317,5 +318,145 @@ describe('an overview message while open', () => {
     expect($(part, '.row.signal')).toBe(row);
     expect(document.activeElement).toBe(input);
     expect(hass.calls.filter((call) => call.type === 'silly_walks/room').length).toBe(1);
+  });
+});
+
+describe('the trial of the last 24 hours', () => {
+  const START = 1_700_000_000;
+  const H = 3600;
+  const answer = (segments) => ({ start: START, end: START + 24 * H, segments });
+  const SEGMENTS = [
+    { from: START, to: START + 6 * H, state: 'unknown' },
+    { from: START + 6 * H, to: START + 18 * H, state: 'occupied' },
+    { from: START + 18 * H, to: START + 24 * H, state: 'empty' },
+  ];
+  const previews = (hass) => hass.calls.filter((call) => call.type === 'silly_walks/room/preview');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const click = (node) => node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  const withTrial = (extra = {}, signals = [signal('binary_sensor.desk')]) => ({
+    ...loaded(signals, extra.loaded),
+    'silly_walks/room/preview': extra.preview ?? answer(SEGMENTS),
+  });
+
+  it('asks when the page opens and draws the segments by duration, in both languages', async () => {
+    const hass = hassOf({ answers: withTrial() });
+    const part = await open(hass);
+    expect(previews(hass)).toEqual([
+      {
+        type: 'silly_walks/room/preview',
+        area_id: 'study_area',
+        signals: [{ entity_id: 'binary_sensor.desk', role: 'present', minutes: 5 }],
+      },
+    ]);
+    const bar = $(part, '.trial-bar');
+    expect($$(part, '.trial-bar > i').map((i) => [i.className, i.style.width])).toEqual([
+      ['trial-unknown', '25%'],
+      ['trial-present', '50%'],
+      ['trial-empty', '25%'],
+    ]);
+    expect(bar.getAttribute('role')).toBe('img');
+    expect(bar.getAttribute('aria-label')).toBe('Last 24 hours: somebody there 12 h, empty 6 h, unknown 6 h');
+    expect($$(part, '.trial-times > span').length).toBe(5);
+    expect($$(part, '.trial-times > span')[4].textContent).toBe('now');
+    expect($$(part, '.legend span').map((s) => s.textContent)).toEqual(['somebody there', 'empty', 'unknown']);
+    expect(part.node.textContent).toContain('Calculated with these settings from the history of Home Assistant.');
+    expect(part.node.textContent).toContain('The last 24 hours like this');
+
+    const de = await open(hassOf({ language: 'de', answers: withTrial() }));
+    expect($(de, '.trial-bar').getAttribute('aria-label')).toBe('Letzte 24 Stunden: jemand da 12 Std., leer 6 Std., unbekannt 6 Std.');
+    expect($$(de, '.trial-times > span')[4].textContent).toBe('jetzt');
+    expect($$(de, '.legend span').map((s) => s.textContent)).toEqual(['jemand da', 'leer', 'unbekannt']);
+    expect(de.node.textContent).toContain('So wären die letzten 24 Stunden');
+    expect(de.node.textContent).toContain('Mit diesen Einstellungen gerechnet, aus dem Verlauf von Home Assistant.');
+  });
+
+  it('gives the three states different looks, unknown hatched and not drawn as empty', () => {
+    expect(STYLE).toMatch(/\.trial-unknown \{[^}]*repeating-linear-gradient/);
+    expect(STYLE).toMatch(/\.trial-present \{[^}]*var\(--present\)/);
+    expect(STYLE).toMatch(/\.trial-empty \{[^}]*background: none/);
+  });
+
+  it('asks again 500 ms after the last change, once', async () => {
+    const hass = hassOf({ answers: withTrial() });
+    const part = await open(hass);
+    const more = $(part, '.stepper > button:last-child');
+    click(more);
+    await flush();
+    click(more);
+    await flush();
+    expect(previews(hass).length).toBe(1);
+    await wait(650);
+    expect(previews(hass).length).toBe(2);
+    expect(previews(hass)[1].signals[0].minutes).toBe(7);
+  });
+
+  it('keeps the old strip while waiting and ignores an answer that is no longer the newest', async () => {
+    const resolvers = [];
+    const hass = hassOf({
+      answers: {
+        ...withTrial(),
+        'silly_walks/room/preview': () => new Promise((resolve) => resolvers.push(resolve)),
+      },
+    });
+    const part = await open(hass);
+    expect($(part, '.trial-bar')).toBeNull();
+    resolvers[0](answer(SEGMENTS));
+    await flush();
+    expect($$(part, '.trial-bar > i').length).toBe(3);
+    click($(part, '.stepper > button:last-child'));
+    await wait(650);
+    expect(resolvers.length).toBe(2);
+    expect($$(part, '.trial-bar > i').length).toBe(3);
+    click($(part, '.stepper > button:last-child'));
+    await wait(650);
+    expect(resolvers.length).toBe(3);
+    resolvers[2](answer([{ from: START, to: START + 24 * H, state: 'empty' }]));
+    await flush();
+    resolvers[1](answer([{ from: START, to: START + 24 * H, state: 'occupied' }]));
+    await flush();
+    expect($$(part, '.trial-bar > i').map((i) => i.className)).toEqual(['trial-empty']);
+  });
+
+  it('says so without the recorder, and offers a retry for other errors', async () => {
+    const recorder = hassOf({
+      answers: {
+        ...withTrial(),
+        'silly_walks/room/preview': () => Promise.reject({ code: 'no_recorder', message: 'The recorder is not loaded' }),
+      },
+    });
+    const part = await open(recorder);
+    expect(part.node.textContent).toContain('Without the recorder there is no trial.');
+    expect($(part, '.trial-bar').hidden).toBe(true);
+    expect($$(part, 'button').find((b) => b.textContent === 'Try again').hidden).toBe(true);
+
+    let fail = true;
+    const hass = hassOf({
+      language: 'de',
+      answers: {
+        ...withTrial(),
+        'silly_walks/room/preview': () => (fail ? Promise.reject({ code: 'unknown_error' }) : Promise.resolve(answer(SEGMENTS))),
+      },
+    });
+    const other = await open(hass);
+    expect(other.node.textContent).toContain('Die Probe hat nicht geklappt.');
+    expect(other.node.textContent).not.toContain('Ohne Recorder');
+    const again = $$(other, 'button').find((b) => b.textContent === 'Nochmal versuchen');
+    expect(again.hidden).toBe(false);
+    fail = false;
+    click(again);
+    await flush();
+    expect($$(other, '.trial-bar > i').length).toBe(3);
+  });
+
+  it('shows no box for a drawn room or a room without signals, and asks nothing', async () => {
+    const drawn = hassOf({ answers: withTrial({ loaded: { drawn: true } }) });
+    const one = await open(drawn);
+    expect(previews(drawn)).toEqual([]);
+    expect($(one, '.trial-bar')).toBeNull();
+
+    const bare = hassOf({ answers: withTrial({}, []) });
+    const two = await open(bare);
+    expect(previews(bare)).toEqual([]);
+    expect($(two, '.trial-bar')).toBeNull();
   });
 });

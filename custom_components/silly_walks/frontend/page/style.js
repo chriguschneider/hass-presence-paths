@@ -116,6 +116,17 @@ input.switch:checked::before { left: 20px; width: 18px; height: 18px; background
 .signal-list .candidates { display: grid; gap: var(--s1); }
 .signal-list .candidates > .row { width: 100%; text-align: left; cursor: pointer; }
 .signal-list .candidates .small { overflow-wrap: anywhere; }
+/* The trial of the last 24 hours: certain is filled, unknown is hatched (ADR-0004). */
+.trial-bar { height: 24px; }
+.trial-bar i { flex: none; }
+.trial-present { background: var(--present); }
+.trial-empty { background: none; }
+.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px); }
+.legend i.trial-present { background: var(--present); }
+.legend i.trial-empty { background: var(--soft); }
+.legend i.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, var(--soft) 2px 8px); }
+.trial-times { display: flex; justify-content: space-between; gap: var(--s1); margin-top: var(--s1); font-variant-numeric: tabular-nums; }
+.trial-times > span { min-width: 0; }
 .button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 
 /* What came of a change in Setup: it belongs to the row above it, what follows stands apart. */

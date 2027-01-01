@@ -9,9 +9,13 @@ import { DEFAULT_PREFIX, roomHref } from './house.js';
 import { symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
 import { createSignalList, SIGNALS_MAX } from './signal-list.js';
+import { timeText } from './status.js';
 
 export const COMMAND_ROOM = 'silly_walks/room';
 export const COMMAND_SAVE = 'silly_walks/room/save';
+export const COMMAND_PREVIEW = 'silly_walks/room/preview';
+/** How long after the last change the trial is asked for. */
+export const PREVIEW_DELAY_MS = 500;
 
 /** The minutes a signal can be set to, in the order of the buttons (ADR-0012). */
 export const MINUTE_STEPS = [
@@ -43,6 +47,16 @@ export const TEXTS = {
     not_saved: 'Not saved.',
     no_answer: 'Home Assistant does not answer.',
     loading: 'Loading',
+    trial: 'The last 24 hours like this',
+    trial_present: 'somebody there',
+    trial_empty: 'empty',
+    trial_unknown: 'unknown',
+    trial_now: 'now',
+    trial_basis: 'Calculated with these settings from the history of Home Assistant.',
+    trial_label: 'Last 24 hours: somebody there {present} h, empty {empty} h, unknown {unknown} h',
+    trial_no_recorder: 'Without the recorder there is no trial.',
+    trial_failed: 'The trial did not work.',
+    trial_retry: 'Try again',
   },
   de: {
     title: 'Woran erkennt man, dass jemand da ist?',
@@ -68,8 +82,48 @@ export const TEXTS = {
     not_saved: 'Nicht gespeichert.',
     no_answer: 'Home Assistant antwortet nicht.',
     loading: 'Wird geladen',
+    trial: 'So wären die letzten 24 Stunden',
+    trial_present: 'jemand da',
+    trial_empty: 'leer',
+    trial_unknown: 'unbekannt',
+    trial_now: 'jetzt',
+    trial_basis: 'Mit diesen Einstellungen gerechnet, aus dem Verlauf von Home Assistant.',
+    trial_label: 'Letzte 24 Stunden: jemand da {present} Std., leer {empty} Std., unbekannt {unknown} Std.',
+    trial_no_recorder: 'Ohne Recorder gibt es keine Probe.',
+    trial_failed: 'Die Probe hat nicht geklappt.',
+    trial_retry: 'Nochmal versuchen',
   },
 };
+
+const STATES = ['present', 'empty', 'unknown'];
+const SEGMENT_STATE = { occupied: 'present', empty: 'empty', unknown: 'unknown' };
+
+/**
+ * The strip of an answer of `room/preview`: the segments with their share of
+ * the window in percent, and the hours of each state. Null for an answer that
+ * cannot be drawn.
+ */
+export function stripOf(answer) {
+  const start = Number(answer?.start);
+  const end = Number(answer?.end);
+  if (!Array.isArray(answer?.segments) || !(end > start)) return null;
+  const span = end - start;
+  const hours = { present: 0, empty: 0, unknown: 0 };
+  const segments = [];
+  for (const one of answer.segments) {
+    const state = SEGMENT_STATE[one?.state] ?? 'unknown';
+    const low = Math.max(Number(one?.from), start);
+    const high = Math.min(Number(one?.to), end);
+    if (!(high > low)) continue;
+    hours[state] += (high - low) / 3600;
+    segments.push({ state, percent: ((high - low) / span) * 100 });
+  }
+  return { start, end, segments, hours };
+}
+
+function hoursText(value) {
+  return String(Math.round(value * 10) / 10);
+}
 
 /** The next value of the steps below (`-1`) or above (`1`) `minutes`, or null. */
 export function stepOf(minutes, direction, min = 0) {
@@ -225,6 +279,28 @@ export function create(id) {
   line.setAttribute('role', 'status');
   const mark = element('span');
   const lineText = element('span');
+  const trialBox = element('section', 'box two-thirds');
+  const trialTitle = element('h3');
+  const trialBar = element('div', 'bar trial-bar');
+  trialBar.setAttribute('role', 'img');
+  const trialTimes = element('div', 'trial-times small');
+  const trialLegend = element('div', 'legend');
+  const legendWords = {};
+  for (const state of STATES) {
+    const word = element('span');
+    const swatch = element('i', `trial-${state}`);
+    const text = document.createTextNode('');
+    word.append(swatch, text);
+    legendWords[state] = text;
+    trialLegend.appendChild(word);
+  }
+  const trialBasis = element('p', 'small');
+  const trialError = element('p', 'answer problem');
+  trialError.setAttribute('role', 'status');
+  const trialRetry = element('button', 'button');
+  trialRetry.type = 'button';
+  trialRetry.addEventListener('click', () => askTrial());
+  trialBox.append(trialTitle, trialBar, trialTimes, trialLegend, trialBasis, trialError, trialRetry);
   const picker = createSignalList({ onPick: (candidate) => addSignal(candidate) });
   box.append(title, list, picker.button, picker.box, empty, drawnNote, detectorNote, explain, line);
 
@@ -248,6 +324,10 @@ export function create(id) {
   let markKind = null;
   let saving = false;
   let dirty = false;
+  /** The newest answer of the trial: `{ strip }` or `{ error }`, or null. */
+  let trial = null;
+  let trialAsked = 0;
+  let trialTimer = null;
   const rows = new Map();
 
   async function load(area) {
@@ -266,6 +346,87 @@ export function create(id) {
       status = { kind: 'error', reason: reasonOf(error) };
     }
     render();
+    askTrial();
+  }
+
+  function wantsTrial() {
+    return Boolean(data) && !data.drawn && data.signals.length > 0;
+  }
+
+  /** Ask now; an answer that is not the newest one is dropped. */
+  async function askTrial() {
+    clearTimeout(trialTimer);
+    trialTimer = null;
+    trialAsked += 1;
+    const mine = trialAsked;
+    const found = context ? findRoom(context.overview, id) : null;
+    if (!found?.area || !wantsTrial()) {
+      trial = null;
+      render();
+      return;
+    }
+    let next;
+    try {
+      const answer = await context.hass.callWS({
+        type: COMMAND_PREVIEW,
+        area_id: found.area,
+        signals: toSave(data.signals),
+      });
+      const strip = stripOf(answer);
+      next = strip ? { strip } : { error: { code: null } };
+    } catch (error) {
+      next = { error: { code: error?.code ?? null } };
+    }
+    if (stopped || mine !== trialAsked) return;
+    trial = next;
+    render();
+  }
+
+  /** After a change: wait for the next one; the old strip stays meanwhile. */
+  function scheduleTrial() {
+    clearTimeout(trialTimer);
+    trialTimer = setTimeout(askTrial, PREVIEW_DELAY_MS);
+  }
+
+  function renderTrial(texts, hass) {
+    setText(trialTitle, texts.trial);
+    const strip = trial.strip;
+    const noRecorder = trial.error?.code === 'no_recorder';
+    for (const node of [trialBar, trialTimes, trialLegend, trialBasis]) node.hidden = !strip;
+    trialError.hidden = Boolean(strip);
+    trialRetry.hidden = Boolean(strip) || noRecorder;
+    setText(trialRetry, texts.trial_retry);
+    if (!strip) {
+      setText(trialError, noRecorder ? texts.trial_no_recorder : texts.trial_failed);
+      return;
+    }
+    setChildren(
+      trialBar,
+      strip.segments.map((one) => {
+        const piece = element('i', `trial-${one.state}`);
+        piece.style.width = `${one.percent}%`;
+        return piece;
+      }),
+    );
+    trialBar.setAttribute(
+      'aria-label',
+      texts.trial_label
+        .replace('{present}', hoursText(strip.hours.present))
+        .replace('{empty}', hoursText(strip.hours.empty))
+        .replace('{unknown}', hoursText(strip.hours.unknown)),
+    );
+    const marks = [0, 6, 12, 18].map((hour) => timeText((strip.start + hour * 3600) * 1000, hass));
+    marks.push(texts.trial_now);
+    setChildren(
+      trialTimes,
+      marks.map((text) => {
+        const span = element('span');
+        span.textContent = text;
+        return span;
+      }),
+    );
+    for (const state of STATES) legendWords[state].textContent = texts[`trial_${state}`];
+    setText(trialBasis, texts.trial_basis);
   }
 
   async function flush(area) {
@@ -287,6 +448,7 @@ export function create(id) {
         data.signals = confirmed.map((one) => ({ ...one }));
         dirty = false;
         status = { kind: 'error', reason: reasonOf(error) };
+        scheduleTrial();
       }
       if (stopped) return;
     } while (dirty);
@@ -299,6 +461,7 @@ export function create(id) {
     data.signals = data.signals.map((one) => (one.entity_id === entityId ? { ...one, ...patch } : one));
     // Shown at once, so the next press goes on from this value.
     render();
+    scheduleTrial();
     flush(area);
   }
 
@@ -308,6 +471,7 @@ export function create(id) {
     render();
     // The row that had the focus is gone: it goes to the title.
     title.focus();
+    scheduleTrial();
     flush(area);
   }
 
@@ -320,6 +484,7 @@ export function create(id) {
     render();
     // The focus goes to the new row.
     rows.get(entity_id)?.node.focus();
+    scheduleTrial();
     flush(found.area);
   }
 
@@ -349,7 +514,9 @@ export function create(id) {
       setChildren(stage, [waiting]);
       return;
     }
-    setChildren(stage, [box]);
+    // No box for a drawn room, for no signals, or before the first answer.
+    const showTrial = wantsTrial() && trial !== null;
+    setChildren(stage, showTrial ? [box, trialBox] : [box]);
     setText(title, texts.title);
     const area = found.area;
     const signals = data.signals;
@@ -386,6 +553,8 @@ export function create(id) {
     setText(explain, texts.explain);
     explain.hidden = data.drawn || signals.length === 0;
 
+    if (showTrial) renderTrial(texts, hass);
+
     const text = message(texts);
     const icon = status?.kind === 'saved' ? 'check' : status?.kind === 'error' ? 'problem' : null;
     if (icon !== markKind) {
@@ -406,6 +575,9 @@ export function create(id) {
       asked = found.area;
       data = null;
       status = null;
+      trial = null;
+      trialAsked += 1;
+      clearTimeout(trialTimer);
       load(found.area);
     }
     render();
@@ -413,6 +585,7 @@ export function create(id) {
 
   function stop() {
     stopped = true;
+    clearTimeout(trialTimer);
   }
 
   return result;
