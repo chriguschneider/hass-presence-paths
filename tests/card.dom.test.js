@@ -703,6 +703,25 @@ describe('one room', () => {
     expect($(card, '.note').textContent).toBe('Nothing has been collected yet.');
     expect(aria(card)).toBe('Plan of Study. Nothing has been collected yet.');
   });
+
+  it('says a sensor was moved, but not when nothing in the room is drawn', async () => {
+    heatAnswer = { ...HEAT, moved: true };
+    const card = await mountRoom('dev_study');
+    connection.last.callback(LAYOUT);
+    $(card, '.views button[data-view="heat_map"]').click();
+    await flush();
+    await flush();
+    expect($(card, '.moved').textContent).toMatch(/^A sensor was moved since .*2027\./);
+
+    heatAnswer = { ...HEAT, moved: true, cells: [[60, 15, 10800, 1]] };
+    const empty = await mount({ floor: 'entry_flat', room: 'dev_study', view: 'heat_map' }, 'en', {
+      devices: DEVICES,
+    });
+    await flush();
+    connection.last.callback(LAYOUT);
+    expect($(empty, '.note').textContent).toBe('Nothing has been collected yet.');
+    expect($(empty, '.moved')).toBeNull();
+  });
 });
 
 describe('reload', () => {
@@ -1223,6 +1242,66 @@ describe('views', () => {
       'Heatmap',
       'Abdeckung',
     ]);
+  });
+
+  describe('a moved sensor', () => {
+    const moved = (card) => $(card, '.moved')?.textContent ?? null;
+
+    it('is said under the plan of the heat map, with the date', async () => {
+      heatAnswer = { ...HEAT, moved: true };
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' }, 'en-GB');
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(card)).toBe(
+        'A sensor was moved since 2 January 2027. Part of this picture is from its old ' +
+          "position. The floor's button Delete heat map starts it again.",
+      );
+      expect($(card, 'svg.plan').nextElementSibling.classList.contains('legend')).toBe(true);
+      expect(note(card)).toBe('');
+    });
+
+    it('is said in German', async () => {
+      heatAnswer = { ...HEAT, moved: true };
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' }, 'de');
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(card)).toBe(
+        'Seit 2. Januar 2027 wurde ein Sensor verschoben. Ein Teil dieses Bildes stammt von ' +
+          'seiner alten Position. Der Knopf «Heatmap löschen» des Geschosses beginnt neu.',
+      );
+    });
+
+    it('is said without a date when there is none', async () => {
+      heatAnswer = { ...HEAT, moved: true, since: null };
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(card)).toBe(
+        'A sensor was moved. Part of this picture is from its old position. ' +
+          "The floor's button Delete heat map starts it again.",
+      );
+    });
+
+    it('is not said without it, nor in Coverage, nor when nothing is drawn', async () => {
+      heatAnswer = { ...HEAT, moved: false };
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(card)).toBeNull();
+
+      heatAnswer = { ...HEAT, moved: true };
+      const coverage = await mount({ floor: 'entry_flat', view: 'coverage' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(coverage)).toBeNull();
+
+      heatAnswer = { ...HEAT_EMPTY, moved: true };
+      const empty = await mount({ floor: 'entry_flat', view: 'heat_map' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(moved(empty)).toBeNull();
+      expect(note(empty)).toBe('Nothing has been collected yet.');
+    });
   });
 
   it('says when the heat map could not be loaded', async () => {
