@@ -27,6 +27,7 @@ from .coordinator import (
     recording_full_issue,
     storage_key,
 )
+from .entity import create_devices
 from .model import FloorModel, build
 from .services import async_setup_services
 from .websocket import async_setup_websocket
@@ -89,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     entry.runtime_data = IntegrationData(coordinator=coordinator, model=model)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    create_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
