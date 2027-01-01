@@ -178,6 +178,14 @@ class _Tracked:
             and now >= self.on_since + STUCK_AFTER_S
         )
 
+    def _stuck_at(self, moment: float) -> bool:
+        """Was this detector, restored as on, stuck at `moment`?"""
+        return (
+            self.signal.kind.detector
+            and self.on_since is not None
+            and moment >= self.on_since + STUCK_AFTER_S
+        )
+
     def set(self, now: float, value: Value, saved_at: float) -> None:
         count = self.signal.kind.count
         first = not self.got
@@ -212,7 +220,9 @@ class _Tracked:
         if previous is True:
             self.off_since = None if stuck else now
         elif first and self.was_on and self.off_since is None:
-            self.off_since = saved_at
+            # A detector stuck at the snapshot has no hold either (engine.md, "Stuck").
+            if not self._stuck_at(saved_at):
+                self.off_since = saved_at
         if value is False:
             self.on_since = None
 
