@@ -4,7 +4,7 @@ import {
   boxesPath, boxToSvg, dotPosition, FAN_M, fanPath, fontSizeFor, heldRadius, MIN_WIDTH_PX,
   outlinePath, placeShape, roomOutline, round, sensorTransform, toSvg, viewBoxFor,
 } from './geometry.js';
-import { labelLayout } from './names.js';
+import { estimateWidth, labelLayout } from './names.js';
 import { roomLayout, roomOfDevice } from './rooms.js';
 import {
   ariaText, floorUnknown, heldPlaces, isOccupied, isRoomOccupied, isRoomUnknown, isUnknown,
@@ -759,9 +759,11 @@ export class SillyWalksCard extends Base {
     const scale = this._scale ?? MIN_WIDTH_PX / view.width;
     this._drawn = { view, scale };
     const size = fontSizeFor(view, scale);
-    const names = labelLayout(layout, view, size, this._measurer(size));
+    const measure = this._measurer(size) ?? ((text, bold) => estimateWidth(text, size, bold));
+    const names = labelLayout(layout, view, size, measure);
     const classes = ['plan'];
-    if (this._shownPicture()) classes.push('pictured');
+    const shown = this._shownPicture();
+    if (shown) classes.push('pictured');
     if (this._view !== 'live') classes.push('quiet');
     if (this._view === 'coverage') classes.push('coverage');
     const plan = svg('svg', {
@@ -772,7 +774,13 @@ export class SillyWalksCard extends Base {
     });
 
     const defs = svg('defs');
-    defs.appendChild(hatchPattern('sw-hatch', size * 0.5));
+    const hatch = hatchPattern('sw-hatch', size * 0.5);
+    // A dark tint below the lines: unknown shows on a light picture too.
+    if (shown) {
+      const gap = round(size * 0.5);
+      hatch.prepend(svg('rect', { class: 'hatch-back', x: 0, y: 0, width: gap, height: gap }));
+    }
+    defs.appendChild(hatch);
     const fan = svg('radialGradient', {
       id: 'sw-fan',
       gradientUnits: 'userSpaceOnUse',
@@ -789,6 +797,11 @@ export class SillyWalksCard extends Base {
     // Every name lies above everything else: no dot, wall or cell covers one.
     // Its title stays on the room or place: the names take no taps.
     const nameLayer = svg('g', { class: 'names' });
+    // With a picture every name sits on a dark plate, as wide as the measured
+    // text; the plates lie below all texts. CSS cannot measure text.
+    const plates = shown ? svg('g', { class: 'plates' }) : null;
+    if (plates) nameLayer.appendChild(plates);
+    this._plates = new Map();
     const nameText = (spot, kind, after) => {
       const text = label('', spot.x, spot.y, size);
       text.setAttribute('class', kind);
@@ -797,6 +810,24 @@ export class SillyWalksCard extends Base {
       const tail = svg('tspan', { class: after, dx: size * 0.4 });
       text.append(name, tail);
       nameLayer.appendChild(text);
+      if (plates) {
+        const height = size * 1.4;
+        const pad = size * 0.5;
+        const bold = kind === 'room-name';
+        const plate = svg('rect', {
+          class: `plate ${kind}`,
+          x: round(spot.x - pad),
+          y: round(spot.y - size * 1.05),
+          height: round(height),
+          rx: round(height / 2),
+        });
+        plates.appendChild(plate);
+        // The count or "?" after the name widens the plate while it shows.
+        const base = measure(spot.text, bold) + 2 * pad;
+        const extra = size * 0.4 + measure('9', bold);
+        this._plates.set(tail, { plate, base, extra });
+        plate.setAttribute('width', round(base));
+      }
       return tail;
     };
 
@@ -807,18 +838,20 @@ export class SillyWalksCard extends Base {
     const fills = svg('g', { class: 'room-fills' });
     rooms.appendChild(fills);
     const walls = svg('g', { class: 'walls' });
-    const shown = this._shownPicture();
     for (const room of layout.rooms ?? []) {
       const fill = svg('path', { class: 'room-fill', d: boxesPath(room.boxes) });
-      fills.appendChild(fill);
       const outline = outlinePath(roomOutline(room.boxes));
+      // A dark line under the room's light border, only with a picture.
+      const casing = shown ? svg('path', { class: 'casing room-casing', d: outline }) : null;
+      if (casing) fills.appendChild(casing);
+      fills.appendChild(fill);
       const group = svg('g', { class: 'room' });
       group.append(titled(room.name), svg('path', { d: outline }));
       rooms.appendChild(group);
       walls.appendChild(svg('path', { class: 'wall', d: outline }));
       const spot = names.rooms.get(room.id);
       const mark = spot ? nameText(spot, 'room-name', 'mark') : null;
-      this._rooms.set(room.id, { fill, mark });
+      this._rooms.set(room.id, { fill, mark, casing });
     }
     // Around everything: the rooms together, without the walls between them,
     // or the floor's box as long as there are no rooms.
@@ -850,19 +883,21 @@ export class SillyWalksCard extends Base {
       const cy = rect.y + rect.height / 2;
       const group = svg('g', { class: 'place' });
       // The line leaves out what a wall draws already.
-      group.append(
-        titled(place.name),
-        svg('path', { class: 'fill', d: shape.fill }),
-        svg('path', { class: 'line', d: shape.line }),
-      );
+      group.append(titled(place.name), svg('path', { class: 'fill', d: shape.fill }));
+      if (shown) group.appendChild(svg('path', { class: 'casing', d: shape.line }));
+      group.appendChild(svg('path', { class: 'line', d: shape.line }));
       // Name and count where labelLayout put them: clear of the held circle
       // and the dot in the middle, of other places and names.
       const count = nameText(names.places.get(place.id), 'place-name', 'count');
       places.appendChild(group);
       const radius = heldRadius(rect, size);
       const circle = svg('circle', { class: 'held', cx, cy, r: radius, visibility: 'hidden' });
+      const ring = shown
+        ? svg('circle', { class: 'casing held-casing', cx, cy, r: radius, visibility: 'hidden' })
+        : null;
+      if (ring) held.appendChild(ring);
       held.appendChild(circle);
-      this._places.set(place.id, { group, count, circle });
+      this._places.set(place.id, { group, count, circle, ring });
     }
 
     this._sensors = new Map();
@@ -919,6 +954,15 @@ export class SillyWalksCard extends Base {
     if (shown) plan.prepend(this._buildPicture(shown, view, defs));
     this._svg = plan;
     return plan;
+  }
+
+  /** A plate is as wide as its name, and wider while a count or "?" follows. */
+  _fitPlate(tail) {
+    const entry = this._plates?.get(tail);
+    if (!entry) return;
+    // The heat map and coverage hide counts and marks.
+    const wide = entry.base + (tail.textContent && this._view === 'live' ? entry.extra : 0);
+    entry.plate.setAttribute('width', round(wide));
   }
 
   /** The picture to draw now, unless its address failed to load. */
@@ -996,7 +1040,8 @@ export class SillyWalksCard extends Base {
 
   _buildLegend(texts) {
     const legend = document.createElement('div');
-    legend.className = 'legend live';
+    const pictured = Boolean(this._shownPicture());
+    legend.className = pictured ? 'legend live pictured' : 'legend live';
     const item = (mark, text) => {
       const span = document.createElement('span');
       const icon = svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' });
@@ -1007,12 +1052,18 @@ export class SillyWalksCard extends Base {
       legend.appendChild(span);
     };
     item(svg('circle', { class: 'person', cx: 7, cy: 7, r: 5 }), texts.legend_person);
-    item(svg('circle', { class: 'held', cx: 7, cy: 7, r: 5 }), texts.legend_held);
+    const heldMark = svg('g');
+    if (pictured) heldMark.appendChild(svg('circle', { class: 'casing', cx: 7, cy: 7, r: 5 }));
+    heldMark.appendChild(svg('circle', { class: 'held', cx: 7, cy: 7, r: 5 }));
+    item(heldMark, texts.legend_held);
     const fill = svg('g', { class: 'place occupied' });
-    fill.append(...swatchPaths());
+    fill.append(...swatchPaths(pictured));
     item(fill, texts.legend_occupied);
     if (this._shown?.rooms?.length) {
-      const room = svg('path', { class: 'room-fill occupied', d: 'M1 1h12v12h-12Z' });
+      const room = svg('g');
+      const d = 'M1 1h12v12h-12Z';
+      if (pictured) room.appendChild(svg('path', { class: 'casing room-casing occupied', d }));
+      room.appendChild(svg('path', { class: 'room-fill occupied', d }));
       item(room, texts.legend_room_occupied);
     }
     const unknown = svg('g', { class: 'place unknown' });
@@ -1020,7 +1071,7 @@ export class SillyWalksCard extends Base {
     defs.appendChild(hatchPattern('sw-hatch-legend', 4));
     const mark = svg('text', { x: 7, y: 10.5, 'font-size': 10, 'text-anchor': 'middle' });
     mark.textContent = '?';
-    unknown.append(defs, ...swatchPaths(), mark);
+    unknown.append(defs, ...swatchPaths(pictured), mark);
     item(unknown, texts.legend_unknown);
     const sensor = svg('g', { class: 'sensor', transform: 'translate(2 7)' });
     sensor.append(
@@ -1052,7 +1103,11 @@ export class SillyWalksCard extends Base {
       const unknown = isRoomUnknown(state, id);
       nodes.fill.classList.toggle('occupied', isRoomOccupied(state, id));
       nodes.fill.classList.toggle('unknown', unknown);
-      if (nodes.mark) nodes.mark.textContent = unknown ? '?' : '';
+      nodes.casing?.classList.toggle('occupied', isRoomOccupied(state, id));
+      if (nodes.mark) {
+        nodes.mark.textContent = unknown ? '?' : '';
+        this._fitPlate(nodes.mark);
+      }
     }
     for (const place of layout.places ?? []) {
       const nodes = this._places.get(place.id);
@@ -1062,6 +1117,7 @@ export class SillyWalksCard extends Base {
       nodes.group.classList.toggle('unknown', unknown);
       const count = state?.places?.[place.id]?.count;
       nodes.count.textContent = unknown ? '?' : occupied && count > 1 ? String(count) : '';
+      this._fitPlate(nodes.count);
     }
     // One room: the whole plan is hatched when the room is unknown, whatever
     // the rest of the floor is.
@@ -1071,6 +1127,7 @@ export class SillyWalksCard extends Base {
     const held = new Set(heldPlaces(layout, state, everybody));
     for (const [id, nodes] of this._places) {
       nodes.circle.setAttribute('visibility', held.has(id) ? 'visible' : 'hidden');
+      nodes.ring?.setAttribute('visibility', held.has(id) ? 'visible' : 'hidden');
     }
 
     const offline = new Set(state?.offline ?? []);
@@ -1118,9 +1175,13 @@ export class SillyWalksCard extends Base {
 }
 
 /** A place in the legend: its fill and its line, as on the plan. */
-function swatchPaths() {
+function swatchPaths(casing = false) {
   const d = 'M1 1h12v12h-12Z';
-  return [svg('path', { class: 'fill', d }), svg('path', { class: 'line', d })];
+  return [
+    svg('path', { class: 'fill', d }),
+    ...(casing ? [svg('path', { class: 'casing', d })] : []),
+    svg('path', { class: 'line', d }),
+  ];
 }
 
 function callUnsub(unsub) {
