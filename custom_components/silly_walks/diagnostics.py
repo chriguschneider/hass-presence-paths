@@ -17,6 +17,7 @@ everything but whether it is on and how many cells it has (ADR-0007).
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -34,6 +35,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_AREA,
     CONF_BOX,
     CONF_BOXES,
     CONF_CAPACITY,
@@ -42,17 +44,22 @@ from .const import (
     CONF_DY,
     CONF_ENTER_S,
     CONF_ENTER_WINDOW_S,
+    CONF_ENTRY_TYPE,
     CONF_EXIT_AFTER_S,
     CONF_FLOOR_BOX,
     CONF_GUESTS,
     CONF_HEADING,
     CONF_HEAT_MAP,
+    CONF_HIDDEN_AREAS,
+    CONF_HIDDEN_FLOORS,
     CONF_IGNORE,
     CONF_KIND,
+    CONF_OUTDOOR_AREAS,
     CONF_PEOPLE,
     CONF_RELEASE_DELAY_S,
     CONF_ROOMS,
     CONF_SENSORS,
+    CONF_SIGNALS,
     CONF_WITNESSES,
     CONF_X,
     CONF_X_FROM,
@@ -64,6 +71,7 @@ from .const import (
     SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     VERSION,
+    is_rooms_entry,
 )
 from .coordinator import IntegrationConfigEntry
 
@@ -186,10 +194,49 @@ def _connection(source: Any) -> dict[str, Any]:
     }
 
 
+def _count(value: Any) -> int:
+    return len(value) if isinstance(value, list | tuple) else 0
+
+
+# The "Rooms" entry (ADR-0012): numbers only. Area and floor ids, names and
+# entity ids tell how a home is laid out.
+ROOMS_RULES: Rules = {
+    CONF_ENTRY_TYPE: _keep,
+    CONF_HIDDEN_FLOORS: _count,
+    CONF_HIDDEN_AREAS: _count,
+    CONF_OUTDOOR_AREAS: _count,
+}
+# The data of a room from signals is never shown, only how many rooms there are.
+SIGNAL_ROOM_KEYS = (CONF_AREA, CONF_SIGNALS)
+
+
+def _rooms_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
+    unlisted: list[str] = []
+    subentries = Counter(
+        subentry.subentry_type for subentry in entry.subentries.values()
+    )
+    unlisted.extend(f"options.{key}" for key in entry.options)
+    return async_redact_data(
+        {
+            "version": VERSION,
+            "entry": {
+                "title": "rooms",
+                "data": _apply(ROOMS_RULES, entry.data, unlisted),
+                "options": {key: REDACTED for key in entry.options},
+            },
+            "subentries": dict(sorted(subentries.items())),
+            "unlisted_keys": sorted(set(unlisted)),
+        },
+        TO_REDACT,
+    )
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
+    if is_rooms_entry(entry):
+        return _rooms_diagnostics(entry)
     coordinator = entry.runtime_data.coordinator
     sources = coordinator.sources
     unlisted: list[str] = []

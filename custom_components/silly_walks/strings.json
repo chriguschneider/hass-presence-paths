@@ -46,7 +46,9 @@
     },
     "abort": {
       "already_configured": "A floor with this name already exists.",
-      "reconfigure_successful": "The floor was changed."
+      "reconfigure_successful": "The floor was changed.",
+      "nothing_to_configure": "There is nothing to change here. Rooms are set up on the Silly Walks page.",
+      "rooms_exist": "The rooms are set up already."
     }
   },
   "config_subentries": {
@@ -226,6 +228,13 @@
       "abort": {
         "reconfigure_successful": "The room was changed."
       }
+    },
+    "signal_room": {
+      "entry_type": "Room",
+      "initiate_flow": {
+        "user": "Add room"
+      },
+      "step": {}
     }
   },
   "selector": {

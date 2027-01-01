@@ -15,7 +15,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DOMAIN
+from .const import DOMAIN, is_rooms_entry
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
 from .recorder import DURATION_DEFAULT, DURATION_MAX, DURATION_MIN
 
@@ -41,7 +41,7 @@ def _coordinator(hass: HomeAssistant, call: ServiceCall) -> IntegrationCoordinat
     entry: IntegrationConfigEntry | None = hass.config_entries.async_get_entry(
         call.data[ATTR_FLOOR]
     )
-    if entry is None or entry.domain != DOMAIN:
+    if entry is None or entry.domain != DOMAIN or is_rooms_entry(entry):
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="unknown_floor"
         )

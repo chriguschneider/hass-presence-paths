@@ -46,7 +46,9 @@
     },
     "abort": {
       "already_configured": "Ein Stockwerk mit diesem Namen gibt es schon.",
-      "reconfigure_successful": "Das Stockwerk wurde geändert."
+      "reconfigure_successful": "Das Stockwerk wurde geändert.",
+      "nothing_to_configure": "Hier gibt es nichts zu ändern. Räume werden auf der Seite von Silly Walks eingerichtet.",
+      "rooms_exist": "Die Räume sind schon eingerichtet."
     }
   },
   "config_subentries": {
@@ -226,6 +228,13 @@
       "abort": {
         "reconfigure_successful": "Der Raum wurde geändert."
       }
+    },
+    "signal_room": {
+      "entry_type": "Raum",
+      "initiate_flow": {
+        "user": "Raum hinzufügen"
+      },
+      "step": {}
     }
   },
   "selector": {

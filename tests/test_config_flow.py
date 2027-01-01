@@ -6,6 +6,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.silly_walks.config_flow import IntegrationConfigFlow
 from custom_components.silly_walks.const import CONF_HEAT_MAP, DOMAIN
@@ -52,7 +53,8 @@ async def test_a_renamed_floor_is_compared_by_its_title(hass: HomeAssistant) -> 
 
 def test_subentry_types_come_in_the_order_of_adr_0008() -> None:
     """Home Assistant shows the buttons in this order: room, sensor, place."""
-    types = IntegrationConfigFlow.async_get_supported_subentry_types(None)
+    floor = MockConfigEntry(domain=DOMAIN, title="Attic", data={CONF_NAME: "Attic"})
+    types = IntegrationConfigFlow.async_get_supported_subentry_types(floor)
     assert list(types) == ["room", "sensor", "place"]
 
 

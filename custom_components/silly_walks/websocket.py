@@ -22,7 +22,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_KIND, DOMAIN, VERSION
+from .const import CONF_KIND, DOMAIN, VERSION, is_rooms_entry
 from .coordinator import IntegrationConfigEntry, LiveState
 from .engine.geometry import Box
 
@@ -162,6 +162,7 @@ def _readable_floor(
     if (
         entry is None
         or entry.domain != DOMAIN
+        or is_rooms_entry(entry)
         or entry.state is not ConfigEntryState.LOADED
     ):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")

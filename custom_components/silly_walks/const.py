@@ -2,9 +2,35 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
 DOMAIN = "silly_walks"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.1.0-beta.1"
+
+# The kind of an entry: a floor has no key, the one "Rooms" entry has
+# ENTRY_ROOMS (ADR-0012). Not CONF_KIND: places use that.
+CONF_ENTRY_TYPE = "entry_type"
+ENTRY_ROOMS = "rooms"
+ROOMS_UNIQUE_ID = "silly_walks_rooms"
+ROOMS_TITLE = "Rooms"
+# Subentries and data of the "Rooms" entry (ADR-0012): one room from signals
+# per area, and which floors and areas are hidden or outdoors.
+SUBENTRY_SIGNAL_ROOM = "signal_room"
+CONF_AREA = "area"
+CONF_SIGNALS = "signals"
+CONF_HIDDEN_FLOORS = "hidden_floors"
+CONF_HIDDEN_AREAS = "hidden_areas"
+CONF_OUTDOOR_AREAS = "outdoor_areas"
+
+
+def is_rooms_entry(entry: ConfigEntry) -> bool:
+    """Whether `entry` is the "Rooms" entry, not a floor."""
+    return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_ROOMS
+
 
 # Subentries of a floor (ADR-0005).
 SUBENTRY_SENSOR = "sensor"
