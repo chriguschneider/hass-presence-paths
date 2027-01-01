@@ -725,7 +725,8 @@ async def test_no_position_host_or_entity_id(
     mock_upstream: FakeUpstream,
 ) -> None:
     top = _top(hass)
-    ar.async_get(hass).async_create("Study", icon="mdi:desk")
+    # Found by alias; its id differs from every id in the message.
+    ar.async_get(hass).async_create("Library", aliases={"Study"}, icon="mdi:desk")
     await _setup(hass, top)
     client = await hass_ws_client(hass)
     msg_id = await _subscribe(client)
