@@ -992,6 +992,65 @@ describe('views', () => {
     );
   });
 
+  describe('dark theme', () => {
+    const swatches = (card) => $$(card, '.legend .swatch').map((s) => s.style.background);
+    const LIGHT = ['rgb(202, 221, 245)', 'rgb(42, 120, 214)', 'rgb(23, 66, 118)'];
+    const DARK = ['rgb(30, 80, 145)', 'rgb(66, 140, 226)', 'rgb(202, 221, 245)'];
+    const hassWith = (themes) => ({ connection, callWS, locale: { language: 'en' }, themes });
+
+    it('turns the three steps round: more is lighter', async () => {
+      const drawn = fakeCanvas();
+      const card = await mount({ floor: 'entry_flat', view: 'coverage' }, 'en', {
+        themes: { darkMode: true },
+      });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(swatches(card)).toEqual(DARK);
+      const colours = new Set();
+      const { data } = drawn.at(-1);
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]) colours.add(`rgb(${data[i]}, ${data[i + 1]}, ${data[i + 2]})`);
+      }
+      expect([...colours].every((c) => DARK.includes(c))).toBe(true);
+    });
+
+    it('turns the ramp of the heat map round too, orange stays', async () => {
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' }, 'en', {
+        themes: { darkMode: true },
+      });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect($(card, '.legend .ramp').style.background).toContain(DARK.join(', '));
+      expect(swatches(card)).toEqual(['rgb(231, 102, 36)']);
+    });
+
+    it('draws again when the theme changes with the card open, not on every hass', async () => {
+      const drawn = fakeCanvas();
+      const card = await mount({ floor: 'entry_flat', view: 'coverage' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect(swatches(card)).toEqual(LIGHT);
+      const plan = $(card, 'svg.plan');
+      card.hass = hassWith({ darkMode: false });
+      expect($(card, 'svg.plan')).toBe(plan);
+
+      const before = drawn.length;
+      card.hass = hassWith({ darkMode: true });
+      expect(swatches(card)).toEqual(DARK);
+      expect(drawn.length).toBeGreaterThan(before);
+      card.hass = hassWith({ darkMode: false });
+      expect(swatches(card)).toEqual(LIGHT);
+      expect(heatCalls).toHaveLength(1);
+    });
+
+    it('stays light when hass has no themes', async () => {
+      const card = await mount({ floor: 'entry_flat', view: 'heat_map' });
+      await flush();
+      connection.last.callback(LAYOUT);
+      expect($(card, '.legend .ramp').style.background).toContain(LIGHT.join(', '));
+    });
+  });
+
   it('keeps the chosen view while the editor changes the title, not when it changes the view', async () => {
     const card = await mount();
     connection.last.callback(LAYOUT);

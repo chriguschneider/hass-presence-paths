@@ -5,6 +5,8 @@ import {
   CARD_TAG,
   CARD_VERSION,
   BLUE_RAMP,
+  BLUE_RAMP_DARK,
+  COVERAGE_SEEN_S,
   HOLD_MS,
   ORANGE,
   SillyWalksCard,
@@ -12,6 +14,7 @@ import {
   VIEWS,
   ariaText,
   blueAt,
+  blueRamp,
   boundsRect,
   boxesPath,
   boxToSvg,
@@ -36,11 +39,13 @@ import {
   heatSummary,
   heldPlaces,
   isRoomOccupied,
+  isDarkTheme,
   isRoomUnknown,
   isUnknown,
   outlinePath,
   nearRoom,
   percentile,
+  rampGradient,
   ROOM_MARGIN_M,
   roomCells,
   roomCoverage,
@@ -536,6 +541,37 @@ describe('coverage blocks', () => {
     expect(cellM).toBeCloseTo(0.3);
     expect(blocks.a).toEqual([[-1, 5]]);
   });
+
+  it('sees a block once the seconds of its cells add up to 5', () => {
+    expect(COVERAGE_SEEN_S).toBe(5);
+    // A walk through block (0, 0): one second in each of five cells.
+    const walk = [
+      [0, 0, 1],
+      [1, 0, 1],
+      [2, 0, 1],
+      [2, 1, 1],
+      [2, 2, 1],
+    ];
+    expect(coverageBlocks({ a: walk }, 0.1).coverage.a).toEqual([[0, 0]]);
+    expect(coverageBlocks({ a: walk.slice(1) }, 0.1).coverage.a).toEqual([]);
+    // 4 s in one cell and 1 s in another of the same block.
+    expect(coverageBlocks({ a: [[1, 1, 4], [0, 2, 1]] }, 0.1).coverage.a).toEqual([[0, 0]]);
+  });
+
+  it('adds up the seconds per sensor, never across sensors', () => {
+    const coverage = { a: [[0, 0, 3]], b: [[1, 1, 2]] };
+    expect(coverageBlocks(coverage, 0.1).coverage).toEqual({ a: [], b: [] });
+  });
+
+  it('adds up the seconds of a block on negative coordinates', () => {
+    // Cells -1 to -3 make block -1; cell -4 is in block -2.
+    const coverage = { a: [[-1, -1, 2], [-3, -3, 3], [-4, -1, 4]] };
+    expect(coverageBlocks(coverage, 0.1).coverage.a).toEqual([[-1, -1]]);
+  });
+
+  it('counts a cell without its seconds as seen, as an older server sends them', () => {
+    expect(coverageBlocks({ a: [[0, 0], [5, 5, 1]] }, 0.1).coverage.a).toEqual([[0, 0]]);
+  });
 });
 
 describe('coverage per room', () => {
@@ -595,6 +631,15 @@ describe('coverage per room', () => {
       sensors: { s: 0 },
     });
     expect(roomCoverage({ s: [[0, 0]] }, 0.1, room('none'), ['s']).all).toBe(0);
+  });
+
+  it('agrees with the picture on blocks whose seconds add up', () => {
+    const square = room('a', box(0, 0, 0.6, 0.6));
+    // Block (0, 0) has 5 s over three cells, block (1, 1) only 4 s.
+    const coverage = { s: [[0, 0, 2], [1, 1, 2], [2, 2, 1], [3, 3, 4]] };
+    const { coverage: blocks } = coverageBlocks(coverage, 0.1);
+    expect(blocks.s).toEqual([[0, 0]]);
+    expect(roomCoverage(coverage, 0.1, square, ['s']).all).toBe(0.25);
   });
 
   it('rounds down to whole per cent, and more than nothing to at least 1', () => {
@@ -771,6 +816,61 @@ describe('coverage pixels', () => {
     expect(pixel(pixels, bounds, 30, 20)).toEqual([...BLUE_RAMP[1], 255]);
     expect(pixel(pixels, bounds, 60, 15)).toEqual([0, 0, 0, 0]);
   });
+
+  it('turns the steps round on a dark theme: more is lighter', () => {
+    const ramp = blueRamp(true);
+    expect(ramp).toBe(BLUE_RAMP_DARK);
+    expect(blueRamp(false)).toBe(BLUE_RAMP);
+    const coverage = { ...HEAT.coverage, sensor_hall: [[30, 20]], sensor_attic: [[30, 20]] };
+    const pixels = coveragePixels(coverage, bounds, null, ramp);
+    expect(pixel(pixels, bounds, 10, 40)).toEqual([...BLUE_RAMP_DARK[0], 255]);
+    expect(pixel(pixels, bounds, 30, 20)).toEqual([...BLUE_RAMP_DARK[2], 255]);
+    const one = coveragePixels(HEAT.coverage, bounds, 'sensor_study', ramp);
+    expect(pixel(one, bounds, 10, 40)).toEqual([...BLUE_RAMP_DARK[1], 255]);
+  });
+});
+
+describe('dark theme', () => {
+  // Relative luminance and contrast ratio of WCAG 2.x.
+  const luminance = (c) => {
+    const [r, g, b] = c.map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('goes from dark to light, each step apart from the one before', () => {
+    const lum = BLUE_RAMP_DARK.map(luminance);
+    expect(lum[0]).toBeLessThan(lum[1]);
+    expect(lum[1]).toBeLessThan(lum[2]);
+    // About 2 : 1 from one step to the next (issue #114).
+    expect(contrast(BLUE_RAMP_DARK[0], BLUE_RAMP_DARK[1])).toBeGreaterThan(1.8);
+    expect(contrast(BLUE_RAMP_DARK[1], BLUE_RAMP_DARK[2])).toBeGreaterThan(1.8);
+  });
+
+  it('reads the theme from hass, light when it does not say', () => {
+    expect(isDarkTheme({ themes: { darkMode: true } })).toBe(true);
+    expect(isDarkTheme({ themes: { darkMode: false } })).toBe(false);
+    expect(isDarkTheme({ themes: {} })).toBe(false);
+    expect(isDarkTheme({})).toBe(false);
+    expect(isDarkTheme(null)).toBe(false);
+  });
+
+  it('draws the stay on the ramp of the theme', () => {
+    const row = { ix: 0, iy: 0, width: 2, height: 1, cellM: 0.1 };
+    const pixels = heatMapPixels([[0, 0, 5, 0], [1, 0, 500, 0]], row, undefined, BLUE_RAMP_DARK);
+    expect(pixel(pixels, row, 0, 0)).toEqual([...BLUE_RAMP_DARK[0], 255]);
+    expect(pixel(pixels, row, 1, 0)).toEqual([...BLUE_RAMP_DARK[2], 255]);
+    expect(blueAt(1, BLUE_RAMP_DARK)).toEqual(BLUE_RAMP_DARK[2]);
+    expect(rampGradient(BLUE_RAMP_DARK)).toBe(
+      'linear-gradient(to right, rgb(30, 80, 145), rgb(66, 140, 226), rgb(202, 221, 245))',
+    );
+  });
 });
 
 describe('heat map texts', () => {
@@ -833,6 +933,12 @@ describe('heat map texts', () => {
     expect(heatIsEmpty(HEAT_EMPTY, 'coverage')).toBe(true);
     expect(heatIsEmpty(HEAT_OFF, 'heat_map')).toBe(true);
     expect(heatIsEmpty({ ...HEAT, coverage: { s: [] } }, 'coverage')).toBe(true);
+    // Single seconds that make no block: nothing collected yet in this view.
+    const sparse = { ...HEAT, coverage: { s: [[0, 0, 1], [10, 10, 4]] } };
+    expect(heatIsEmpty(sparse, 'coverage')).toBe(true);
+    expect(heatIsEmpty({ ...HEAT, coverage: { s: [[0, 0, 4], [1, 1, 1]] } }, 'coverage')).toBe(
+      false,
+    );
   });
 });
 

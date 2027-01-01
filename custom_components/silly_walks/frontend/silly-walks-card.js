@@ -36,11 +36,20 @@ export const STAY_WINS_S = 60;
 /** Walks are fully opaque from this percentile of the walked cells on. */
 export const WALK_PERCENTILE = 0.95;
 // Blue and orange stay apart for every common colour blindness, and both
-// read on light and dark themes. Three stops of the blue: light, base, dark.
+// read on light and dark themes. Three stops of the blue from least to most:
+// on a light theme light to dark.
 export const BLUE_RAMP = [
   [202, 221, 245],
   [42, 120, 214],
   [23, 66, 118],
+];
+// On a dark theme the darkest blue nearly disappears, so the order turns
+// round: more is lighter. Each step has a contrast of about 2 : 1 to the one
+// before and to the card (issue #114).
+export const BLUE_RAMP_DARK = [
+  [30, 80, 145],
+  [66, 140, 226],
+  [202, 221, 245],
 ];
 export const ORANGE = [231, 102, 36];
 /** Card width at which text on the plan must still be readable. */
@@ -55,11 +64,14 @@ export const FAN_M = 1.2;
 export const FAN_DEG = 100;
 /** The smallest place to tap a sensor in the coverage view, at MIN_WIDTH_PX. */
 export const TAP_PX = 44;
-/**
- * Block size of the coverage view. A cell of 0.1 m needs 5 s of somebody in
- * it, so a way the sensors see whole still looks spotted (issue #70).
- */
+/** Block size of the coverage view (issue #70). */
 export const COVERAGE_BLOCK_M = 0.3;
+/**
+ * A sensor sees a block once the seconds of its cells add up to this:
+ * docs/engine.md, section 6 ("Seen by"). Also what a cell counts when an
+ * older server sends it without its seconds (it sent covered cells only).
+ */
+export const COVERAGE_SEEN_S = 5;
 /**
  * A card for one room draws people in it or at most this far beside it: the
  * margin of the room rule in docs/adr/0008-floor-rooms-sensors-places.md.
@@ -918,13 +930,23 @@ function put(data, offset, rgb, alpha) {
   data[offset + 3] = alpha;
 }
 
-/** The blue at `t` from 0 (light) to 1 (dark). */
-export function blueAt(t) {
+/** Whether Home Assistant shows a dark theme; false when it does not say. */
+export function isDarkTheme(hass) {
+  return hass?.themes?.darkMode === true;
+}
+
+/** The three blues from least to most for the theme. */
+export function blueRamp(dark) {
+  return dark ? BLUE_RAMP_DARK : BLUE_RAMP;
+}
+
+/** The blue at `t` from 0 (least) to 1 (most) on `ramp`. */
+export function blueAt(t, ramp = BLUE_RAMP) {
   const clamped = Math.min(1, Math.max(0, t));
   const [from, to, u] =
     clamped <= 0.5
-      ? [BLUE_RAMP[0], BLUE_RAMP[1], clamped * 2]
-      : [BLUE_RAMP[1], BLUE_RAMP[2], (clamped - 0.5) * 2];
+      ? [ramp[0], ramp[1], clamped * 2]
+      : [ramp[1], ramp[2], (clamped - 0.5) * 2];
   return from.map((value, i) => Math.round(value + (to[i] - value) * u));
 }
 
@@ -958,7 +980,7 @@ export function heatSummary(cells) {
  * STAY_MIN_S to the longest stay, walking in orange with its opacity by the
  * number of walks. Where both are, staying wins from STAY_WINS_S on.
  */
-export function heatMapPixels(cells, bounds, layers = { stay: true, walk: true }) {
+export function heatMapPixels(cells, bounds, layers = { stay: true, walk: true }, ramp = BLUE_RAMP) {
   const data = new Uint8ClampedArray(bounds.width * bounds.height * 4);
   const { maxStay, walkFull } = heatSummary(cells);
   const span = Math.log(maxStay / STAY_MIN_S);
@@ -969,7 +991,7 @@ export function heatMapPixels(cells, bounds, layers = { stay: true, walk: true }
     const walks = layers.walk && walked > 0;
     if (stays && (!walks || stay >= STAY_WINS_S)) {
       const t = span > 0 ? Math.log(stay / STAY_MIN_S) / span : 1;
-      put(data, offset, blueAt(t), 255);
+      put(data, offset, blueAt(t, ramp), 255);
     } else if (walks) {
       put(data, offset, ORANGE, Math.round(255 * Math.min(1, walked / walkFull)));
     }
@@ -978,10 +1000,10 @@ export function heatMapPixels(cells, bounds, layers = { stay: true, walk: true }
 }
 
 /**
- * What the sensors see as RGBA pixels: light where one sees, medium where
- * two do, dark from three on. With `sensor`, only its cells, in medium.
+ * What the sensors see as RGBA pixels, in the three steps of `ramp`: one
+ * sensor, two, three or more. With `sensor`, only its cells, in the middle one.
  */
-export function coveragePixels(coverage, bounds, sensor = null) {
+export function coveragePixels(coverage, bounds, sensor = null, ramp = BLUE_RAMP) {
   const data = new Uint8ClampedArray(bounds.width * bounds.height * 4);
   const counts = new Map();
   for (const [id, cells] of Object.entries(coverage ?? {})) {
@@ -992,27 +1014,31 @@ export function coveragePixels(coverage, bounds, sensor = null) {
     }
   }
   for (const [offset, count] of counts) {
-    put(data, offset, sensor !== null ? BLUE_RAMP[1] : BLUE_RAMP[Math.min(count, 3) - 1], 255);
+    put(data, offset, sensor !== null ? ramp[1] : ramp[Math.min(count, 3) - 1], 255);
   }
   return { width: bounds.width, height: bounds.height, data };
 }
 
 /**
  * The coverage in blocks of `blockM` (a whole number of cells): a sensor sees
- * a block when it saw at least one of its cells. Returns the block size it
- * used and the blocks per sensor, each once.
+ * a block once the seconds of its cells `[ix, iy, seconds]` add up to
+ * COVERAGE_SEEN_S. Returns the block size it used and the blocks per sensor,
+ * each once.
  */
 export function coverageBlocks(coverage, cellM = CELL_M, blockM = COVERAGE_BLOCK_M) {
   const factor = Math.max(1, Math.round(blockM / cellM));
   const blocks = {};
   for (const [id, cells] of Object.entries(coverage ?? {})) {
-    const seen = new Map();
-    for (const [ix, iy] of cells) {
+    const sums = new Map();
+    for (const [ix, iy, seconds] of cells ?? []) {
       const bx = Math.floor(ix / factor);
       const by = Math.floor(iy / factor);
-      seen.set(`${bx},${by}`, [bx, by]);
+      const key = `${bx},${by}`;
+      const block = sums.get(key) ?? { at: [bx, by], n: 0 };
+      block.n += seconds ?? COVERAGE_SEEN_S;
+      sums.set(key, block);
     }
-    blocks[id] = [...seen.values()];
+    blocks[id] = [...sums.values()].filter((b) => b.n >= COVERAGE_SEEN_S).map((b) => b.at);
   }
   return { cellM: factor * cellM, coverage: blocks };
 }
@@ -1128,7 +1154,9 @@ export function sinceText(texts, since, language = 'en') {
 /** Whether there is nothing to draw in a view of a heat map answer. */
 export function heatIsEmpty(heat, view) {
   if (view === 'coverage') {
-    return !Object.values(heat?.coverage ?? {}).some((cells) => cells.length);
+    // The blocks the picture draws: single seconds are nothing collected yet.
+    const blocks = coverageBlocks(heat?.coverage, heat?.cell_m ?? CELL_M);
+    return !Object.values(blocks.coverage).some((cells) => cells.length);
   }
   return !(heat?.cells ?? []).length;
 }
@@ -1243,10 +1271,7 @@ const STYLE = `
   .legend label { display: inline-flex; align-items: center; gap: 6px; }
   .legend .row { flex-basis: 100%; }
   .legend .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
-  .legend .ramp {
-    display: inline-block; width: 64px; height: 10px; border-radius: 2px;
-    background: linear-gradient(to right, ${rgb(BLUE_RAMP[0])}, ${rgb(BLUE_RAMP[1])}, ${rgb(BLUE_RAMP[2])});
-  }
+  .legend .ramp { display: inline-block; width: 64px; height: 10px; border-radius: 2px; }
   .views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   .views button {
     font: inherit; padding: 4px 12px; cursor: pointer; border-radius: 16px;
@@ -1276,6 +1301,11 @@ const STYLE = `
 
 function rgb(colour) {
   return `rgb(${colour.join(', ')})`;
+}
+
+/** The legend's ramp of the stay, from least to most. */
+export function rampGradient(ramp) {
+  return `linear-gradient(to right, ${ramp.map(rgb).join(', ')})`;
 }
 
 function svg(tag, attrs = {}) {
@@ -1388,12 +1418,16 @@ export class SillyWalksCard extends Base {
 
   // Home Assistant sets `hass` on every state change anywhere, and nothing
   // here depends on a state: render once, and again only when the user's
-  // language or the card's room device changes; the subscription does the rest.
+  // language, the card's room device or light and dark theme change; the
+  // subscription does the rest.
   set hass(hass) {
     const first = !this._hass;
     const language = languageOf(hass);
     const relabel =
-      !first && (language !== languageOf(this._hass) || this._roomKeyOf(hass) !== this._roomKey);
+      !first &&
+      (language !== languageOf(this._hass) ||
+        this._roomKeyOf(hass) !== this._roomKey ||
+        isDarkTheme(hass) !== isDarkTheme(this._hass));
     this._hass = hass;
     if (first) {
       this._render();
@@ -1715,13 +1749,14 @@ export class SillyWalksCard extends Base {
     const cellM = heat.cell_m ?? CELL_M;
     let bounds;
     let pixels;
+    const ramp = blueRamp(isDarkTheme(this._hass));
     if (this._view === 'heat_map') {
       bounds = cellBounds(view, cellM);
-      pixels = heatMapPixels(heat.cells, bounds, this._layers);
+      pixels = heatMapPixels(heat.cells, bounds, this._layers, ramp);
     } else {
       const blocks = coverageBlocks(heat.coverage, cellM);
       bounds = cellBounds(view, blocks.cellM);
-      pixels = coveragePixels(blocks.coverage, bounds, this._sensor);
+      pixels = coveragePixels(blocks.coverage, bounds, this._sensor, ramp);
     }
     const href = this._toDataUrl(pixels);
     if (!href) return null;
@@ -1758,6 +1793,7 @@ export class SillyWalksCard extends Base {
   _buildHeatLegend(texts, heat) {
     const legend = document.createElement('div');
     legend.className = 'legend';
+    const blues = blueRamp(isDarkTheme(this._hass));
     const swatch = (colour) => {
       const node = document.createElement('span');
       node.className = 'swatch';
@@ -1786,6 +1822,7 @@ export class SillyWalksCard extends Base {
       };
       const ramp = document.createElement('span');
       ramp.className = 'ramp';
+      ramp.style.background = rampGradient(blues);
       const { maxStay } = heatSummary(heat.cells);
       layer(
         'stay',
@@ -1811,11 +1848,11 @@ export class SillyWalksCard extends Base {
     };
     const chosen = (this._shown?.sensors ?? []).find((s) => s.id === this._sensor);
     if (chosen) {
-      item(BLUE_RAMP[1], format(texts.coverage_sensor, { sensor: chosen.name }));
+      item(blues[1], format(texts.coverage_sensor, { sensor: chosen.name }));
     } else {
-      item(BLUE_RAMP[0], texts.coverage_1);
-      item(BLUE_RAMP[1], texts.coverage_2);
-      item(BLUE_RAMP[2], texts.coverage_3);
+      item(blues[0], texts.coverage_1);
+      item(blues[1], texts.coverage_2);
+      item(blues[2], texts.coverage_3);
     }
     const hint = words(texts.coverage_hint);
     hint.className = 'row';
