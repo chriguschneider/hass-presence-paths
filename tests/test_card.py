@@ -11,8 +11,14 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.silly_walks import CARD_FILENAME, CARD_URL
+from custom_components.silly_walks import CARD_FILENAME, page
 from custom_components.silly_walks.const import DOMAIN, VERSION
+
+FRONTEND = Path(page.FRONTEND_DIR)
+
+
+def _card_url(hass: HomeAssistant) -> str:
+    return page.frontend_url(hass, CARD_FILENAME)
 
 
 def _module_urls(hass: HomeAssistant) -> frozenset[str]:
@@ -24,32 +30,75 @@ async def test_card_survives_reload_and_leaves_on_unload(
 ) -> None:
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert CARD_URL in _module_urls(hass)
+    assert _card_url(hass) in _module_urls(hass)
 
     # A reload unloads (removes the URL) and sets up again (adds it back);
     # registering the static path a second time would fail the setup.
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.LOADED
-    assert CARD_URL in _module_urls(hass)
+    assert _card_url(hass) in _module_urls(hass)
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert CARD_URL not in _module_urls(hass)
+    assert _card_url(hass) not in _module_urls(hass)
 
 
-async def test_card_file_is_served(
+async def test_frontend_is_served_under_the_fingerprint(
     hass: HomeAssistant, hass_client, config_entry: MockConfigEntry
 ) -> None:
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
+    url = _card_url(hass)
+    assert "?" not in url
+    assert url.startswith(f"/silly_walks_static/{page.fingerprint(FRONTEND)}/")
+    assert not any("/silly_walks/frontend" in u for u in _module_urls(hass))
+
     client = await hass_client()
-    response = await client.get(CARD_URL)
-    assert response.status == HTTPStatus.OK
-    body = await response.text()
-    assert f"CARD_VERSION = '{VERSION}'" in body
-    assert CARD_URL.endswith(f"{CARD_FILENAME}?v={VERSION}")
+    files = [p for p in FRONTEND.rglob("*.js") if p.is_file()]
+    assert files
+    holders = []
+    for path in files:
+        name = path.relative_to(FRONTEND).as_posix()
+        response = await client.get(page.frontend_url(hass, name))
+        assert response.status == HTTPStatus.OK, name
+        assert "javascript" in response.content_type, name
+        if f"CARD_VERSION = '{VERSION}'" in await response.text():
+            holders.append(name)
+    assert len(holders) == 1
+
+    # The old address is not served any more.
+    old = await client.get(f"/silly_walks/frontend/{CARD_FILENAME}?v={VERSION}")
+    assert old.status == HTTPStatus.NOT_FOUND
+
+
+def _copy(tmp_path: Path) -> Path:
+    root = tmp_path / "frontend"
+    (root / "sub").mkdir(parents=True)
+    (root / "a.js").write_text("one", encoding="utf-8")
+    (root / "sub" / "b.js").write_text("two", encoding="utf-8")
+    return root
+
+
+def test_fingerprint_follows_the_files(tmp_path: Path) -> None:
+    root = _copy(tmp_path)
+    base = page.fingerprint(root)
+    assert len(base) == 12
+    assert page.fingerprint(root) == base
+
+    (root / "a.js").write_text("changed", encoding="utf-8")
+    changed = page.fingerprint(root)
+    assert changed != base
+    (root / "a.js").write_text("one", encoding="utf-8")
+    assert page.fingerprint(root) == base
+
+    (root / "a.js").rename(root / "c.js")
+    assert page.fingerprint(root) != base
+    (root / "c.js").rename(root / "a.js")
+
+    (root / "sub" / "new.js").write_text("", encoding="utf-8")
+    assert page.fingerprint(root) != base
 
 
 def test_release_zip_carries_the_frontend() -> None:
@@ -78,8 +127,8 @@ async def test_two_floors_share_the_card(
 
     assert await hass.config_entries.async_unload(second.entry_id)
     await hass.async_block_till_done()
-    assert CARD_URL in _module_urls(hass)
+    assert _card_url(hass) in _module_urls(hass)
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert CARD_URL not in _module_urls(hass)
+    assert _card_url(hass) not in _module_urls(hass)
