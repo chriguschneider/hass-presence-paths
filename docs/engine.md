@@ -413,15 +413,31 @@ floor stored before rooms gives the same config as before (ADR-0008):
   place across the two boxes of an L-shaped room is inside.
 - **The sensors that see a room** are those that name it; if none does, those
   without rooms; if there are none either, nobody.
-- **The sensors that cover a place**, first match: (1) the sensors that name
-  its room; (2) its stored `sensors`, also when they were removed; (3) the
-  sensors that see its room; (4) every sensor of the floor.
-- A place that this leaves without a sensor of the floor is **unknown**: the
-  sensors it refers to (its own id when there are none) are reported offline
-  in every step.
-- Repairs: a place without a sensor, a room without a sensor (instead of the
-  place repair for its places), and a place that lies in no room of a floor
-  with rooms. Each disappears when its cause is gone.
+- **The candidates of a place**, first match: (1) the sensors that name its
+  room; (2) its stored `sensors`; (3) the sensors that see its room; (4) every
+  sensor of the floor.
+- **Of these only the sensors that may see the place cover it** (`may_see`,
+  amendment of ADR-0008 of 2027-01-01). A sensor without rooms may see every
+  place. A sensor with rooms may see a place in a room only if it names that
+  room, and, in a room or not, only if every part of the box that lies in no
+  room is at most `ROOM_MARGIN_M` (0.5 m) from a room it names: beyond that the
+  room rule of section 1 drops its sightings. A part in another room does not
+  matter; the larger part decides the room. To check it, the box is cut at
+  every edge of every room box and at those edges moved out by 0.5 m; a piece
+  in no room is seen when one box of a named room has all four corners of the
+  piece within 0.5 m (the distance to a box is convex).
+- A place that this leaves without a sensor is **unknown, never empty**: its
+  own id stands for a sensor that never comes and is reported offline in every
+  step. Only when every stored sensor of the place was removed are those ids
+  reported offline instead. A sensor that exists is never reported offline for
+  this, and no other candidate steps in: nobody said that it sees the place.
+- A floor without rooms, or one whose sensors name no room, is not affected:
+  every sensor may see every place.
+- Repairs, one per place at most, each gone when its cause is: a place that no
+  sensor covers (`place_without_sensor`; none when its room has the room
+  repair); a place that a sensor would cover but for a part in no room beyond
+  the 0.5 m (`place_not_seen`); a room without a sensor; and a covered place
+  that lies in no room of a floor with rooms (`place_outside_rooms`).
 
 ### Which room a track is in
 

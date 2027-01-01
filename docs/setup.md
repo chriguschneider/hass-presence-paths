@@ -161,10 +161,16 @@ value can be changed there:
 - **People who fit:** how many the place counts at most, 1 to 6.
 - **Room and sensors:** not chosen here. The place belongs to the room that
   covers most of its box, and the sensors that see this room cover it. Draw
-  the room first. Two repairs can appear: "has no sensor" (no sensor sees the
-  place's room, so it is unknown: choose the room in a sensor) and "lies in
-  no room" (it goes on working: move it into a room or draw the room around
-  it).
+  the room first. A sensor with rooms sees only them and up to 0.5 m around
+  them, so a place is unknown, never empty, while no sensor may see all of
+  it. Three repairs can appear, at most one per place:
+  - "has no sensor": no sensor sees the place's room, so the place is
+    unknown. Choose the room in a sensor.
+  - "No sensor may see all of": the place, or a part of it, lies in no room
+    and more than 0.5 m from the rooms its sensors see, so it is unknown. Move
+    the place into a room, or draw the room around it.
+  - "lies in no room": a sensor sees it all the same, so it goes on working.
+    Move it into a room, or draw the room around it.
 - **When a sensor fails,** the others go on. The place is unknown only when
   none of its sensors is available, and nothing is empty before the sensors
   have connected or 90 s have passed after a start. Silly Walks notices by
@@ -193,9 +199,13 @@ A floor that exists keeps working as it is; nothing has to be done at once.
 When you want rooms:
 
 1. Draw them (step 3), all of them, corridors too. Until a place lies in one,
-   a repair says so; the place goes on working.
+   a repair says so.
 2. In each sensor (⋮ → *Change sensor*) choose the *Rooms it sees*. Until a
-   sensor names the room of a place, the sensors stored in the place apply.
+   sensor names the room of a place, the sensors stored in the place apply,
+   as long as they may see it: a sensor with rooms sees only them and up to
+   0.5 m around them. In between, a place that none of them may see is
+   unknown, never empty, and a repair says so. It is covered again once a
+   sensor names its room.
 3. Remove ignore boxes that only kept out another room. Keep those for
    mirrors and ghosts.
 
