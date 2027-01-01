@@ -1,0 +1,277 @@
+// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 0471c41, unchanged.
+// Never edit it here (ADR-0011): the page adds and overrides in style.js. tests/page.design.test.js compares the hash.
+export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes and building blocks.
+   Rules and pictures: README.md in this folder. The mockups use this very file.
+
+   Goes into the shadow root of a page or a card. Classes on the host (or on
+   .design): \`dark\` when hass.themes.darkMode, and \`page\` on a page. A card has
+   no \`page\`, then it keeps the primary colour of Home Assistant.
+   On a narrow screen (the property \`narrow\`) an element inside the shadow root,
+   around .frame, has the class \`narrow\`:
+
+   <x-page class="page dark"> #shadow-root <div class="narrow"><div class="frame">…
+*/
+
+:host,
+.design {
+  /* What can be operated. A card keeps the colour of the theme. */
+  --accent: var(--primary-color);
+  --accent-text: var(--primary-color);
+  --on-accent: var(--text-primary-color, #fff);
+
+  /* Status: light surface, strong mark. */
+  --ok: #44739e;
+  --ok-soft: rgba(132, 209, 253, 0.27);
+  --notice: #ff9800;
+  --notice-soft: rgba(255, 152, 0, 0.2);
+  --problem: #db4437;
+  --problem-soft: rgba(219, 68, 55, 0.17);
+  --danger: #c62828; /* under white words, which need more contrast than a mark */
+
+  /* Quiet surfaces, made from the text colour. */
+  --soft: rgba(0, 0, 0, 0.065);
+  --soft-strong: rgba(0, 0, 0, 0.13);
+  --field-line: rgba(0, 0, 0, 0.5);
+
+  /* What is measured. */
+  --warm: #ff9800;
+  --cold: #265a8c;
+  --rain: #84d1fd;
+  --sun: #ffd700;
+  --now: #db4437;
+
+  /* Sizes. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 16px;
+  --s4: 24px;
+  --box: 16px;
+  --part: 8px;
+  --tap: 44px;
+  --float: 0 3px 10px rgba(0, 0, 0, 0.3);
+
+  color-scheme: light; /* scroll bars, lists to choose from */
+  color: var(--primary-text-color);
+  font: 400 15px/1.4 var(--ha-font-family-body, Roboto, system-ui, sans-serif);
+}
+
+:host(.page),
+.design.page {
+  --accent: var(--ha-family-accent, #44739e);
+  --accent-text: var(--ha-family-accent-text, #44739e);
+  --on-accent: #fff;
+  --accent-soft: rgba(68, 115, 158, 0.15);
+  --primary-color: var(--accent); /* cards shown on the page take it over */
+}
+
+:host(.dark),
+.design.dark {
+  --soft: rgba(255, 255, 255, 0.1);
+  --soft-strong: rgba(255, 255, 255, 0.2);
+  --field-line: rgba(255, 255, 255, 0.5);
+  --cold: #82afdc;
+  color-scheme: dark;
+}
+
+:host(.page.dark),
+.design.page.dark {
+  --accent-text: var(--ha-family-accent-text, #84d1fd);
+  --accent-soft: rgba(132, 209, 253, 0.17);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; } /* stronger than any display below */
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3, .title { font-size: 18px; font-weight: 600; line-height: 1.3; }
+strong { font-weight: 600; }
+.small { font-size: 13px; color: var(--secondary-text-color); font-weight: 400; }
+.number { font-size: 32px; font-weight: 600; line-height: 1.1; }
+.number, .value, time { font-variant-numeric: tabular-nums; }
+svg.symbol, .round-only > svg, .menu > svg { width: 20px; height: 20px; fill: currentColor; flex: none; display: block; }
+
+button, .button { font: inherit; color: inherit; border: 0; background: none; margin: 0; padding: 0; cursor: pointer; text-align: inherit; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+[disabled], [aria-disabled="true"] { opacity: 0.45; cursor: default; }
+
+/* ---------- Page ---------- */
+
+/* The element around a page (ha-panel-custom) has no height, so 100 % of it is
+   nothing and the whole document would scroll, head and tabs with it. */
+:host(.page) { display: block; }
+:host(.page) .frame { height: 100vh; height: 100dvh; } /* vh for browsers without dvh */
+
+/* Head and content keep to the same --page-width in the middle. A calendar that
+   needs all of the screen sets --page-width: 100% on .frame. */
+.frame {
+  --edge: max(0px, (100% - var(--page-width, 1240px)) / 2);
+  display: grid; height: 100%; position: relative;
+  grid-template: ". brand tabs action ." auto "content content content content content" 1fr / var(--edge) auto 1fr auto var(--edge);
+  background: var(--primary-background-color); container: page / inline-size;
+}
+.brand { grid-area: brand; display: flex; align-items: center; gap: 10px; padding: 12px 16px; font-size: 18px; font-weight: 600; white-space: nowrap; }
+.brand img { width: 34px; height: 34px; display: block; }
+.brand .menu { display: none; }
+.content {
+  grid-area: content; overflow: auto; padding: 4px calc(16px + var(--edge)) 24px;
+  display: grid; gap: var(--s3); align-content: start; align-items: start;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+.content > * { grid-column: span 6; }
+.content > .wide { grid-column: 1 / -1; }
+.content > .third { grid-column: span 4; }
+.content > .two-thirds { grid-column: span 8; }
+/* As many boxes in a row as fit with 260 px each, beside an open sidebar too. */
+@container page (max-width: 860px) { .content > .third { grid-column: span 6; } .content > .two-thirds, .content > .two-thirds + .third { grid-column: 1 / -1; } }
+@container page (max-width: 584px) { .content > :not(.wide) { grid-column: 1 / -1; } }
+
+.tabs { grid-area: tabs; justify-self: start; overflow-x: auto; scrollbar-width: none; margin: 12px 16px 12px 0; align-self: center; display: flex; gap: 2px; padding: 4px; border-radius: 99px; background: var(--soft); }
+.tabs button { display: flex; align-items: center; gap: 7px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.frame > .action { grid-area: action; align-self: center; margin-right: 16px; }
+@container page (max-width: 760px) { .tabs button { padding: 0 10px; } .tabs .symbol { display: none; } } /* beside an open sidebar */
+
+.narrow .frame { grid-template: "brand" auto "content" 1fr "tabs" auto / 1fr; }
+.narrow .brand { padding: 8px 12px; }
+.narrow .brand .menu { display: grid; }
+.narrow .content { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 88px; }
+.narrow .content > * { grid-column: 1 / -1; }
+.narrow .tabs { justify-self: stretch; margin: 0; gap: 0; border-radius: 0; padding: 6px 2px max(8px, env(safe-area-inset-bottom)); background: var(--card-background-color); border-top: 1px solid var(--divider-color); }
+.narrow .tabs button { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 0; font-size: 12px; color: var(--secondary-text-color); position: relative; }
+.narrow .tabs button .symbol { display: block; box-sizing: content-box; width: 22px; height: 22px; padding: 4px 15px; border-radius: 99px; }
+.narrow .tabs button[aria-selected="true"] { background: none; color: var(--accent-text); }
+.narrow .tabs button[aria-selected="true"] .symbol { background: var(--accent-soft); }
+.narrow .tabs .count { position: absolute; top: 0; left: calc(50% + 6px); }
+.narrow .frame > .action { grid-area: auto; position: absolute; right: 16px; bottom: 88px; width: 54px; height: 54px; margin: 0; padding: 0; justify-content: center; border-radius: var(--box); box-shadow: var(--float); }
+.narrow .frame > .action span { display: none; }
+.narrow .frame > .action .symbol { width: 26px; height: 26px; }
+
+/* ---------- Status ---------- */
+
+.status { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--box); background: var(--soft); }
+.status strong { display: block; font-size: 18px; line-height: 1.3; }
+.mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: #fff; background: var(--ok); }
+.mark.little { width: 20px; height: 20px; }
+.mark.little .symbol { width: 14px; height: 14px; }
+.ok { background: var(--ok-soft); } .notice { background: var(--notice-soft); } .problem { background: var(--problem-soft); }
+.mark.ok, .ok > .mark { background: var(--ok); color: #fff; }
+.mark.notice, .notice > .mark { background: var(--notice); color: #212121; }
+.mark.problem, .problem > .mark { background: var(--problem); color: #fff; }
+.mark.unknown, .unknown > .mark { background: none; color: inherit; border: 2px dashed var(--secondary-text-color); }
+.count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--notice); color: #212121; font-size: 12px; font-weight: 600; line-height: 1; }
+
+/* ---------- Box and rows ---------- */
+
+.box { min-width: 0; padding: var(--s3); border: 1px solid var(--divider-color); border-radius: var(--box); background: var(--card-background-color); }
+.box > h2, .top { margin-bottom: var(--s2); }
+.top { display: flex; align-items: center; gap: var(--s2); min-height: 28px; }
+.top > :first-child { flex: 1; min-width: 0; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--tap); padding: 8px 0; border-top: 1px solid var(--divider-color); }
+.row:first-child, h2 + .row, .top + .row { border-top: 0; }
+.row > .text { flex: 1; min-width: 0; }
+.row .small { display: block; }
+.row > .value { font-weight: 600; text-align: right; }
+.row > .symbol:last-child { color: var(--secondary-text-color); }
+.round { flex: none; position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); }
+.person { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 15px; font-weight: 600; background: var(--person); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
+.actions .button { white-space: normal; text-align: center; padding-block: 4px; } /* long words on a narrow screen */
+/* The chosen one of several boxes. Its button or a check mark says it too. */
+.box.chosen { border-color: var(--accent-text); }
+.box.chosen:not(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; } /* over the border, so nothing moves */
+
+/* ---------- To operate ---------- */
+
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--tap); padding: 0 18px; border-radius: 99px; background: var(--soft); white-space: nowrap; }
+.button.main { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.button.danger { background: var(--danger); color: #fff; font-weight: 600; }
+.button.plain { background: none; color: var(--accent-text); font-weight: 600; padding: 0 12px; }
+.button.round-only, .menu { flex: none; display: inline-grid; place-items: center; place-content: center; width: var(--tap); height: var(--tap); min-height: 0; padding: 0; gap: 0; border-radius: 50%; font-size: 24px; line-height: 1; }
+@media (hover: hover) { .button:not([aria-disabled="true"]):hover, .chip:hover, .room:hover { box-shadow: inset 0 0 0 99px var(--soft); } }
+/* data-busy="true" while it works: turns in place of the symbol. */
+.button[data-busy="true"]::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: turn 1s linear infinite; }
+.button[data-busy="true"] > svg { display: none; }
+.button.round-only[data-busy="true"] { font-size: 0; }
+@keyframes turn { to { transform: rotate(1turn); } }
+
+.choice { display: inline-flex; max-width: 100%; gap: 2px; padding: 4px; border-radius: 99px; background: var(--soft); }
+.choice button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; min-width: 36px; padding: 0 14px; border-radius: 99px; white-space: nowrap; position: relative; }
+.choice button::after { content: ""; position: absolute; inset: -4px 0; } /* 44 px to tap */
+.choice button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: 99px; border: 1px solid var(--divider-color); }
+.chip[aria-pressed="true"] { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 99px; background: none; border: 2px solid var(--field-line); }
+.switch::before { content: ""; position: absolute; inset: 50% auto auto 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--field-line); transform: translateY(-50%); }
+.switch::after { content: ""; position: absolute; inset: -11px -2px; }
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"]::before { left: 20px; width: 18px; height: 18px; background: var(--on-accent); }
+
+.field { display: grid; gap: var(--s1); }
+.field > span:first-child { font-weight: 600; }
+.field input, .field select, .field .input { font: inherit; color: inherit; width: 100%; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); display: flex; align-items: center; }
+.field.wrong .input, .field.wrong input { border: 2px solid var(--problem); }
+.field .error { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+
+/* Without a style of its own the track is white in the dark, whatever
+   color-scheme says. The script sets --filled to the share, such as 40%. */
+input[type="range"] { appearance: none; display: block; width: 100%; min-width: 0; height: var(--tap); margin: 0; padding: 0; border: 0; border-radius: 99px; background: none; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--accent) 0 0) 0 / var(--filled, 0%) 100% no-repeat var(--soft-strong); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--accent) 0 0) 0 / var(--filled, 0%) 100% no-repeat var(--soft-strong); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border: 0; border-radius: 50%; background: var(--accent); }
+input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--accent); }
+
+/* What came of a button, right below it. Without text it takes no room, also no
+   gap of a grid. Not display: none: a screen reader only announces what changes
+   in a live region (role="status") that was there before. */
+.answer { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); font-size: 13px; color: var(--secondary-text-color); }
+.answer:empty { position: absolute; margin: 0; }
+.answer.problem:not(:empty) { padding: 8px 12px; border-radius: var(--part); color: inherit; }
+
+/* ---------- Showing ---------- */
+
+/* Certain is filled, expected is pale or dashed, unknown is hatched. */
+.bar { display: flex; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.bar i { background: var(--bar, var(--accent)); }
+.bar i.expected { opacity: 0.35; }
+.unknown-area.unknown-area { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, transparent 2px 8px); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--secondary-text-color); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 10px; border-radius: 3px; background: var(--k); }
+.legend i.line { height: 0; border-top: 3px solid var(--k); border-radius: 0; background: none; }
+.legend i.dashed { border-top-style: dashed; }
+
+.empty { display: grid; justify-items: center; gap: var(--s2); padding: 48px 24px; text-align: center; }
+.empty img { width: 72px; height: 72px; }
+.loading { border-radius: var(--part); background: var(--soft); min-height: 15px; animation: breathe 1.6s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: 0.4; } }
+.note { display: flex; align-items: center; gap: var(--s2); min-height: 20px; }
+
+/* ---------- Rooms ---------- */
+
+/* A floor is .top with its name, then .rooms with one button.room per room, like
+   the area card of Home Assistant: .round with the symbol (a .mark.little on it
+   when there is something to say), strong, .small. */
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--s2); }
+.narrow .rooms { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.room { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; min-height: 104px; padding: 12px 4px; text-align: center; line-height: 1.3; hyphens: auto; overflow-wrap: anywhere; border: 1px solid var(--divider-color); border-radius: var(--box); background: var(--card-background-color); }
+.room .round { margin-bottom: 4px; }
+.round > .mark { position: absolute; top: -5px; right: -8px; }
+/* Words on a tint or on hatching have to stay readable. */
+.room.in { border-color: transparent; background: linear-gradient(var(--ok-soft) 0 0) var(--card-background-color); }
+.room.in .small { color: inherit; }
+.room.unknown-area { background-color: var(--card-background-color); }
+.room.unknown-area > :not(.round) { background: var(--card-background-color); box-shadow: 4px 0 var(--card-background-color), -4px 0 var(--card-background-color); }
+.room.unknown-area > .round { background: linear-gradient(var(--soft) 0 0) var(--card-background-color); }
+
+/* ---------- Above the page ---------- */
+
+.dialog { width: min(480px, 100%); padding: var(--s3); border-radius: var(--box); background: var(--card-background-color); box-shadow: var(--float); display: grid; gap: var(--s3); }
+.dialog .top { margin: 0; }
+.dialog .actions { justify-content: flex-end; margin: 0; }
+.narrow .dialog { width: 100%; border-radius: var(--box) var(--box) 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.over { box-shadow: var(--float); background: var(--card-background-color); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+`;

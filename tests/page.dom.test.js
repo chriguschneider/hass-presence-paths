@@ -510,13 +510,13 @@ describe('the look (ADR-0011, amendment)', () => {
 describe('the modules of the page', () => {
   const files = readdirSync(PAGE_DIR).filter((name) => name.endsWith('.js'));
 
-  it('has a colour only in style.js and icons.js', () => {
+  it('has a colour only in design.js, style.js and icons.js', () => {
     const colour = /#[0-9a-f]{3,8}\b|rgba?\(/i;
     const found = [...files.map((name) => join(PAGE_DIR, name)), join(FRONTEND, 'silly-walks-page.js')]
       .filter((path) => colour.test(readFileSync(path, 'utf-8')))
       .map((path) => path.split(/[\\/]/).pop())
       .sort();
-    expect(found).toEqual(['icons.js', 'style.js']);
+    expect(found).toEqual(['design.js', 'icons.js', 'style.js']);
   });
 
   it('has the same keys in both languages and no ß', async () => {
