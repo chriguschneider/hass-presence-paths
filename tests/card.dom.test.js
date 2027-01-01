@@ -1153,6 +1153,60 @@ describe('language', () => {
   });
 });
 
+describe('the places of the page', () => {
+  it('has no beside attribute and empty slots on a dashboard', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    expect(card.hasAttribute('beside')).toBe(false);
+    expect($(card, 'slot[name="floors"]').assignedNodes()).toEqual([]);
+    expect($(card, 'slot[name="rooms"]').assignedNodes()).toEqual([]);
+  });
+
+  it('has the row above the plan: the slot for floors, then the views', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const top = $(card, '.card-content > .top');
+    expect([...top.children].map((node) => node.tagName.toLowerCase() + (node.className ? `.${node.className}` : ''))).toEqual([
+      'slot',
+      'div.views',
+    ]);
+    expect(top.nextElementSibling.className).toBe('body');
+  });
+
+  it('keeps the slot of the floors when the card shows only a sentence', async () => {
+    const card = await mount({ floor: '' });
+    expect($(card, '.top slot[name="floors"]')).not.toBeNull();
+    expect($(card, '.views')).toBeNull();
+  });
+
+  it('has the legend first in .side, and .side after the plan', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    const side = $(card, '.body > .side');
+    expect($(card, 'svg.plan').nextElementSibling).toBe(side);
+    expect(side.firstElementChild.classList.contains('legend')).toBe(true);
+    expect(side.firstElementChild.classList.contains('live')).toBe(true);
+  });
+
+  it('has the slot for the rooms only in Live', async () => {
+    const card = await mount();
+    connection.last.callback(LAYOUT);
+    expect($(card, '.side slot[name="rooms"]')).not.toBeNull();
+    $(card, '.views button[data-view="coverage"]').click();
+    await flush();
+    expect($(card, 'slot[name="rooms"]')).toBeNull();
+    expect($(card, '.side > .legend').classList.contains('live')).toBe(false);
+  });
+
+  it('puts the layout rules in the style', async () => {
+    const { STYLE } = await import('../custom_components/silly_walks/frontend/style.js');
+    expect(STYLE).toContain(':host([beside]) .card-content { container: plan / inline-size; }');
+    expect(STYLE).toContain('@container plan (min-width: 700px)');
+    expect(STYLE).toContain('grid-template-columns: minmax(0, 1fr) 260px');
+    expect(STYLE).toContain('.legend svg { width: 14px; height: 14px; flex: none; }');
+  });
+});
+
 describe('focus', () => {
   it('keeps the focus on a view button pressed with the keyboard', async () => {
     const card = await mount();
@@ -1613,7 +1667,7 @@ describe('views', () => {
         'A sensor was moved since 2 January 2027. Part of this picture is from its old ' +
           "position. The floor's button Delete heat map starts it again.",
       );
-      expect($(card, 'svg.plan').nextElementSibling.classList.contains('legend')).toBe(true);
+      expect($(card, '.moved').previousElementSibling.classList.contains('legend')).toBe(true);
       expect(note(card)).toBe('');
     });
 

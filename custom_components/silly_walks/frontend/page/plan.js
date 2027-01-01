@@ -4,6 +4,8 @@
 // card's. The floor is in the address, `/silly_walks/plan/<floor id>`.
 import { CARD_TAG } from '../silly-walks-card.js';
 import { blocker, createBlocker } from './data.js';
+import { TEXTS as HOUSE_TEXTS, cardsOf, roomHref } from './house.js';
+import { symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** With more floors than this the choice is a select, not a group of links. */
@@ -14,10 +16,12 @@ const DEFAULT_PREFIX = '/silly_walks';
 export const TEXTS = {
   en: {
     floor: 'Floor',
+    rooms: 'Rooms',
     not_found: 'This floor does not exist, or you may not see it.',
   },
   de: {
     floor: 'Stockwerk',
+    rooms: 'Räume',
     not_found: 'Dieses Stockwerk gibt es nicht, oder du darfst es nicht sehen.',
   },
 };
@@ -44,6 +48,17 @@ function element(tag, className) {
   return node;
 }
 
+/**
+ * The word of a room in the list: only what is known. Everything but a known
+ * occupied or empty is unknown, never empty (ADR-0004); no number of people
+ * (ADR-0008). Returns a key of the texts of `house.js`.
+ */
+export function roomWord(state) {
+  if (state === 'occupied') return 'occupied';
+  if (state === 'empty') return 'empty';
+  return 'unknown';
+}
+
 /** The tab: same interface as every tab, `{ node, update, stop }`. */
 export function create() {
   const node = element('div', 'content');
@@ -64,6 +79,14 @@ export function create() {
   missing.appendChild(sentence);
   const card = document.createElement(CARD_TAG);
   card.className = 'wide';
+  chooser.slot = 'floors';
+  // The rooms of the floor, beside the plan in Live (the card's slot "rooms").
+  const roomsBox = element('section');
+  roomsBox.slot = 'rooms';
+  const roomsHeading = element('h2');
+  roomsBox.appendChild(roomsHeading);
+  /** The rows by room id; they stay, so the focus does. */
+  const rows = new Map();
   /** The links of the group by floor id; they stay, so the focus does too. */
   const links = new Map();
   let cardFloor = null;
@@ -123,6 +146,44 @@ export function create() {
     setChildren(chooser, [group, goto]);
   }
 
+  function createRow(id) {
+    const link = element('a', 'row');
+    const name = element('span', 'text');
+    const word = element('span', 'small');
+    const arrow = element('span', 'arrow');
+    arrow.appendChild(symbol('arrow'));
+    link.append(name, word, arrow);
+    return { id, link, name, word };
+  }
+
+  /** The list of rooms, or nothing for a floor without rooms or one not loaded. */
+  function drawRooms(open, context, texts) {
+    const cards = open?.loaded && open.rooms?.length ? cardsOf(open).filter((c) => !c.whole) : [];
+    if (cards.length === 0) {
+      rows.clear();
+      return false;
+    }
+    const words = textsOf(HOUSE_TEXTS, context.hass);
+    setText(roomsHeading, texts.rooms);
+    const shown = cards.map((item) => {
+      let row = rows.get(item.id);
+      if (!row) {
+        row = createRow(item.id);
+        rows.set(item.id, row);
+      }
+      setText(row.name, item.name);
+      setText(row.word, words[roomWord(item.state)]);
+      const href = roomHref(prefix, item.id);
+      if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
+      return row;
+    });
+    for (const id of [...rows.keys()]) {
+      if (!cards.some((item) => item.id === id)) rows.delete(id);
+    }
+    setChildren(roomsBox, [roomsHeading, ...shown.map((row) => row.link)]);
+    return true;
+  }
+
   function update(context) {
     const texts = textsOf(TEXTS, context.hass);
     prefix = context.prefix || DEFAULT_PREFIX;
@@ -137,11 +198,16 @@ export function create() {
     // One floor has nothing to choose; an unknown one still shows the others.
     const choose = floors.length >= 2 || (open === null && floors.length > 0);
     if (choose) drawChooser(floors, open, texts);
-    const parts = choose ? [chooser] : [];
+    const parts = [];
     if (open === null) {
+      if (choose) parts.push(chooser);
       setText(sentence, texts.not_found);
       parts.push(missing);
+      card.replaceChildren();
     } else {
+      const inside = choose ? [chooser] : [];
+      if (drawRooms(open, context, texts)) inside.push(roomsBox);
+      setChildren(card, inside);
       // Another floor keeps the element; the card looks after the rest.
       if (cardFloor !== open.id) {
         card.setConfig({ floor: open.id });
@@ -150,7 +216,11 @@ export function create() {
       parts.push(card);
     }
     setChildren(node, parts);
-    if (open !== null) card.hass = context.hass;
+    if (open !== null) {
+      // The card decides by its own width whether there is room beside the plan.
+      card.toggleAttribute('beside', !context.narrow);
+      card.hass = context.hass;
+    }
   }
 
   function stop() {

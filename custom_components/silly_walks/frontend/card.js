@@ -387,7 +387,16 @@ export class SillyWalksCard extends Base {
       this._body = document.createElement('div');
       this._body.className = 'body';
       this._bar = this._buildViews();
-      this._content.appendChild(this._body);
+      // Two places only the page fills (ADR-0011): its floors above the plan and
+      // its rooms beside it. The card knows nothing about what goes in them.
+      this._top = document.createElement('div');
+      this._top.className = 'top';
+      const floors = document.createElement('slot');
+      floors.name = 'floors';
+      this._top.appendChild(floors);
+      this._roomsSlot = document.createElement('slot');
+      this._roomsSlot.name = 'rooms';
+      this._content.append(this._top, this._body);
       this._card.appendChild(this._content);
       root.replaceChildren(style, this._card);
       this._observe();
@@ -397,6 +406,9 @@ export class SillyWalksCard extends Base {
     else card.removeAttribute('header');
     const body = this._body;
     body.replaceChildren();
+    // Everything but the plan goes in one column, beside the plan or below it.
+    const side = document.createElement('div');
+    side.className = 'side';
     this._svg = null;
     this._drawn = null;
     this._dots = new Map();
@@ -416,14 +428,14 @@ export class SillyWalksCard extends Base {
       this._shown = null;
       return;
     }
-    if (this._bar.parentNode !== this._content) this._content.prepend(this._bar);
+    if (this._bar.parentNode !== this._top) this._top.appendChild(this._bar);
     this._updateViews(texts);
     const heat = this._view === 'live' ? null : this._heatToShow();
     const shown = this._shown;
     if (shown) {
       body.appendChild(this._buildPlan(shown, heat));
-      if (this._view === 'live') body.appendChild(this._buildLegend(texts));
-      else if (heat) body.appendChild(this._buildHeatLegend(texts, heat));
+      if (this._view === 'live') side.appendChild(this._buildLegend(texts));
+      else if (heat) side.appendChild(this._buildHeatLegend(texts, heat));
       // Not in Coverage: the moved sensor's coverage starts again by itself.
       const moved =
         this._view === 'heat_map' && heat ? movedText(texts, heat, languageOf(this._hass)) : '';
@@ -431,10 +443,10 @@ export class SillyWalksCard extends Base {
         const node = document.createElement('div');
         node.className = 'moved';
         node.textContent = moved;
-        body.appendChild(node);
+        side.appendChild(node);
       }
       if (this._view === 'coverage' && heat && shown.rooms?.length) {
-        body.appendChild(this._buildRoomCoverage(texts, shown, heat));
+        side.appendChild(this._buildRoomCoverage(texts, shown, heat));
       }
       this._heatAria =
         this._view === 'heat_map'
@@ -444,10 +456,13 @@ export class SillyWalksCard extends Base {
     const note = document.createElement('div');
     note.className = 'note';
     note.textContent = this._view === 'live' ? '' : this._heatNote(texts);
-    body.appendChild(note);
+    // Only Live says something about now: Coverage has its own list.
+    if (shown && this._view === 'live') side.appendChild(this._roomsSlot);
+    side.appendChild(note);
     this._statusNode = document.createElement('div');
     this._statusNode.className = 'status';
-    body.appendChild(this._statusNode);
+    side.appendChild(this._statusNode);
+    body.appendChild(side);
     this._setStatus(this._status);
     if (shown) this._draw();
     this._measure();
@@ -854,7 +869,7 @@ export class SillyWalksCard extends Base {
 
   _buildLegend(texts) {
     const legend = document.createElement('div');
-    legend.className = 'legend';
+    legend.className = 'legend live';
     const item = (mark, text) => {
       const span = document.createElement('span');
       const icon = svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' });

@@ -177,6 +177,93 @@ describe('the choice of floors', () => {
   });
 });
 
+describe('beside the plan', () => {
+  it('puts the choice of floors in the slot of the card with two floors', () => {
+    const { tab } = open(['up', 'down']);
+    const chooser = tab.node.querySelector('.floors');
+    expect(chooser.parentNode).toBe(cardOf(tab));
+    expect(chooser.getAttribute('slot')).toBe('floors');
+  });
+
+  it('has none with one floor, and above the sentence for an unknown floor', () => {
+    expect(open(['up']).tab.node.querySelector('.floors')).toBeNull();
+    const { tab } = open(['up', 'down'], ['gone']);
+    const chooser = tab.node.querySelector('.floors');
+    expect(chooser.parentNode).toBe(tab.node);
+    expect(chooser.nextElementSibling.classList.contains('box')).toBe(true);
+  });
+
+  it('lists the rooms with their words and the address of their pages', () => {
+    const list = [floor('flat', { rooms: [room('study', true), room('hall', false), room('loft', null)] })];
+    const { tab } = open(['flat']);
+    const { hass } = { hass: cardOf(tab).hass };
+    tab.update({ hass, overview: message({ floors: list }), path: [], narrow: false, prefix: '/silly_walks' });
+    const section = cardOf(tab).querySelector('section[slot="rooms"]');
+    expect(section.querySelector('h2').textContent).toBe('Rooms');
+    const rows = [...section.querySelectorAll('a.row')];
+    expect(rows.map((row) => row.querySelector('.text').textContent)).toEqual(['Study', 'Hall', 'Loft']);
+    expect(rows.map((row) => row.querySelector('.small').textContent)).toEqual(['Occupied', 'Empty', 'Unknown']);
+    expect(rows.map((row) => row.getAttribute('href'))).toEqual([
+      '/silly_walks/today/study',
+      '/silly_walks/today/hall',
+      '/silly_walks/today/loft',
+    ]);
+  });
+
+  it('says it in German', () => {
+    const { tab, state } = open(['flat'], [], { language: 'de' });
+    state.list = [floor('flat', { rooms: [room('study', true), room('hall', false), room('loft', null)] })];
+    const { hass } = { hass: cardOf(tab).hass };
+    tab.update({ hass, overview: message({ floors: state.list }), path: [], narrow: false, prefix: '/silly_walks' });
+    const section = cardOf(tab).querySelector('section[slot="rooms"]');
+    expect(section.querySelector('h2').textContent).toBe('Räume');
+    expect([...section.querySelectorAll('.small')].map((node) => node.textContent)).toEqual([
+      'Belegt',
+      'Leer',
+      'Unbekannt',
+    ]);
+  });
+
+  it('has no list without rooms, and only unknown rooms without a sensor', () => {
+    const { tab, hass } = open(['flat']);
+    const update = (list) =>
+      tab.update({ hass, overview: message({ floors: list }), path: [], narrow: false, prefix: '/silly_walks' });
+    update([floor('flat', { rooms: [] })]);
+    expect(tab.node.querySelector('section[slot="rooms"]')).toBeNull();
+    update([floor('flat', { rooms: [room('study', null, { sensors: [] })], sensors: [] })]);
+    const words = [...tab.node.querySelectorAll('section[slot="rooms"] .small')].map((n) => n.textContent);
+    expect(words).toEqual(['Unknown']);
+  });
+
+  it('changes the word and keeps the nodes for a new message', () => {
+    const { tab, hass } = open(['flat']);
+    const update = (occupied) =>
+      tab.update({
+        hass,
+        overview: message({ floors: [floor('flat', { rooms: [room('study', occupied)] })] }),
+        path: [],
+        narrow: false,
+        prefix: '/silly_walks',
+      });
+    update(false);
+    const row = tab.node.querySelector('a.row');
+    expect(row.querySelector('.small').textContent).toBe('Empty');
+    update(true);
+    expect(tab.node.querySelector('a.row')).toBe(row);
+    expect(row.querySelector('.small').textContent).toBe('Occupied');
+  });
+
+  it('sets beside on the card while the page is not narrow', () => {
+    const { tab, hass, state } = open(['flat']);
+    const update = (narrow) =>
+      tab.update({ hass, overview: message({ floors: state.list }), path: [], narrow, prefix: '/silly_walks' });
+    update(false);
+    expect(cardOf(tab).hasAttribute('beside')).toBe(true);
+    update(true);
+    expect(cardOf(tab).hasAttribute('beside')).toBe(false);
+  });
+});
+
 describe('changing the floor', () => {
   it('keeps the element, has one open subscription and keeps the chosen view', async () => {
     const { tab, state, push } = open(['up', 'down']);

@@ -8,9 +8,10 @@ export const STYLE = `
   /* The card on the page takes these over without knowing about the page. */
   --ha-card-border-radius: var(--box);
   --silly-walks-held: var(--accent-text);
-  /* What is visible of the window, less the header, the tabs, the floors and
-     the card's own padding and legend. */
-  --silly-walks-plan-max-height: max(240px, calc(100dvh - 330px));
+  /* What is visible of the window, less the header 76, the distances of the
+     content 28, the line and padding of the card 34 and the row above the plan
+     60 (floors and views on one line): 198, rounded up to 200. */
+  --silly-walks-plan-max-height: max(240px, calc(100dvh - 200px));
 }
 .narrow { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 
@@ -103,6 +104,8 @@ fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
 /* The floors above a plan: a choice of links that wraps, or a select when there are many. */
 .floors { grid-column: 1 / -1; min-width: 0; }
 .floors .choice { flex-wrap: wrap; }
+/* Slotted into the card, it is no item of the grid of the page. */
+silly-walks-card > .floors { grid-column: auto; }
 .floors label { display: block; margin-bottom: var(--s1); }
 .floors select {
   min-height: var(--tap);
@@ -131,6 +134,11 @@ input.switch:checked::before { left: 20px; width: 18px; height: 18px; background
 .shapes { display: grid; gap: var(--s3); }
 .shapes > .status-shape { height: 70px; }
 .shapes > .box-shape { height: 240px; }
+
+/* The rooms beside the plan, each a row that opens the page of the room. */
+silly-walks-card > section[slot='rooms'] { margin-top: var(--s4); }
+silly-walks-card > section[slot='rooms'] > a.row { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap); }
+silly-walks-card > section[slot='rooms'] > a.row > .text { flex: 1; min-width: 0; }
 
 /* ---------- Today: the floors and their room cards ---------- */
 
