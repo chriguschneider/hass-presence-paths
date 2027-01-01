@@ -20,6 +20,7 @@ from homeassistant.core import Event, EventStateChangedData, HomeAssistant, call
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -559,6 +560,51 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
                 self.hass, self._on_timer, dt_util.utc_from_timestamp(min(changes))
             )
         self._schedule_save()
+        self._update_issues(now)
+
+    def _update_issues(self, now: float) -> None:
+        """One warning per stuck signal; gone when it reports off, is removed
+        from the room or the room goes. Not touched while unloaded: a restart
+        keeps the signal stuck, so the issue stays."""
+        entry = self.config_entry
+        assert entry is not None
+        entities = er.async_get(self.hass)
+        keep: set[str] = set()
+        for subentry_id, room in self._rooms.items():
+            states = room.engine.signals(now)
+            for s in room.stored:
+                if not states[s.entity_id].stuck:
+                    continue
+                registered = entities.async_get(s.entity_id)
+                ident = registered.id if registered is not None else s.entity_id
+                issue_id = f"{entry.entry_id}_{subentry_id}_{ident}_stuck"
+                keep.add(issue_id)
+                state = self.hass.states.get(s.entity_id)
+                name = state.name if state is not None else None
+                if not name and registered is not None:
+                    name = registered.name or registered.original_name
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    issue_id,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="detector_stuck",
+                    translation_placeholders={
+                        "detector": name or s.entity_id,
+                        "room": room.title,
+                    },
+                )
+        prefix = f"{entry.entry_id}_"
+        registry = ir.async_get(self.hass)
+        for domain, issue_id in list(registry.issues):
+            if (
+                domain == DOMAIN
+                and issue_id.startswith(prefix)
+                and issue_id.endswith("_stuck")
+                and issue_id not in keep
+            ):
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def _view(self, room: _Room, now: float) -> RoomView:
         states = room.engine.signals(now)

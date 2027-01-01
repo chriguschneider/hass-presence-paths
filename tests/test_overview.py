@@ -1296,6 +1296,45 @@ async def test_a_user_who_may_not_read_a_room_does_not_see_it(
     assert _summary(await _event(client, msg_id)) == [("Other rooms", ["Hall"])]
 
 
+async def test_a_stuck_detector_is_a_repair_of_its_room(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    bedroom = areas.async_create("Bedroom")
+    _motion(hass, MOTION, "off", "Bedroom motion")
+    rooms = _rooms_entry(hass, signal_room(bedroom.id, "Bedroom", _signal(MOTION)))
+    await _start(hass, rooms)
+    sub = next(iter(rooms.subentries))
+    _issue(
+        hass,
+        DOMAIN,
+        f"{rooms.entry_id}_{sub}_{MOTION}_stuck",
+        "detector_stuck",
+        detector="Bedroom motion",
+        room="Bedroom",
+    )
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert (await _event(client, msg_id))["repairs"] == [
+        {
+            "floor": None,
+            "room": bedroom.id,
+            "severity": "warning",
+            "key": "detector_stuck",
+            "placeholders": {"detector": "Bedroom motion", "room": "Bedroom"},
+        }
+    ]
+
+    # Somebody who may not read the room does not see its repair.
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {}}})
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    assert (await _event(client, msg_id))["repairs"] == []
+
+
 async def test_rooms_from_signals_leak_no_entity_id(
     hass: HomeAssistant,
     hass_ws_client,

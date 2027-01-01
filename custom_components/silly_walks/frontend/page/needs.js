@@ -6,6 +6,7 @@
 // from outside goes into `textContent`.
 import { durationText } from '../heat.js';
 import { textsFor } from '../texts.js';
+import { roomHref } from './house.js';
 import { symbol } from './icons.js';
 import { needs } from './status.js';
 import { languageCode, setChildren, setText, textsOf } from './texts.js';
@@ -75,7 +76,7 @@ function localized(localize, key, part, placeholders) {
 }
 
 /** Rows of the repairs: `severe` ones or the other ones. */
-function repairRows(overview, texts, localize, severe) {
+function repairRows(overview, texts, localize, severe, prefix) {
   const seen = new Map();
   const rows = [];
   for (const repair of overview.repairs ?? []) {
@@ -89,7 +90,8 @@ function repairRows(overview, texts, localize, severe) {
       state: isSevere(repair) ? 'problem' : 'notice',
       title: title || fill(texts.found, { floor: floorName(overview, repair.floor) }),
       text: localized(localize, repair.key, 'description', repair.placeholders),
-      href: REPAIRS_PATH,
+      // A repair of a room goes to the room, any other to the repairs.
+      href: typeof repair.room === 'string' && repair.room ? roomHref(prefix, repair.room) : REPAIRS_PATH,
     });
   }
   return rows;
@@ -136,14 +138,14 @@ function floorRows(overview, texts) {
  * that are not running, the other repairs. Each is
  * `{ key, state, title, text, href, silent? }`; `text` may be ''.
  */
-export function needRows(overview, hass, { nowMs = Date.now(), localize = hass?.localize } = {}) {
+export function needRows(overview, hass, { nowMs = Date.now(), localize = hass?.localize, prefix } = {}) {
   if (!overview) return [];
   const texts = textsOf(TEXTS, hass);
   return [
-    ...repairRows(overview, texts, localize, true),
+    ...repairRows(overview, texts, localize, true, prefix),
     ...silentRows(overview, texts, textsFor(hass), nowMs),
     ...floorRows(overview, texts),
-    ...repairRows(overview, texts, localize, false),
+    ...repairRows(overview, texts, localize, false, prefix),
   ];
 }
 
@@ -236,7 +238,11 @@ function create() {
     // Old data: the rows stay and the minutes stop where the data stopped.
     const since = data?.since ?? null;
     const nowMs = since ?? Date.now();
-    const rows = needRows(overview, hass, { nowMs, localize: entry?.localize ?? hass?.localize });
+    const rows = needRows(overview, hass, {
+      nowMs,
+      localize: entry?.localize ?? hass?.localize,
+      prefix: last.prefix,
+    });
     const admin = hass?.user?.is_admin === true;
     setText(heading, texts.heading);
     const keys = new Set(rows.map((row) => row.key));

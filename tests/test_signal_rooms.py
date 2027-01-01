@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -626,6 +627,100 @@ async def test_unload_leaves_no_listener_and_no_timer(
     _motion(hass, "on")
     await _wait(hass, freezer, 10 * 60)
     assert calls == []
+
+
+# -- a stuck detector is a repair --------------------------------------
+
+
+def _stuck_issues(hass: HomeAssistant) -> dict[str, ir.IssueEntry]:
+    return {
+        issue_id: issue
+        for (domain, issue_id), issue in ir.async_get(hass).issues.items()
+        if domain == DOMAIN and issue_id.endswith("_stuck")
+    }
+
+
+async def test_stuck_detector_is_a_repair_until_it_reports_off(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _motion(hass, "on")
+    entry, _ = await _kitchen(hass, _signal(MOTION))
+    sub = _subentry_id(entry, "kitchen")
+    await _wait(hass, freezer, 24 * 3600 - 60)
+    assert _stuck_issues(hass) == {}
+
+    await _wait(hass, freezer, 120)
+    issue_id = f"{entry.entry_id}_{sub}_{MOTION}_stuck"
+    issues = _stuck_issues(hass)
+    # Not registered: the entity id stands for the registry id.
+    assert list(issues) == [issue_id]
+    issue = issues[issue_id]
+    assert issue.translation_key == "detector_stuck"
+    assert issue.is_fixable is False
+    assert issue.translation_placeholders == {
+        "detector": "kitchen motion",
+        "room": "Kitchen",
+    }
+    # It no longer counts.
+    assert _state(hass, entry, "kitchen").state != "on"
+
+    _motion(hass, "off")
+    await hass.async_block_till_done()
+    assert _stuck_issues(hass) == {}
+
+
+async def test_stuck_repair_uses_the_registry_id_and_survives_a_restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    registered = er.async_get(hass).async_get_or_create(
+        "binary_sensor", "test", "motion-1", suggested_object_id="kitchen_motion"
+    )
+    assert registered.entity_id == MOTION
+    _motion(hass, "on")
+    entry, _ = await _kitchen(hass, _signal(MOTION))
+    sub = _subentry_id(entry, "kitchen")
+    await _wait(hass, freezer, 24 * 3600 + 60)
+    expected = f"{entry.entry_id}_{sub}_{registered.id}_stuck"
+    assert list(_stuck_issues(hass)) == [expected]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _wait(hass, freezer, 60)
+    await _start(hass, entry)
+    # No new 24 h.
+    assert list(_stuck_issues(hass)) == [expected]
+
+
+async def test_stuck_repair_goes_with_the_signal_and_with_the_room(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    _motion(hass, "on")
+    _motion(hass, "off", SECOND_MOTION)
+    entry, _ = await _kitchen(hass, _signal(MOTION), _signal(SECOND_MOTION))
+    kitchen_id = _subentry_id(entry, "kitchen")
+    await _wait(hass, freezer, 24 * 3600 + 60)
+    assert len(_stuck_issues(hass)) == 1
+
+    hass.config_entries.async_update_subentry(
+        entry,
+        entry.subentries[kitchen_id],
+        data={CONF_AREA: "kitchen", CONF_SIGNALS: [_signal(SECOND_MOTION)]},
+    )
+    await hass.async_block_till_done()
+    assert _stuck_issues(hass) == {}
+
+    hass.config_entries.async_update_subentry(
+        entry,
+        entry.subentries[kitchen_id],
+        data={CONF_AREA: "kitchen", CONF_SIGNALS: [_signal(MOTION)]},
+    )
+    await hass.async_block_till_done()
+    await _wait(hass, freezer, 24 * 3600 + 60)
+    assert len(_stuck_issues(hass)) == 1
+
+    hass.config_entries.async_remove_subentry(entry, kitchen_id)
+    await hass.async_block_till_done()
+    assert _stuck_issues(hass) == {}
 
 
 # -- diagnostics -------------------------------------------------------

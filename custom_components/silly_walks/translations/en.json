@@ -332,6 +332,10 @@
     "recording_full": {
       "title": "Recording of {floor} stopped",
       "description": "The recording of {floor} reached {size} and was stopped. The file is in the folder silly_walks/recordings of your configuration. Delete what you no longer need, and start a shorter recording if you need another one."
+    },
+    "detector_stuck": {
+      "title": "{detector} is stuck",
+      "description": "It has reported motion in {room} for 24 hours without a break and does not count until it reports off. Check the detector."
     }
   },
   "services": {

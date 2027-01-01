@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import voluptuous as vol
+from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -491,27 +492,63 @@ def _ordered(
     )
 
 
-def _repairs(hass: HomeAssistant, entry_ids: list[str]) -> list[dict[str, Any]]:
-    """The active, not ignored issues of the floors; Home Assistant 2026.10
-    links no issue to its entry, so the id's prefix does (see
+def _repairs(
+    hass: HomeAssistant,
+    entry_ids: list[str],
+    user: User | None = None,
+    ctx: _Context | None = None,
+) -> list[dict[str, Any]]:
+    """The active, not ignored issues of the floors and, for rooms the user may
+    read, of the "Rooms" entry (`floor` None, `room` the area id); Home
+    Assistant 2026.10 links no issue to its entry, so the id's prefix does (see
     `_async_delete_issues`)."""
-    found = []
+    rooms_entry = hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, ROOMS_UNIQUE_ID
+    )
+    areas = (
+        {view.subentry_id: area_id for area_id, view in ctx.views.items()}
+        if ctx is not None
+        else {}
+    )
+    found: list[tuple[str, str | None, str | None, ir.IssueEntry]] = []
     for (domain, issue_id), issue in ir.async_get(hass).issues.items():
         if domain != DOMAIN or not issue.active or issue.dismissed_version:
             continue
         floor = next((e for e in entry_ids if issue_id.startswith(f"{e}_")), None)
-        if floor is None:
+        if floor is not None:
+            found.append((issue_id, floor, None, issue))
             continue
-        found.append((issue_id, floor, issue))
-    found.sort(key=lambda item: (_SEVERITY_ORDER.get(item[2].severity, 9), item[0]))
+        if (
+            rooms_entry is None
+            or user is None
+            or not issue_id.startswith(f"{rooms_entry.entry_id}_")
+        ):
+            continue
+        subentry_id = next(
+            (
+                s
+                for s in rooms_entry.subentries
+                if issue_id.startswith(f"{rooms_entry.entry_id}_{s}_")
+            ),
+            None,
+        )
+        if (
+            subentry_id is None
+            or subentry_id not in areas
+            or not may_read(hass, user, subentry_id)
+        ):
+            continue
+        found.append((issue_id, None, areas[subentry_id], issue))
+    found.sort(key=lambda item: (_SEVERITY_ORDER.get(item[3].severity, 9), item[0]))
     return [
         {
             "floor": floor,
             "severity": str(issue.severity),
             "key": issue.translation_key,
             "placeholders": dict(issue.translation_placeholders or {}),
+            **({"room": room} if room is not None else {}),
         }
-        for _issue_id, floor, issue in found
+        for _issue_id, floor, room, issue in found
     ]
 
 
@@ -622,7 +659,9 @@ def overview_message(
     return {
         "version": VERSION,
         "floors": floors,
-        "repairs": _repairs(hass, [entry.entry_id for entry in entries]),
+        "repairs": _repairs(
+            hass, [entry.entry_id for entry in entries], connection.user, ctx
+        ),
     }
 
 

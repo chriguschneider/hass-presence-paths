@@ -142,6 +142,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if not hass.config_entries.async_entries(DOMAIN):
         page.async_remove_page(hass)
     if is_rooms_entry(entry):
+        _async_delete_issues(hass, entry, keep=set())
         await rooms_store(hass, entry).async_remove()
         return
     _async_delete_issues(hass, entry, keep=set())
