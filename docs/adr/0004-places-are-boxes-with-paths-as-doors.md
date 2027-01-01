@@ -120,6 +120,27 @@ still counts as offline after 60 s.
 
 Decided by: owner.
 
+## Amendment 2027-01-01 (issue #110)
+
+The amendment for issue #37 says when a new place becomes empty. It did not say
+what happens around it in the meantime: an empty room and an empty floor turned
+unknown as soon as a place was drawn in them.
+
+- A new place, one that never had a state, is unknown itself, but it does not
+  make its room or the floor unknown. They say what they would say without it:
+  drawing a box changes nothing about who is there. A place whose state was
+  lost, or that was occupied when its last sensor failed, still does.
+- Somebody who comes from outside and is seen leaving does not start the 10
+  minutes again. In a passage they would never end. Such a person says nothing
+  about whether somebody lies there whom the sensors lost. Somebody who came in
+  and was lost does start them again, and so does anybody who is first seen
+  inside.
+
+Replaying a new bed from 300 moments at which someone was asleep, it was
+reported empty exactly as often as before this change.
+
+Written by Claude for the maintainer after the test of 2027-01-01.
+
 ## Not built (2026-12-31)
 
 The door contact of a single place is not built; only the floor has one.

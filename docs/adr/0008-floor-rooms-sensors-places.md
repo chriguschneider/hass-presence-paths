@@ -99,3 +99,25 @@ area and called "so far seen": furniture is never walked on.
   would confirm them (ADR-0005).
 
 Decided by: owner.
+
+## Amendment 2027-01-01 (issue #109)
+
+"The stored sensors apply until a sensor names the place's room" and "a place in
+no room keeps working with its stored sensors, or with every sensor of the
+floor" hold only for sensors that may see the place. A sensor that names rooms
+drops what it sees elsewhere (the room rule). Counting it as covering reported a
+place as empty while somebody stood in it, also halfway through converting a
+floor.
+
+A sensor **may see** a place when it names no room, or when
+
+- it names the place's room, if the place lies in one, and
+- no part of the box that lies in no room is more than 0.5 m from a room it
+  names. A part in another room does not matter: the larger part decides, as
+  before.
+
+Without such a sensor the place is unknown, and a repair says what to do. No
+other sensor of the floor steps in: nobody said that it sees the place. Floors
+without rooms, and floors whose sensors name none, are not affected.
+
+Written by Claude for the maintainer after the test of 2027-01-01.
