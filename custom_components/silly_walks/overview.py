@@ -1,16 +1,29 @@
 """All floors at once for the page: the `silly_walks/overview` subscription.
 
-ADR-0011: the floors with their symbol and level, whether each is occupied,
-empty or unknown, since when (`since`, seconds since 1970) and why (`reason`),
-their rooms with symbol, state and the sensors that see them, their places
-with their room, the sensors that are silent and the open repairs of this
-integration. Rooms are ordered by how much is known (`_rank`), then by the
-order of their areas, then left to right on the plan, never by what is going
-on. The area of a room serves its symbol and order only and is not sent.
+ADR-0011 and ADR-0012: every floor of Home Assistant with all its areas, drawn
+rooms and rooms from signals alike, and every floor entry. An element of the
+message has its symbol and level, whether it is occupied, empty or unknown,
+since when (`since`, seconds since 1970) and why (`reason`), its rooms, places
+and sensors, and the open repairs of this integration come after the floors.
+
+Floors come in this order: highest `level` first (floors of Home Assistant and
+floor entries merged; several entries on one floor stay one element each, the
+first one takes the areas), floors without a level, floor entries without a
+floor of Home Assistant, `other` (areas without a floor), `outdoors` (every
+room whose area is outdoors, whatever its floor). `plan` says that an element
+is a floor entry; the others have no places and no sensors of their own, and
+are left out without rooms. Hidden areas, and the areas of a hidden floor, are
+left out; the data of the "Rooms" entry says which.
+
+A room has the id of its subentry when it is drawn, otherwise the id of its
+area, and `area` (the area id or None). Its `signals` hold the friendly name,
+`on`, `off`, `missing` or `stuck`, and since when, never an entity id. Rooms
+are ordered by how much is known (`_rank`), then by the order of their areas,
+then left to right on the plan, never by what is going on.
 
 Sent once at the start, then only when the message differs from the last one
-of the connection, never on a timer. No position, coordinate, host, entity id,
-area id or person is in it (ADR-0002).
+of the connection, never on a timer. No position, coordinate, host, entity id
+or person is in it (ADR-0002); area ids are, as the address of a room.
 """
 
 from __future__ import annotations
@@ -18,7 +31,8 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, NamedTuple
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -31,15 +45,32 @@ from homeassistant.config_entries import (
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DOMAIN, VERSION, is_rooms_entry
+from .areas import area_of
+from .const import (
+    CONF_HIDDEN_AREAS,
+    CONF_HIDDEN_FLOORS,
+    CONF_OUTDOOR_AREAS,
+    DOMAIN,
+    ROOMS_UNIQUE_ID,
+    VERSION,
+    is_rooms_entry,
+)
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
+from .signal_rooms import RoomView, SignalView, rooms_of
 from .websocket import may_read
 
 COMMAND_OVERVIEW = f"{DOMAIN}/overview"
+
+GROUP_OTHER = "other"
+GROUP_OUTDOORS = "outdoors"
+# Names of the two groups; the page may show its own texts for them.
+_GROUP_NAMES = {GROUP_OTHER: "Other rooms", GROUP_OUTDOORS: "Outdoors"}
 
 # Most urgent first; an unknown severity goes last.
 _SEVERITY_ORDER = {
@@ -54,6 +85,10 @@ _REGISTRY_EVENTS = (
     ar.EVENT_AREA_REGISTRY_UPDATED,
     dr.EVENT_DEVICE_REGISTRY_UPDATED,
 )
+
+# The key of the rooms from signals among the coordinators listened to; no
+# entry id looks like it.
+_ROOMS_KEY = "\0rooms"
 
 
 @callback
@@ -97,79 +132,138 @@ def _offline_since(coordinator: IntegrationCoordinator, sensor_id: str) -> float
     return source.last_change.timestamp()
 
 
-def _area_of(
-    hass: HomeAssistant, entry_id: str, room_id: str, name: str
-) -> ar.AreaEntry | None:
-    """The area of the room's device, else the one named like the room, else
-    the first with that alias; only for the room's symbol and order."""
-    areas = ar.async_get(hass)
-    # Identifiers are unique within an entry only; `async_get_device` is
-    # deprecated for that reason.
-    device = dr.async_get(hass).async_get_device_by_identifier(
-        (DOMAIN, room_id), entry_id
+def _rank(sensors: frozenset[str], view: RoomView | None = None) -> int:
+    """How much is known about a room, from the setup only: 1 when a sensor of
+    this integration sees it, 2 when a signal is a detector, 3 for any other
+    signal, 4 when there is nothing."""
+    if sensors:
+        return 1
+    if view is not None and view.signals:
+        return 2 if any(s.detector for s in view.signals) else 3
+    return 4
+
+
+@dataclass(frozen=True)
+class _Context:
+    """What every floor of one message shares."""
+
+    area_order: dict[str, int]
+    views: dict[str, RoomView]
+    rooms_data: dict[str, Any]
+    hidden_floors: frozenset[str]
+    hidden_areas: frozenset[str]
+    outdoor_areas: frozenset[str]
+
+    def order_of(self, area_id: str | None) -> int:
+        if area_id is None:
+            return len(self.area_order)
+        return self.area_order.get(area_id, len(self.area_order))
+
+
+class _Found(NamedTuple):
+    """A room with what it is sorted by; `area_id` only to place it."""
+
+    key: tuple[Any, ...]
+    room: dict[str, Any]
+    area_id: str | None
+    sensors: list[dict[str, Any]]
+
+
+def _ids(value: Any) -> frozenset[str]:
+    if not isinstance(value, list | tuple | set | frozenset):
+        return frozenset()
+    return frozenset(item for item in value if isinstance(item, str))
+
+
+def _context(hass: HomeAssistant) -> _Context:
+    registry = ar.async_get(hass)
+    rooms = rooms_of(hass)
+    entry = hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, ROOMS_UNIQUE_ID
     )
-    if device is not None and device.area_id is not None:
-        area = areas.async_get_area(device.area_id)
-        if area is not None:
-            return area
-    by_name = areas.async_get_area_by_name(name)
-    if by_name is not None:
-        return by_name
-    by_alias = areas.async_get_areas_by_alias(name)
-    return by_alias[0] if by_alias else None
+    data = entry.data if entry is not None else {}
+    return _Context(
+        {area.id: i for i, area in enumerate(registry.async_list_areas())},
+        rooms.views() if rooms is not None else {},
+        dict(rooms.data.get("rooms", {})) if rooms is not None else {},
+        _ids(data.get(CONF_HIDDEN_FLOORS)),
+        _ids(data.get(CONF_HIDDEN_AREAS)),
+        _ids(data.get(CONF_OUTDOOR_AREAS)),
+    )
 
 
-def _rank(sensors: frozenset[str]) -> int:
-    """How much is known about a room, from the setup only: 1 when a sensor
-    sees it, 4 when none does. More kinds follow in #186."""
-    return 1 if sensors else 4
+def _friendly_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    if state is not None:
+        return state.name
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is not None:
+        return entry.name or entry.original_name or ""
+    return ""
 
 
-def _floor(
-    hass: HomeAssistant,
-    entry: IntegrationConfigEntry,
-    registry_floor: fr.FloorEntry | None,
-) -> dict[str, Any]:
-    icon = registry_floor.icon if registry_floor is not None else None
-    level = registry_floor.level if registry_floor is not None else None
-    if not _loaded(entry):
-        return {
-            "id": entry.entry_id,
-            "name": entry.title,
-            "icon": icon,
-            "level": level,
-            "loaded": False,
-            "occupied": None,
-            "since": None,
-            "reason": None,
-            "rooms": [],
-            "places": [],
-            "sensors": [],
+def _signal_state(signal: SignalView) -> str:
+    if signal.missing:
+        return "missing"
+    if signal.stuck:
+        return "stuck"
+    return "on" if signal.on else "off"
+
+
+def _signals(hass: HomeAssistant, view: RoomView | None) -> list[dict[str, Any]]:
+    """The signals as the page shows them; the entity id stays here."""
+    if view is None:
+        return []
+    return [
+        {
+            "name": _friendly_name(hass, signal.entity_id),
+            "state": _signal_state(signal),
+            "since": signal.since,
         }
+        for signal in view.signals
+    ]
+
+
+def _sensors(
+    entry: IntegrationConfigEntry, only: frozenset[str] | None = None
+) -> list[dict[str, Any]]:
     coordinator = entry.runtime_data.coordinator
+    found = []
+    for sensor_id in entry.runtime_data.model.config.sensors:
+        if only is not None and sensor_id not in only:
+            continue
+        subentry = entry.subentries.get(sensor_id)
+        found.append(
+            {
+                "id": sensor_id,
+                "name": sensor_id if subentry is None else subentry.title,
+                "offline_since": _offline_since(coordinator, sensor_id),
+            }
+        )
+    return found
+
+
+def _drawn_rooms(
+    hass: HomeAssistant, entry: IntegrationConfigEntry, ctx: _Context
+) -> list[_Found]:
+    """The drawn rooms of a loaded floor."""
     model = entry.runtime_data.model
-    data = coordinator.data or {}
-    rooms_data = data.get("rooms", {})
-    places_data = data.get("places", {})
-    floor_data = data.get("floor", {})
+    rooms_data = (entry.runtime_data.coordinator.data or {}).get("rooms", {})
     seeing = {room.id: room.sensors for room in model.config.rooms}
-    area_order = {
-        area.id: i for i, area in enumerate(ar.async_get(hass).async_list_areas())
-    }
     found = []
     for room in model.rooms:
         sees = seeing.get(room.id, frozenset())
-        area = _area_of(hass, entry.entry_id, room.id, room.name)
-        key = (
-            _rank(sees),
-            area_order.get(area.id, len(area_order)) if area else len(area_order),
-            _room_key(room.boxes),
-            room.name,
-        )
+        area = area_of(hass, entry.entry_id, room.id, room.name)
+        view = ctx.views.get(area.id) if area else None
         state = rooms_data.get(room.id, {})
         found.append(
-            (
-                key,
+            _Found(
+                (
+                    _rank(sees, view),
+                    ctx.order_of(area.id if area else None),
+                    _room_key(room.boxes),
+                    room.name,
+                ),
                 {
                     "id": room.id,
                     "name": room.name,
@@ -178,10 +272,99 @@ def _floor(
                     "since": state.get("since"),
                     "reason": state.get("reason"),
                     "sensors": [s for s in model.config.sensors if s in sees],
+                    "area": area.id if area else None,
+                    "signals": _signals(hass, view),
                 },
+                area.id if area else None,
+                _sensors(entry, sees),
             )
         )
-    found.sort(key=lambda item: item[0])
+    return found
+
+
+def _area_room(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    ctx: _Context,
+    area: ar.AreaEntry,
+) -> _Found | None:
+    """A room for an area no drawn room claims; None when the user may not
+    read its *Occupied*."""
+    view = ctx.views.get(area.id)
+    state: dict[str, Any] = {}
+    if view is not None:
+        if not may_read(hass, connection.user, view.subentry_id):
+            return None
+        state = ctx.rooms_data.get(view.subentry_id) or {}
+    return _Found(
+        (_rank(frozenset(), view), ctx.order_of(area.id), _room_key(()), area.name),
+        {
+            "id": area.id,
+            "name": area.name,
+            "icon": area.icon,
+            "occupied": state.get("occupied"),
+            "since": state.get("since"),
+            "reason": state.get("reason"),
+            "sensors": [],
+            "area": area.id,
+            "signals": _signals(hass, view),
+        },
+        area.id,
+        [],
+    )
+
+
+def _status(rooms: list[dict[str, Any]]) -> tuple[bool | None, float | None]:
+    """Of rooms from signals: occupied when one is, unknown when one is, else
+    empty; a room without signals says nothing. Since when that holds."""
+    states = [room for room in rooms if room["reason"] is not None]
+    if not states:
+        return None, None
+    if any(room["occupied"] is True for room in states):
+        occupied: bool | None = True
+    elif any(room["occupied"] is None for room in states):
+        occupied = None
+    else:
+        occupied = False
+    sinces = [
+        room["since"]
+        for room in states
+        if room["occupied"] is occupied and room["since"] is not None
+    ]
+    return occupied, max(sinces, default=None)
+
+
+def _plan_element(
+    entry: IntegrationConfigEntry,
+    registry_floor: fr.FloorEntry | None,
+    rooms: list[dict[str, Any]],
+) -> dict[str, Any]:
+    icon = registry_floor.icon if registry_floor is not None else None
+    level = registry_floor.level if registry_floor is not None else None
+    base = {
+        "id": entry.entry_id,
+        "name": entry.title,
+        "icon": icon,
+        "level": level,
+        "plan": True,
+        "group": None,
+    }
+    if not _loaded(entry):
+        return {
+            **base,
+            "loaded": False,
+            "occupied": None,
+            "since": None,
+            "reason": None,
+            "rooms": rooms,
+            "places": [],
+            "sensors": [],
+        }
+    coordinator = entry.runtime_data.coordinator
+    model = entry.runtime_data.model
+    data = coordinator.data or {}
+    places_data = data.get("places", {})
+    floor_data = data.get("floor", {})
     found_places = []
     for place in model.config.places:
         subentry = entry.subentries.get(place.id)
@@ -201,27 +384,49 @@ def _floor(
             )
         )
     found_places.sort(key=lambda item: item[0])
-    sensors = []
-    for sensor_id in model.config.sensors:
-        subentry = entry.subentries.get(sensor_id)
-        sensors.append(
-            {
-                "id": sensor_id,
-                "name": sensor_id if subentry is None else subentry.title,
-                "offline_since": _offline_since(coordinator, sensor_id),
-            }
-        )
     return {
-        "id": entry.entry_id,
-        "name": entry.title,
-        "icon": icon,
-        "level": level,
+        **base,
         "loaded": True,
         "occupied": floor_data.get("occupied"),
         "since": floor_data.get("since"),
         "reason": floor_data.get("reason"),
-        "rooms": [room for _key, room in found],
+        "rooms": rooms,
         "places": [place for _key, place in found_places],
+        "sensors": _sensors(entry),
+    }
+
+
+def _group_element(
+    element_id: str,
+    name: str,
+    icon: str | None,
+    level: int | None,
+    group: str | None,
+    found: list[_Found],
+    status: bool = True,
+) -> dict[str, Any] | None:
+    """An element without a plan; None when it has no rooms."""
+    if not found:
+        return None
+    found = sorted(found, key=lambda item: item.key)
+    rooms = [item.room for item in found]
+    occupied, since = _status(rooms) if status else (None, None)
+    sensors: list[dict[str, Any]] = []
+    for item in found:
+        sensors.extend(s for s in item.sensors if s not in sensors)
+    return {
+        "id": element_id,
+        "name": name,
+        "icon": icon,
+        "level": level,
+        "plan": False,
+        "group": group,
+        "loaded": True,
+        "occupied": occupied,
+        "since": since,
+        "reason": None,
+        "rooms": rooms,
+        "places": [],
         "sensors": sensors,
     }
 
@@ -258,25 +463,32 @@ def _registry_floor(
     return None
 
 
+def _floor_key(
+    floor: fr.FloorEntry | None, order: dict[str, int], title: str
+) -> tuple[int, int, int, str]:
+    """Highest level first; floors without a level after them, then what has no
+    registry floor. Same level: registry order, then title."""
+    if floor is None:
+        return (2, 0, 0, title)
+    if floor.level is None:
+        return (1, 0, order.get(floor.floor_id, 0), title)
+    return (0, -floor.level, order.get(floor.floor_id, 0), title)
+
+
 def _ordered(
     hass: HomeAssistant,
     entries: list[ConfigEntry],
     registry_floors: dict[str, fr.FloorEntry | None],
 ) -> list[ConfigEntry]:
-    """Highest registry floor first; floors without a level after them, then
-    entries without a registry floor. Same level: registry order, then title."""
+    """The entries as the floors stand in the message."""
     floors = fr.async_get(hass)
     order = {floor.floor_id: i for i, floor in enumerate(floors.async_list_floors())}
-
-    def key(entry: ConfigEntry) -> tuple[int, int, int, str]:
-        floor = registry_floors[entry.entry_id]
-        if floor is None:
-            return (2, 0, 0, entry.title)
-        if floor.level is None:
-            return (1, 0, order.get(floor.floor_id, 0), entry.title)
-        return (0, -floor.level, order.get(floor.floor_id, 0), entry.title)
-
-    return sorted(entries, key=key)
+    return sorted(
+        entries,
+        key=lambda entry: _floor_key(
+            registry_floors[entry.entry_id], order, entry.title
+        ),
+    )
 
 
 def _repairs(hass: HomeAssistant, entry_ids: list[str]) -> list[dict[str, Any]]:
@@ -307,22 +519,109 @@ def overview_message(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection
 ) -> dict[str, Any]:
     """The whole overview for the user of `connection`, rights checked now."""
-    entries = [
-        entry
-        for entry in floor_entries(hass)
-        if may_read(hass, connection.user, entry.entry_id)
-    ]
-    floors = fr.async_get(hass)
+    ctx = _context(hass)
+    registry = fr.async_get(hass)
+    all_entries = floor_entries(hass)
     # Worked out once per entry and message.
     registry_floors = {
-        entry.entry_id: _registry_floor(hass, entry, floors) for entry in entries
+        entry.entry_id: _registry_floor(hass, entry, registry) for entry in all_entries
     }
-    entries = _ordered(hass, entries, registry_floors)
+    drawn = {
+        entry.entry_id: _drawn_rooms(hass, entry, ctx)
+        for entry in all_entries
+        if _loaded(entry)
+    }
+    claimed = {
+        item.area_id for found in drawn.values() for item in found if item.area_id
+    }
+    entries = [
+        entry
+        for entry in all_entries
+        if may_read(hass, connection.user, entry.entry_id)
+    ]
+
+    areas_of_floor: dict[str | None, list[ar.AreaEntry]] = {}
+    for area in ar.async_get(hass).async_list_areas():
+        floor_id = (
+            area.floor_id if registry.async_get_floor(area.floor_id or "") else None
+        )
+        areas_of_floor.setdefault(floor_id, []).append(area)
+
+    outdoors: list[_Found] = []
+
+    def area_rooms(floor_id: str | None) -> list[_Found]:
+        """The rooms of the floor's areas; outdoor ones are put aside."""
+        if floor_id is not None and floor_id in ctx.hidden_floors:
+            return []
+        inside = []
+        for area in areas_of_floor.get(floor_id, []):
+            if area.id in ctx.hidden_areas or area.id in claimed:
+                continue
+            found = _area_room(hass, connection, ctx, area)
+            if found is None:
+                continue
+            (outdoors if area.id in ctx.outdoor_areas else inside).append(found)
+        return inside
+
+    order = {floor.floor_id: i for i, floor in enumerate(registry.async_list_floors())}
+    elements: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    taken: set[str] = set()
+    for entry in _ordered(hass, entries, registry_floors):
+        registry_floor = registry_floors[entry.entry_id]
+        found = [
+            item
+            for item in drawn.get(entry.entry_id, [])
+            if item.area_id not in ctx.outdoor_areas
+        ]
+        outdoors.extend(
+            item
+            for item in drawn.get(entry.entry_id, [])
+            if item.area_id in ctx.outdoor_areas
+        )
+        if registry_floor is not None and registry_floor.floor_id not in taken:
+            taken.add(registry_floor.floor_id)
+            found = [*found, *area_rooms(registry_floor.floor_id)]
+        found.sort(key=lambda item: item.key)
+        elements.append(
+            (
+                (*_floor_key(registry_floor, order, entry.title), entry.entry_id),
+                _plan_element(entry, registry_floor, [item.room for item in found]),
+            )
+        )
+    with_entry = {
+        floor.floor_id
+        for entry in all_entries
+        if (floor := registry_floors[entry.entry_id]) is not None
+    }
+    for floor in registry.async_list_floors():
+        if floor.floor_id in with_entry:
+            continue
+        element = _group_element(
+            f"floor_{floor.floor_id}",
+            floor.name,
+            floor.icon,
+            floor.level,
+            None,
+            area_rooms(floor.floor_id),
+        )
+        if element is not None:
+            elements.append(
+                ((*_floor_key(floor, order, floor.name), element["id"]), element)
+            )
+    elements.sort(key=lambda item: item[0])
+    floors = [element for _key, element in elements]
+    for group, found, status in (
+        (GROUP_OTHER, area_rooms(None), True),
+        (GROUP_OUTDOORS, outdoors, False),
+    ):
+        element = _group_element(
+            group, _GROUP_NAMES[group], None, None, group, found, status
+        )
+        if element is not None:
+            floors.append(element)
     return {
         "version": VERSION,
-        "floors": [
-            _floor(hass, entry, registry_floors[entry.entry_id]) for entry in entries
-        ],
+        "floors": floors,
         "repairs": _repairs(hass, [entry.entry_id for entry in entries]),
     }
 
@@ -342,9 +641,10 @@ class _Subscription:
         self._last: dict[str, Any] | None = None
         self._due: asyncio.Handle | None = None
         self._closed = False
-        # Per loaded floor: the coordinator listened to and how to stop it.
+        # Per loaded floor, and the rooms from signals: the coordinator
+        # listened to and how to stop it.
         self._coordinators: dict[
-            str, tuple[IntegrationCoordinator, Callable[[], None]]
+            str, tuple[DataUpdateCoordinator[Any], Callable[[], None]]
         ] = {}
         self._unsubs: list[Callable[[], None]] = [
             async_dispatcher_connect(
@@ -373,13 +673,16 @@ class _Subscription:
 
     @callback
     def _follow_coordinators(self) -> None:
-        """Listen to the coordinator of every loaded floor; after a reload a
-        floor has a new one."""
-        current: dict[str, IntegrationCoordinator] = {
+        """Listen to the coordinator of every loaded floor and to the rooms
+        from signals; after a reload a floor has a new one."""
+        current: dict[str, DataUpdateCoordinator[Any]] = {
             entry.entry_id: entry.runtime_data.coordinator
             for entry in floor_entries(self._hass)
             if _loaded(entry)
         }
+        rooms = rooms_of(self._hass)
+        if rooms is not None:
+            current[_ROOMS_KEY] = rooms
         for entry_id, (coordinator, remove) in list(self._coordinators.items()):
             if current.get(entry_id) is not coordinator:
                 # A remove function of a coordinator raises the second time.
