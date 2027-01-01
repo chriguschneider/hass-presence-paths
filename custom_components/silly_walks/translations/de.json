@@ -230,7 +230,10 @@
       }
     },
     "signal_room": {
-      "entry_type": "Raum"
+      "entry_type": "Raum",
+      "initiate_flow": {
+        "user": "Raum hinzufügen"
+      }
     }
   },
   "selector": {
