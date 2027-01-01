@@ -28,8 +28,8 @@ release notes.
 - **The Silly Walks card shows a floor live:** its rooms, places and sensors,
   and a dot for every person the sensors see, moving once per second. An
   occupied place turns green; one held with nobody seen in it gets a dashed
-  circle; one that is unknown because a sensor is offline is hatched grey
-  with a "?", and so is an unknown floor. A sensor is a dot with a light fan
+  circle; one that is unknown, because none of its sensors is available, is
+  hatched grey with a "?", and so is an unknown floor. A sensor is a dot with a light fan
   in the direction it looks. The card and its settings speak English and
   German, following your language. Add it on a dashboard and choose the
   floor; requires restart.
@@ -41,10 +41,10 @@ release notes.
   on a sensor shows
   only its part. Both need the floor's heat map switched on; frontend only
   (browser reload).
-- **Rooms on the card:** an occupied room is marked, and the card
-  option *Room* shows one room instead of the whole floor. Coverage lists
-  what is so far seen per room and per sensor in it; frontend only (browser
-  reload).
+- **Rooms on the card:** an occupied room turns light green, and the card
+  option *Room* shows one room instead of the whole floor. Below the coverage
+  a list says how much of each room was seen so far, and by which sensor;
+  requires restart.
 
 ### Changed
 
@@ -57,8 +57,8 @@ release notes.
   only when none of its sensors is available. A sensor that hardly ever saw
   someone in a place does not count for it. **What you need to do:** if an
   automation must not act while a sensor is missing, add the condition
-  `sensors_missing` = 0. A sensor that does not connect after a start is
-  waited for, for 90 s; requires restart.
+  `sensors_missing` = 0. After a start, places wait up to
+  90 s for a sensor that does not connect; requires restart.
 - **New icon:** a man in a bowler hat on a silly walk, seen by a sensor;
   requires restart.
 

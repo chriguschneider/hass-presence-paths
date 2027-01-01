@@ -187,7 +187,7 @@ python3 scripts/replay.py <file>            # every change of a place
 python3 scripts/replay.py <file> --compare  # only where it differs
 ```
 
-The [setup guide](docs/setup.md#when-a-place-was-wrong) explains how to read
+The [setup guide](docs/setup.md#9-when-a-place-was-wrong) explains how to read
 its output.
 
 ## AI-assisted development

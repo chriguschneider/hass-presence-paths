@@ -64,8 +64,8 @@ needs two boxes.
 
 On the floor's page, *Add sensor*. The first form asks for the host. The
 sensor must have authentication switched off. The second form asks where it
-hangs and where it looks. Height is not asked for. A third asks for the
-*Rooms it sees*.
+hangs and where it looks. Height is not asked for. On a floor with rooms a
+third form asks for the *Rooms it sees*.
 
 - **Position x, y:** where the sensor hangs, on your plan.
 - **Viewing direction:** where it looks, in degrees **counter-clockwise from
@@ -135,8 +135,9 @@ each sensor on its own, then delete the test place (⋮ → *Delete*).
 ## 6. Ignore boxes
 
 Rooms already keep out what lies behind a wall. Ignore boxes are only for
-reflections and ghosts in the middle of a room. A mirror, a window or a glass door can show a person where there is nobody:
-the reflection appears behind the glass. If a sensor sees people where
+reflections and ghosts in the middle of a room. A mirror, a window or a glass
+door can show a person where there is nobody: the reflection appears behind
+the glass. If a sensor sees people where
 nobody can be, add an *Ignore box* to that sensor covering the area behind the
 glass. Ignore boxes are in plan coordinates and apply only to the sensor they
 belong to. A bundle of cables that looks like a person who never moves is
@@ -187,11 +188,12 @@ nobody is inside. Places may overlap.
 
 ## 8. From the first beta
 
-In the first beta places had sensors of their own and rooms were only drawn. A
-floor that exists keeps working as it is; nothing has to be done at once.
+In the first beta there were no rooms, and every place had sensors of its own.
+A floor that exists keeps working as it is; nothing has to be done at once.
+When you want rooms:
 
-1. Check that the rooms touch each other without gaps, and draw the missing
-   ones (corridors).
+1. Draw them (step 3), all of them, corridors too. Until a place lies in one,
+   a repair says so; the place goes on working.
 2. In each sensor (⋮ → *Change sensor*) choose the *Rooms it sees*. Until a
    sensor names the room of a place, the sensors stored in the place apply.
 3. Remove ignore boxes that only kept out another room. Keep those for
