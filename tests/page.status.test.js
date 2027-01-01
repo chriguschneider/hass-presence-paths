@@ -46,10 +46,10 @@ describe('the first line', () => {
       '2 von 5 Räumen belegt, 1 unbekannt',
     ],
     [
-      'a floor without rooms counts as one room',
-      [floor('a', { occupied: true }), floor('b', { rooms: rooms(false, false) })],
-      '1 of 3 rooms occupied',
-      '1 von 3 Räumen belegt',
+      'a floor without rooms counts no room, beside one with rooms',
+      [floor('a', { occupied: true }), floor('b', { rooms: rooms(true, false) })],
+      '1 of 2 rooms occupied',
+      '1 von 2 Räumen belegt',
     ],
     // 2: a floor is occupied but none of its rooms
     [
@@ -63,6 +63,36 @@ describe('the first line', () => {
       [floor('a', { occupied: true, rooms: rooms(false, null) })],
       'Somebody is there, 1 unknown',
       'Jemand ist da, 1 unbekannt',
+    ],
+    [
+      'a floor without rooms, occupied, alone',
+      [floor('a', { occupied: true })],
+      'Somebody is there',
+      'Jemand ist da',
+    ],
+    [
+      'a floor without rooms, occupied, beside an empty one with rooms',
+      [floor('a', { occupied: true }), floor('b', { rooms: rooms(false, false) })],
+      'Somebody is there',
+      'Jemand ist da',
+    ],
+    [
+      'a floor without rooms, empty, beside one with an unknown room',
+      [floor('a', { occupied: false }), floor('b', { rooms: rooms(false, null) })],
+      'No room occupied, 1 unknown',
+      'Kein Raum belegt, 1 unbekannt',
+    ],
+    [
+      'a floor without rooms, unknown, beside one with empty rooms',
+      [floor('a', { occupied: null }), floor('b', { rooms: rooms(false) })],
+      'No room occupied',
+      'Kein Raum belegt',
+    ],
+    [
+      'a floor without rooms, unknown, beside one with unknown rooms',
+      [floor('a', { occupied: null }), floor('b', { rooms: rooms(null) })],
+      'Nothing is known right now',
+      'Im Moment ist nichts bekannt',
     ],
     // 3: every room unknown, or nothing loaded
     [
@@ -92,10 +122,10 @@ describe('the first line', () => {
       'Kein Raum belegt, 2 unbekannt',
     ],
     [
-      'a floor without rooms, empty',
+      'a floor without rooms, empty: there are no rooms',
       [floor('a', { occupied: false })],
-      'No room occupied',
-      'Kein Raum belegt',
+      'Nobody is there',
+      'Niemand ist da',
     ],
     [
       'a floor that is not loaded counts nothing',
@@ -112,7 +142,12 @@ describe('the first line', () => {
 
   it('never adds up the people of rooms', () => {
     const counts = roomCounts(message({ floors: [floor('a', { rooms: rooms(true, null) })] }));
-    expect(counts).toEqual({ floors: 1, rooms: 2, occupied: 1, unknown: 1, floorOnly: false });
+    expect(counts).toEqual({ floors: 1, rooms: 2, occupied: 1, unknown: 1, floorOnly: false, bare: 0, bareUnknown: 0 });
+  });
+
+  it('counts a floor without rooms as no room, and never as unknown ones', () => {
+    const counts = roomCounts(message({ floors: [floor('a', { occupied: null }), floor('b', { rooms: rooms(true) })] }));
+    expect(counts).toMatchObject({ floors: 2, rooms: 1, occupied: 1, unknown: 0, bare: 1, bareUnknown: 1 });
   });
 });
 

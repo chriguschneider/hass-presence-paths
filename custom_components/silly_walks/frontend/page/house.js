@@ -1,107 +1,179 @@
-// Section The house of Today: the floors above each other, highest first, each
-// room a window that says whether somebody is there (ADR-0011). Unknown is never
-// drawn as empty (ADR-0004); the people of rooms are neither shown nor added up
-// (ADR-0008). The summary of a floor comes from a function without a DOM.
-import { symbol } from './icons.js';
-import { setChildren, setText, textsOf } from './texts.js';
+// Section of Today: the floors, one below the other, each with one card per room
+// like the area card of Home Assistant: symbol, name, state and since when
+// (ADR-0011, amendment). Unknown is never drawn as empty (ADR-0004); the people
+// of rooms are neither shown nor added up (ADR-0008). Texts and states come from
+// functions without a DOM.
+import { SYMBOLS, chosenSymbol, floorFallback, symbol } from './icons.js';
+import { timeText } from './status.js';
+import { setChildren, setText, languageCode, textsOf } from './texts.js';
 
-/** Where the plan of a floor is; the page's own address (ADR-0011). */
-export const PLAN_PATH = '/silly_walks/plan';
+/** Where the page lives, when the frame does not say. */
+export const DEFAULT_PREFIX = '/silly_walks';
 
 export const TEXTS = {
   en: {
-    title: 'The house',
     whole_floor: 'Whole floor',
     occupied: 'Occupied',
+    somebody_here: 'Somebody is here',
     empty: 'Empty',
     unknown: 'Unknown',
-    not_loaded: 'Not available',
     no_sensor: 'No sensor',
-    rooms_one: '{occupied} of {rooms} room occupied',
-    rooms_many: '{occupied} of {rooms} rooms occupied',
-    somebody: 'Somebody is on this floor',
-    unknown_rooms: ', {count} unknown',
+    since: '{word} since {when}',
+    yesterday: 'yesterday',
+    line_not_loaded: 'not available',
+    line_no_sensor: 'no sensor',
+    line_occupied: '{count} occupied',
+    line_somebody: 'somebody is here',
+    line_empty: 'empty',
+    line_unknown: 'unknown',
+    line_nobody: 'nobody seen',
   },
   de: {
-    title: 'Das Haus',
     whole_floor: 'Ganzes Stockwerk',
     occupied: 'Belegt',
+    somebody_here: 'Jemand ist da',
     empty: 'Leer',
     unknown: 'Unbekannt',
-    not_loaded: 'Nicht verfügbar',
     no_sensor: 'Kein Sensor',
-    rooms_one: '{occupied} von {rooms} Raum belegt',
-    rooms_many: '{occupied} von {rooms} Räumen belegt',
-    somebody: 'Jemand ist auf diesem Stockwerk',
-    unknown_rooms: ', {count} unbekannt',
+    since: '{word} seit {when}',
+    yesterday: 'gestern',
+    line_not_loaded: 'nicht verfügbar',
+    line_no_sensor: 'kein Sensor',
+    line_occupied: '{count} belegt',
+    line_somebody: 'jemand ist da',
+    line_empty: 'leer',
+    line_unknown: 'unbekannt',
+    line_nobody: 'niemand gesehen',
   },
 };
 
 /**
- * What a window shows in each state: a shape, a word and a class for the fill.
- * Never only a colour. Later states (asleep) are added here.
+ * What a card shows in each state: its class, the mark on the symbol, the word
+ * and whether the word says since when. Never only a colour. Asleep (issue 188) is
+ * one more line here.
  */
-export const WINDOW_STATES = {
-  occupied: { shape: 'person', word: 'occupied', className: 'window occupied' },
-  empty: { shape: null, word: 'empty', className: 'window' },
-  unknown: { shape: 'question', word: 'unknown', className: 'window unknown' },
+export const CARD_STATES = {
+  occupied: { className: 'room in', mark: { kind: 'ok', sign: 'person' }, word: 'occupied', since: true },
+  empty: { className: 'room', mark: null, word: 'empty', since: true },
+  silent: { className: 'room unknown-area', mark: { kind: 'notice', sign: 'notice' }, word: 'unknown', since: true },
+  none: { className: 'room unknown-area', mark: null, word: 'no_sensor', since: false },
+  unknown: { className: 'room unknown-area', mark: null, word: 'unknown', since: false },
 };
 
 function fill(text, values) {
   return text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
 }
 
-/** `occupied`, `empty` or `unknown` for a value that is true, false or anything else. */
-export function stateOf(occupied) {
+const known = (value) => value === true || value === false;
+const isSilent = (sensor) => sensor?.offline_since !== null && sensor?.offline_since !== undefined;
+
+/**
+ * The state of a card: `occupied` for true, `empty` for false, else never
+ * empty (ADR-0004): `silent` when one of its sensors (objects with
+ * `offline_since`) is silent, `none` when no sensor sees it, otherwise `unknown`.
+ */
+export function cardState(occupied, sensors) {
   if (occupied === true) return 'occupied';
   if (occupied === false) return 'empty';
-  return 'unknown';
+  if (sensors.length === 0) return 'none';
+  return sensors.some(isSilent) ? 'silent' : 'unknown';
 }
 
-function hasSensor(floor) {
-  return (floor.sensors?.length ?? 0) > 0;
-}
-
-/**
- * The windows of a loaded floor: `{ id, name, state }`, its rooms in the order
- * of the message, or one for the whole floor. Without a sensor all are unknown.
- */
-export function windowsOf(floor, hass) {
-  const sensor = hasSensor(floor);
-  const rooms = floor.rooms?.length
-    ? floor.rooms.map((room) => ({ id: room.id, name: room.name, occupied: room.occupied }))
-    : [{ id: null, name: textsOf(TEXTS, hass).whole_floor, occupied: floor.occupied }];
-  return rooms.map((room) => ({ id: room.id, name: room.name, state: sensor ? stateOf(room.occupied) : 'unknown' }));
-}
-
-/** The line under the name of a floor, the first of the list in the issue that fits. */
-export function summary(floor, hass) {
-  const texts = textsOf(TEXTS, hass);
-  if (!floor?.loaded) return texts.not_loaded;
-  if (!hasSensor(floor)) return texts.no_sensor;
-  const rooms = floor.rooms ?? [];
-  const occupied = rooms.filter((room) => room.occupied === true).length;
-  const unknown = rooms.filter((room) => room.occupied !== true && room.occupied !== false).length;
-  const suffix = unknown > 0 ? fill(texts.unknown_rooms, { count: unknown }) : '';
-  if (occupied > 0) {
-    return fill(rooms.length === 1 ? texts.rooms_one : texts.rooms_many, { occupied, rooms: rooms.length }) + suffix;
+/** Since when a card is as it is: the time, "yesterday", or the day. '' without `since`. */
+export function sinceText(seconds, hass, now = Date.now()) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '';
+  const then = new Date(seconds * 1000);
+  const today = new Date(now);
+  const sameDay = (a, b) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(then, today)) return timeText(seconds * 1000, hass);
+  const before = new Date(today);
+  before.setDate(today.getDate() - 1);
+  if (sameDay(then, before)) return textsOf(TEXTS, hass).yesterday;
+  const language = languageCode(hass);
+  try {
+    return then.toLocaleDateString(language === 'en' ? 'en-GB' : language, { day: 'numeric', month: 'short' });
+  } catch {
+    return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   }
-  if (floor.occupied === true) return texts.somebody + suffix;
-  if (floor.occupied !== false) return texts.unknown;
-  return texts.empty + suffix;
+}
+
+/** The cards of a loaded floor: its rooms in the order of the message, or one for the whole floor. */
+export function cardsOf(floor) {
+  const all = floor.sensors ?? [];
+  const seeing = (ids) => ids.map((id) => all.find((sensor) => sensor.id === id) ?? { id });
+  if (!floor.rooms?.length) {
+    const sensors = all;
+    return [
+      {
+        id: floor.id,
+        whole: true,
+        name: null,
+        icon: floor.icon,
+        level: floor.level,
+        state: cardState(floor.occupied, sensors),
+        since: floor.occupied === true || floor.occupied === false ? floor.since : null,
+      },
+    ];
+  }
+  return floor.rooms.map((room) => {
+    const sensors = seeing(room.sensors ?? []);
+    const state = cardState(room.occupied, sensors);
+    const offline = sensors.filter(isSilent).map((sensor) => sensor.offline_since);
+    return {
+      id: room.id,
+      whole: false,
+      name: room.name,
+      icon: room.icon,
+      level: null,
+      state,
+      since: state === 'silent' ? Math.min(...offline) : known(room.occupied) ? room.since : null,
+    };
+  });
+}
+
+/** The words on a card: "Occupied since 14:05", or only the word. */
+export function cardWord(card, hass, now = Date.now()) {
+  const texts = textsOf(TEXTS, hass);
+  const look = CARD_STATES[card.state];
+  const word = card.whole && card.state === 'occupied' ? texts.somebody_here : texts[look.word];
+  const when = look.since ? sinceText(card.since, hass, now) : '';
+  return when === '' ? word : fill(texts.since, { word, when });
+}
+
+/** The line beside the name of a floor, the first that fits. '' for a floor without rooms. */
+export function floorLine(floor, hass) {
+  const texts = textsOf(TEXTS, hass);
+  if (!floor?.loaded) return texts.line_not_loaded;
+  if ((floor.sensors?.length ?? 0) === 0) return texts.line_no_sensor;
+  const rooms = floor.rooms ?? [];
+  if (rooms.length === 0) return '';
+  const occupied = rooms.filter((room) => room.occupied === true).length;
+  if (occupied > 0) return fill(texts.line_occupied, { count: occupied });
+  if (floor.occupied === true) return texts.line_somebody;
+  if (rooms.every((room) => room.occupied === false)) return texts.line_empty;
+  if (rooms.every((room) => !known(room.occupied))) return texts.line_unknown;
+  return texts.line_nobody;
+}
+
+/** The address of a card: a room's id, or the floor's for a whole floor. */
+export function roomHref(prefix, id) {
+  return `${prefix || DEFAULT_PREFIX}/today/${encodeURIComponent(id)}`;
 }
 
 /**
- * What decides the nodes: floors, rooms and names. States and the language
- * change only texts and classes.
+ * What decides the nodes: floors, rooms, names and symbols. States and the
+ * language change only texts, classes and the mark.
  */
 function shapeKey(floors) {
   return JSON.stringify(
     floors.map((floor) => [
       floor.id,
       floor.name,
+      floor.icon ?? null,
+      floor.level ?? null,
       Boolean(floor.loaded),
-      floor.loaded ? (floor.rooms ?? []).map((room) => [room.id, room.name]) : null,
+      floor.loaded ? (floor.rooms ?? []).map((room) => [room.id, room.name, room.icon ?? null]) : null,
     ]),
   );
 }
@@ -112,112 +184,99 @@ function element(tag, className) {
   return node;
 }
 
-const NS = 'http://www.w3.org/2000/svg';
-
-/** A simple roof above the floors, only to look at. */
-function roof() {
-  const drawing = document.createElementNS(NS, 'svg');
-  drawing.setAttribute('class', 'roof');
-  drawing.setAttribute('viewBox', '0 0 100 10');
-  drawing.setAttribute('preserveAspectRatio', 'none');
-  drawing.setAttribute('aria-hidden', 'true');
-  drawing.setAttribute('focusable', 'false');
-  const line = document.createElementNS(NS, 'polyline');
-  line.setAttribute('points', '1,10 50,1 99,10');
-  drawing.appendChild(line);
-  return drawing;
-}
-
-function createWindow() {
-  const node = element('li', 'window');
-  const person = symbol('person');
-  const question = element('span', 'question');
-  question.textContent = '?';
-  const shape = element('span', 'shape');
-  shape.setAttribute('aria-hidden', 'true');
-  shape.append(person, question);
-  const name = element('span', 'name');
-  const word = element('span', 'word');
-  node.append(shape, name, word);
+function createCard(card) {
+  const item = element('li');
+  const link = element('a', 'room');
+  const round = element('span', 'round');
+  round.setAttribute('aria-hidden', 'true');
+  const mark = element('span', 'mark little ok');
+  const sign = symbol('person');
+  const path = sign.firstElementChild;
+  mark.appendChild(sign);
+  mark.hidden = true;
+  round.append(chosenSymbol(card.icon, card.whole ? floorFallback(card.level) : 'area'), mark);
+  const name = element('strong');
+  const small = element('span', 'small');
+  link.append(round, name, small);
+  item.appendChild(link);
   let state = null;
   return {
-    node,
-    update(room, texts) {
-      setText(name, room.name);
-      if (node.title !== room.name) node.title = room.name;
-      setText(word, texts[WINDOW_STATES[room.state].word]);
-      if (room.state === state) return;
-      state = room.state;
-      const look = WINDOW_STATES[state];
-      node.className = look.className;
-      // An SVG element has no `hidden` property, only the attribute.
-      if (look.shape === 'person') person.removeAttribute('hidden');
-      else person.setAttribute('hidden', '');
-      question.hidden = look.shape !== 'question';
-      shape.hidden = look.shape === null;
+    node: item,
+    update(current, { hass, prefix, now }) {
+      const texts = textsOf(TEXTS, hass);
+      setText(name, current.whole ? texts.whole_floor : current.name);
+      setText(small, cardWord(current, hass, now));
+      const href = roomHref(prefix, current.id);
+      if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+      if (state === current.state) return;
+      state = current.state;
+      const look = CARD_STATES[state];
+      link.className = look.className;
+      mark.hidden = look.mark === null;
+      if (look.mark) {
+        mark.className = `mark little ${look.mark.kind}`;
+        path.setAttribute('d', SYMBOLS[look.mark.sign]);
+      }
     },
   };
 }
 
-function createFloor(floor) {
-  const node = element('li', 'floor');
-  const head = element('div', 'text');
-  const link = element('a', 'floor-name');
-  link.setAttribute('href', `${PLAN_PATH}/${encodeURIComponent(floor.id)}`);
+function createFloor(floor, index) {
+  const node = element('section');
+  const top = element('div', 'top');
+  const heading = element('h2');
+  heading.id = `floor-title-${index}`;
+  node.setAttribute('aria-labelledby', heading.id);
+  const name = element('span');
+  heading.append(chosenSymbol(floor.icon, floorFallback(floor.level)), name);
   const line = element('span', 'small');
-  head.append(link, line);
-  const list = element('ul', 'windows');
-  node.append(head, list);
-  const windows = floor.loaded ? windowsOf(floor, null).map(() => createWindow()) : [];
+  top.append(heading, line);
+  const list = element('ul', 'rooms');
+  node.append(top, list);
+  const cards = floor.loaded ? cardsOf(floor).map((card) => createCard(card)) : [];
   setChildren(
     list,
-    windows.map((window) => window.node),
+    cards.map((card) => card.node),
   );
-  list.hidden = windows.length === 0;
+  list.hidden = cards.length === 0;
   return {
     node,
-    update(current, hass) {
-      const texts = textsOf(TEXTS, hass);
-      setText(link, current.name);
-      if (link.title !== current.name) link.title = current.name;
-      setText(line, summary(current, hass));
+    update(current, context) {
+      setText(name, current.name);
+      setText(line, floorLine(current, context.hass));
       if (!current.loaded) return;
-      windowsOf(current, hass).forEach((room, index) => windows[index].update(room, texts));
+      cardsOf(current).forEach((card, i) => cards[i].update(card, context));
     },
   };
 }
 
-/** The box. Nodes are made again only when floors, rooms or names change. */
+/** The section. Nodes are made again only when floors, rooms, names or symbols change. */
 export function create() {
-  const node = element('section', 'box house');
-  const heading = element('h2');
-  const floorsList = element('ul', 'floors');
-  node.append(heading, roof(), floorsList);
+  const node = element('div', 'wide floor-list');
   let key = null;
   let rows = [];
 
   function update(context) {
     const floors = context.overview?.floors ?? [];
-    setText(heading, textsOf(TEXTS, context.hass).title);
     const next = shapeKey(floors);
     if (next !== key) {
       key = next;
-      rows = floors.map((floor) => createFloor(floor));
+      rows = floors.map((floor, index) => createFloor(floor, index));
       setChildren(
-        floorsList,
+        node,
         rows.map((row) => row.node),
       );
     }
-    floors.forEach((floor, index) => rows[index].update(floor, context.hass));
+    const shown = { hass: context.hass, prefix: context.prefix, now: Date.now() };
+    floors.forEach((floor, index) => rows[index].update(floor, shown));
   }
 
   return { node, update, stop() {} };
 }
 
-/** The section of Today: the right column, whenever there is a floor. */
+/** The section of Today: the whole width, whenever there is a floor. */
 export const section = {
   id: 'house',
-  place: 'right',
   create,
   visible: (context) => (context.overview?.floors?.length ?? 0) > 0,
 };

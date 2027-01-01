@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlocker } from '../custom_components/silly_walks/frontend/page/data.js';
 import { DESIGN } from '../custom_components/silly_walks/frontend/page/design.js';
+import { SYMBOLS } from '../custom_components/silly_walks/frontend/page/icons.js';
 import { section as house } from '../custom_components/silly_walks/frontend/page/house.js';
 import { section as needs } from '../custom_components/silly_walks/frontend/page/needs.js';
 import * as setup from '../custom_components/silly_walks/frontend/page/setup.js';
@@ -106,35 +107,55 @@ function frame(narrow, inner) {
   document.body.innerHTML = `<div class="${narrow ? 'narrow' : ''}"><div class="frame">${inner}</div></div>`;
 }
 
-describe('the windows of the house', () => {
-  const rooms = [room('living', true), room('bath', null), room('bedroom', false)];
-  const draw = () => open(house, message({ floors: [floor('a', { rooms })] })).node;
+describe('the room cards of Today', () => {
+  const rooms = [
+    room('living', true),
+    room('empty', false),
+    room('silent', null, { sensors: ['a_1', 'a_2'] }),
+    room('none', null, { sensors: [] }),
+    room('unknown', null, { sensors: ['a_1'] }),
+  ];
+  const sensors = [sensor('a_1'), sensor('a_2', 1700000000)];
+  const draw = () => open(house, message({ floors: [floor('a', { rooms, sensors })] })).node;
+  const cards = () => Object.fromEntries([...draw().querySelectorAll('a.room')].map((card) => [card.querySelector('strong').textContent.toLowerCase(), card]));
 
-  it('have only the sign, nothing behind it and no movement', () => {
-    for (const shape of draw().querySelectorAll('.window:not(.unknown) > .shape')) {
-      expect(said(shape, 'background')).toEqual([]);
-      // `none` is what prefers-reduced-motion says to everything.
-      expect(said(shape, 'animation').filter((value) => value !== 'none')).toEqual([]);
+  it('hatch unknown, silent and no sensor the same, and not empty', () => {
+    const { living, empty, silent, none, unknown } = cards();
+    const hatching = (card) => wins(card, 'background');
+    expect(hatching(unknown)).toContain('var(--soft-strong)');
+    expect(hatching(silent)).toBe(hatching(unknown));
+    expect(hatching(none)).toBe(hatching(unknown));
+    expect(hatching(empty)).not.toBe(hatching(unknown));
+    expect(hatching(living)).not.toBe(hatching(unknown));
+    expect(said(empty, 'background-image').join(' ')).not.toContain('var(--soft-strong)');
+  });
+
+  it('carry the exclamation mark on the silent one alone', () => {
+    const all = cards();
+    const marks = Object.fromEntries(Object.entries(all).map(([name, card]) => [name, card.querySelector('.mark')]));
+    expect(marks.silent.hidden).toBe(false);
+    expect(marks.silent.className).toBe('mark little notice');
+    expect(marks.silent.querySelector('path').getAttribute('d')).toBe(SYMBOLS.notice);
+    for (const name of ['empty', 'none', 'unknown']) expect(marks[name].hidden, name).toBe(true);
+    expect(marks.living.hidden).toBe(false);
+    expect(marks.living.className).toBe('mark little ok');
+  });
+
+  it('have no rule of their own for a colour, a size or an edge', () => {
+    const text = STYLE.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+    const own = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /\.room\b/.test(selector));
+    expect(own.length).toBeGreaterThan(0);
+    for (const [, selector, body] of own) {
+      for (const declaration of body.split(';').map((part) => part.trim()).filter(Boolean)) {
+        const [property, value] = declaration.split(/:\s*/);
+        expect(property, selector).not.toMatch(/^(background|border|outline|box-shadow|width|height|min-|max-|padding|font)/);
+        if (property === 'color') expect(value, selector).toBe('inherit');
+      }
     }
   });
 
-  it('share the whole width of the row, from 96 px on', () => {
-    const node = draw();
-    const list = node.querySelector('.windows');
-    expect(said(list, 'display')).toEqual(['flex']);
-    expect(said(list, 'flex-wrap')).toEqual(['wrap']);
-    expect(said(node.querySelector('.window'), 'flex')).toEqual(['1 1 96px']);
-  });
-
-  it('give a long name two lines', () => {
-    const name = draw().querySelector('.window > .name');
-    expect(said(name, '-webkit-line-clamp')).toEqual(['2']);
-    expect(said(name, 'white-space')).toEqual([]);
-  });
-
-  it('hatch the unknown one with the strong soft surface of design.css', () => {
-    const unknown = draw().querySelector('.window.unknown');
-    expect(said(unknown, 'background-image').join(' ')).toContain('var(--soft-strong)');
+  it('keep the time on one line', () => {
+    expect(said(cards().living.querySelector('.small'), 'white-space')).toEqual(['nowrap']);
   });
 });
 

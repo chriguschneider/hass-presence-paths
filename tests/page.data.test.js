@@ -345,33 +345,33 @@ describe('the layout of Today', () => {
     restores.push(() => Object.assign(section, { visible, create }));
   }
 
-  it('has the status, needs and house in this order', () => {
-    expect(SECTIONS.map((section) => [section.id, section.place])).toEqual([
-      ['status', 'wide'],
-      ['needs', 'left'],
-      ['house', 'right'],
-    ]);
+  it('has the status, needs and the rooms in this order, with no column', () => {
+    expect(SECTIONS.map((section) => section.id)).toEqual(['status', 'needs', 'house']);
+    for (const section of SECTIONS) expect(section.place).toBeUndefined();
   });
 
-  it('wide with something at the left: a third and two thirds', () => {
+  it('is one column: each section over the whole width, with Needs you', () => {
     show('needs');
     show('house');
     const { page } = mount();
     const content = $(page, '#panel');
     expect([...content.children].map((node) => node.className)).toEqual([
       'status wide ok',
-      'stack third',
-      'stack two-thirds',
+      'box shown-needs',
+      'box shown-house',
     ]);
-    expect(content.children[1].firstChild.className).toBe('box shown-needs');
-    expect(content.children[2].firstChild.className).toBe('box shown-house');
   });
 
-  it('wide without anything at the left: the house takes the whole width', () => {
+  it('is one column without Needs you', () => {
     show('house');
     const { page } = mount();
     const content = $(page, '#panel');
-    expect([...content.children].map((node) => node.className)).toEqual(['status wide ok', 'stack wide']);
+    expect([...content.children].map((node) => node.className)).toEqual(['status wide ok', 'box shown-house']);
+  });
+
+  it('really makes each real section wide', () => {
+    const { page } = mount();
+    expect($$(page, '#panel > *').every((node) => node.classList.contains('wide'))).toBe(true);
   });
 
   it('narrow: one below the other in the order of SECTIONS', () => {

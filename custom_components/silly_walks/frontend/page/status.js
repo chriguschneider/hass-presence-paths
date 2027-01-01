@@ -12,6 +12,7 @@ export const TEXTS = {
     somebody: 'Somebody is there',
     nothing_known: 'Nothing is known right now',
     no_room: 'No room occupied',
+    nobody: 'Nobody is there',
     unknown: ', {count} unknown',
     silent_one: 'One sensor is silent',
     needs_one: 'One thing needs you',
@@ -26,6 +27,7 @@ export const TEXTS = {
     somebody: 'Jemand ist da',
     nothing_known: 'Im Moment ist nichts bekannt',
     no_room: 'Kein Raum belegt',
+    nobody: 'Niemand ist da',
     unknown: ', {count} unbekannt',
     silent_one: 'Ein Sensor meldet sich nicht',
     needs_one: 'Ein Punkt braucht dich',
@@ -43,14 +45,19 @@ function fill(text, values) {
 /**
  * The rooms of the loaded floors: how many, occupied and unknown, and whether
  * a floor is occupied while none of its rooms is (its door holds it,
- * ADR-0008). A floor without rooms counts as one room with its own state.
+ * ADR-0008). Only real rooms are counted; a floor without rooms is not one
+ * (`bare` counts those, `bareUnknown` the ones among them that are unknown).
  */
 export function roomCounts(overview) {
-  const counts = { floors: 0, rooms: 0, occupied: 0, unknown: 0, floorOnly: false };
+  const counts = { floors: 0, rooms: 0, occupied: 0, unknown: 0, floorOnly: false, bare: 0, bareUnknown: 0 };
   for (const floor of overview?.floors ?? []) {
     if (!floor.loaded) continue;
     counts.floors += 1;
-    const rooms = floor.rooms?.length ? floor.rooms : [{ occupied: floor.occupied }];
+    const rooms = floor.rooms ?? [];
+    if (rooms.length === 0) {
+      counts.bare += 1;
+      if (floor.occupied !== true && floor.occupied !== false) counts.bareUnknown += 1;
+    }
     let occupied = 0;
     for (const room of rooms) {
       counts.rooms += 1;
@@ -58,7 +65,7 @@ export function roomCounts(overview) {
       else if (room.occupied !== false) counts.unknown += 1;
     }
     counts.occupied += occupied;
-    if (floor.rooms?.length && floor.occupied === true && occupied === 0) counts.floorOnly = true;
+    if (floor.occupied === true && occupied === 0) counts.floorOnly = true;
   }
   return counts;
 }
@@ -92,7 +99,7 @@ export function headlineKind(overview) {
   const counts = roomCounts(overview);
   if (counts.occupied > 0) return 'occupied';
   if (counts.floorOnly) return 'somebody';
-  if (counts.floors === 0 || counts.unknown === counts.rooms) return 'nothing';
+  if (counts.floors === 0 || counts.unknown + counts.bareUnknown === counts.rooms + counts.bare) return 'nothing';
   return 'none';
 }
 
@@ -104,7 +111,7 @@ export function headline(overview, hass) {
   if (kind === 'nothing') return texts.nothing_known;
   const unknown = counts.unknown > 0 ? fill(texts.unknown, { count: counts.unknown }) : '';
   if (kind === 'somebody') return texts.somebody + unknown;
-  if (kind === 'none') return texts.no_room + unknown;
+  if (kind === 'none') return counts.rooms === 0 ? texts.nobody : texts.no_room + unknown;
   const rooms = counts.rooms === 1 ? texts.rooms_one : texts.rooms_many;
   return fill(rooms, counts) + unknown;
 }
@@ -203,7 +210,6 @@ export function create() {
 /** The section of Today: the whole width, whenever there is data. */
 export const section = {
   id: 'status',
-  place: 'wide',
   create,
   visible: (context) => Boolean(context.overview),
 };

@@ -348,18 +348,26 @@ once. It shows; you set up in the forms of the integration. It has the tabs
   connection to Home Assistant for more than 10 s. It shows the last picture
   until the connection is back.
 
-**The house** shows the floors above each other, the highest first, and in each
-a window per room: a person sign for *Occupied*, a hatched window with "?" for
-*Unknown*, a plain one for *Empty*. The words stand in the window as well, so
-colour is never the only sign. A floor without rooms is one window, *Whole
-floor*. *Not available* is a floor that is not running, and *No sensor* a floor
-without any sensor. The people of rooms are not added up.
-
 **Needs you** appears only when something does: a repair of Silly Walks, a
 sensor that has been silent ("… is silent", with the floor and for how long;
 the others go on, but the floor is unknown until it is back), or a floor that
 is not running. *View* opens the repairs or the integration's page. The number on the tab *Today* is the
 number of these things; it disappears at 0.
+
+Below come the floors, the highest first, each with one card per room, like
+the area card of Home Assistant: the symbol of the area, the name, the state
+and since when ("Occupied since 14:05", "Empty since yesterday"). Rooms that a
+sensor sees come first, then the others in the order of your areas in Home
+Assistant. The symbol is the one of the area, and a floor takes the one of
+its floor in Home Assistant. A card with a light blue ground and a person on
+its symbol is *Occupied*; a plain one is *Empty*. *Hatched* is unknown, never
+empty: with "Unknown" when nobody can say, "No sensor" when no sensor sees the
+room, and "Unknown since …" with an exclamation mark on the symbol when a
+sensor of the room has been silent. Beside the name of a floor stands one short
+line, such as "2 occupied", "empty" or "no sensor"; "not available" is a floor
+that is not running. A floor without rooms is one card, *Whole floor*, that
+says "Somebody is here" when it is occupied. The people of rooms are not added
+up.
 
 **Plan** shows the floor you choose, with the card of step 5.
 
