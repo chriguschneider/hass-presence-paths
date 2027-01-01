@@ -77,6 +77,28 @@ const flush = () => new Promise((resolve) => setTimeout(resolve));
 const cardOf = (tab) => tab.node.querySelector('silly-walks-card');
 const linksOf = (tab) => [...tab.node.querySelectorAll('.choice > a')];
 
+describe('groups of areas (ADR-0012)', () => {
+  it('offers only floors with a plan', () => {
+    const { tab, state, push } = open(['up', 'down']);
+    state.list = [
+      ...state.list,
+      { ...floor('other', { rooms: [room('hall', true)] }), plan: false, group: 'other' },
+    ];
+    push();
+    expect(linksOf(tab).map((a) => a.textContent)).toEqual(['up', 'down']);
+    push({ path: ['other'] });
+    expect(tab.node.textContent).toContain('This floor does not exist');
+  });
+
+  it('has no tab when there is no floor with a plan', async () => {
+    const { TABS } = await import('../custom_components/silly_walks/frontend/page/tabs.js');
+    const tab = TABS.find((one) => one.id === 'plan');
+    const group = { ...floor('other', { rooms: [room('hall', true)] }), plan: false, group: 'other' };
+    expect(tab.visible({ overview: message({ floors: [group] }) })).toBe(false);
+    expect(tab.visible({ overview: message({ floors: [group, floor('flat')] }) })).toBe(true);
+  });
+});
+
 describe('the card', () => {
   it('is the element of the card with the floor, and gets every new hass', () => {
     const { tab, state } = open(['flat']);

@@ -151,6 +151,37 @@ describe('the first line', () => {
   });
 });
 
+describe('groups and rooms without anything (ADR-0012)', () => {
+  const signal = { name: 'Motion', state: 'off', since: null };
+  const outdoors = (occupied) => ({
+    ...floor('outdoors', { sensors: [], rooms: [{ ...room('garden', occupied), sensors: [], signals: [signal] }] }),
+    plan: false,
+    group: 'outdoors',
+  });
+
+  it('leaves outdoors out of the status line', () => {
+    const inside = floor('a', { rooms: rooms(false, false) });
+    const quiet = message({ floors: [inside, outdoors(false)] });
+    const busy = message({ floors: [inside, outdoors(true)] });
+    expect(headline(busy, EN)).toBe(headline(quiet, EN));
+    expect(headline(busy, EN)).toBe('No room occupied');
+    expect(roomCounts(busy).rooms).toBe(2);
+  });
+
+  it('counts a room without sensors and signals neither as room nor as unknown', () => {
+    const empty = { ...room('attic', null), sensors: [], signals: [] };
+    const current = floor('a', { rooms: [...rooms(true), empty] });
+    expect(roomCounts(message({ floors: [current] }))).toMatchObject({ rooms: 1, unknown: 0, occupied: 1 });
+    expect(headline(message({ floors: [current] }), EN)).toBe('1 of 1 room occupied');
+  });
+
+  it('counts a room from signals that is unknown', () => {
+    const unknown = { ...room('hall', null), sensors: [], signals: [signal] };
+    const current = floor('a', { rooms: [...rooms(true), unknown] });
+    expect(headline(message({ floors: [current] }), EN)).toBe('1 of 2 rooms occupied, 1 unknown');
+  });
+});
+
 describe('the second line and the state', () => {
   const quiet = [floor('a', { rooms: rooms(false) })];
 
