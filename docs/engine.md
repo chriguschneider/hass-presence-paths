@@ -521,8 +521,9 @@ the last `PATH_WITHIN_S = 60` s and was first seen in another room at least
 and none was in the last 3 s, the room forgets its sightings and its last steady
 one, and becomes empty with `path_out` unless a place holds it. If a place
 holds it, the room remembers that a path ended its hold until someone is seen
-in the room again, and still becomes empty with `path_out` when that place
-empties with `path_out` (otherwise `timeout`). This is checked
+in the room again, also over a restart, and still becomes empty with `path_out`
+when the place that emptied last did so with `path_out` (otherwise `timeout`).
+The reason of a place that was empty before does not count. This is checked
 once per change of room: if somebody else is still seen in the old room at that
 moment, the hold goes on, because that person may only sit still later.
 
@@ -555,7 +556,8 @@ person.
 
 Per room id `count`, `occupied`, `reason`, `since` and `last_seen`, as for the
 floor. `Rooms.snapshot()` keeps per room whether it is occupied, the last
-sighting, the last steady one, `since` and the reason why it is empty; no
+sighting, the last steady one, `since` and the reason why it is empty, and
+`left_by_path` while a path has ended its hold and a place still holds it; no
 position and no track. A broken part is ignored, and a room without a snapshot
 starts empty.
 

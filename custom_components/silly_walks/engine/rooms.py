@@ -95,18 +95,22 @@ class _Room:
         self.seen = Seen()
         # The room's own decision, before "unknown" is laid over it.
         self.active = False
+        # A path ended the hold, and nobody was seen in the room since.
         self.left_by_path = False
         self.empty_reason = RoomReason.TIMEOUT
         self.occupied: bool | None = None
         self.since: float | None = None
 
     def snapshot(self) -> dict[str, Any]:
-        return {
+        snapshot = {
             "active": self.active,
             **self.seen.snapshot(),
             "since": self.since,
             "reason": self.empty_reason.value,
         }
+        if self.left_by_path:
+            snapshot["left_by_path"] = True
+        return snapshot
 
     def restore(self, snapshot: Any) -> None:
         if not isinstance(snapshot, Mapping):
@@ -125,6 +129,7 @@ class _Room:
         self.seen.restore(snapshot)
         self.since = since
         self.empty_reason = reason
+        self.left_by_path = snapshot.get("left_by_path") is True
         self.occupied = active if since is not None else None
 
     def state(
@@ -279,13 +284,9 @@ class Rooms:
             return room.state(now, None, None, RoomReason.UNKNOWN)
         else:
             if room.active:
-                place_path_out = room.left_by_path and any(
-                    p.reason is PlaceReason.PATH_OUT for p in places
-                )
+                by_path = ended or (room.left_by_path and _last_left_by_path(places))
                 room.empty_reason = (
-                    RoomReason.PATH_OUT
-                    if ended or place_path_out
-                    else RoomReason.TIMEOUT
+                    RoomReason.PATH_OUT if by_path else RoomReason.TIMEOUT
                 )
                 room.left_by_path = False
             reason = room.empty_reason
@@ -305,6 +306,18 @@ class Rooms:
             count = min(count, home)
         count = max(count, room.seen.count(now), 1)
         return room.state(now, count, True, reason)
+
+
+def _last_left_by_path(places: Iterable[PlaceState]) -> bool:
+    """Whether the place that emptied last did so with `path_out`.
+
+    The others keep the reason they once emptied with, which says nothing now.
+    """
+    empty = [p for p in places if p.occupied is False and p.since is not None]
+    if not empty:
+        return False
+    last = max(p.since for p in empty)
+    return any(p.since == last and p.reason is PlaceReason.PATH_OUT for p in empty)
 
 
 def _due_exits(now: float, state: _TrackRoom) -> list[str]:
