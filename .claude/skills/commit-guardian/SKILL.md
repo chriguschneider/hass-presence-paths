@@ -43,10 +43,9 @@ triggers when a commit is *imminent*.
 
 From AGENTS.md:
 
-- **Kept in sync** — `manifest.json` `version`, `const.py` `VERSION`, `CARD_VERSION` in `custom_components/silly_walks/frontend/silly-walks-card.js` and `package.json` `version` must match. Flag a diff that changes one without the others.
+- **Kept in sync** — `manifest.json` `version`, `const.py` `VERSION`, `CARD_VERSION` (once in `custom_components/silly_walks/frontend/`) and `package.json` `version` must match. Flag a diff that changes one without the others, and a second version number in a frontend module.
 - **Changelog** — a user-visible change adds an entry under
-  `## [Unreleased]` that ends with *frontend only (browser reload)* or
-  *requires restart*.
+  `## [Unreleased]` that ends with *requires restart*.
 - **English only** in code, comments, commit messages.
 - **Commit trailer** — an AI-authored commit carries an honest
   `Co-Authored-By:` trailer.
@@ -74,11 +73,19 @@ From the ADRs:
 - **ADR-0005** — flag names or coordinates of a specific room in the code.
 - **ADR-0007** — flag positions in an entity state or attribute, a heat map
   that stores a time, a path or a track id or that is on by default, an
-  engine rule that reads the heat map, and `innerHTML` in the card.
+  engine rule that reads the heat map, and `innerHTML` in the frontend.
 - **ADR-0008** — flag a room rule that changes a floor or a sensor without
   rooms, a room held by the floor's door, people of rooms added up to the
   floor's number, a place form that asks for sensors, a rewritten subentry when a
   room changes, and `via_device` in a device info.
+- **ADR-0011** — flag a panel that is removed at unload or registered per entry,
+  an import with a query, without its file ending or from outside `frontend/`, an
+  element `ha-…` on the page, a second drawing of the plan, a WebSocket command
+  without its own check of the rights (and one that changes something without
+  `require_admin`), a position, host, entity id or person in
+  `silly_walks/overview` or in a log, a copy of the page's visibility in our
+  own storage or in an entry, and a colour or size on the page that is not in
+  `frontend/page/style.js`.
 
 Do not rely on this list being complete: new ADRs land over time, always
 re-read `docs/adr/`.

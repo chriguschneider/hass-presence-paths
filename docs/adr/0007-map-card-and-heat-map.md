@@ -88,3 +88,18 @@ it. Sensors that were added or removed do not count: what the others collected
 is right.
 
 Written by Claude for the maintainer after the review before v0.1.0-beta.2.
+
+## Amendment 2027-01-01 (issue #139, ADR-0011)
+
+The card is no longer one file. `silly-walks-card.js` stays the file that is
+loaded and registers the elements; texts, geometry, names, heat map, drawing and
+the form are modules next to it, loaded by the browser as they are. Still no
+build step and nothing from npm.
+
+Instead of `?v=`, a fingerprint of the files is in the path,
+`/silly_walks_static/<fingerprint>/…`: an `import` carries no query, so a browser
+could run the new card with an old module from its cache. `CARD_VERSION` exists
+once, no module has a version of its own.
+
+`panel_custom` joins `frontend` and `http` as a dependency (ADR-0011).
+Decided by: owner.

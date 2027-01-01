@@ -1,0 +1,184 @@
+# ADR-0011: The integration brings its own page in the sidebar
+
+- **Status:** Accepted
+- **Date:** 2027-01-01
+
+## Context
+
+The card (ADR-0007) shows one floor on a dashboard somebody has to build
+first. Nothing shows all floors at once, or says that a sensor is silent or a
+room has none. Later parts (the household of ADR-0010, drawing rooms instead
+of typing numbers) need a place of their own.
+
+Checked in the source of Home Assistant 2026.10.0 (the minimum version) and
+2026.12.4, and tried out on 2026.10.4:
+
+- A panel without an iframe gets the theme, `hass`, `narrow` and `route`.
+- While a panel is missing for a moment, an open page is sent to the default
+  dashboard. So removing it at every unload would throw people out whenever a
+  floor is changed.
+- Home Assistant already stores, per panel, whether only admins see it and
+  whether it is in the sidebar (`frontend/update_panel`, admins only). Its own
+  settings page offers that for the built-in dashboards only.
+- `require_admin` hides the page. It protects no data.
+- After 5 minutes in the background Home Assistant removes the page from the
+  document and makes a new one when the user comes back.
+
+The sibling integrations [Lares](https://github.com/chriguschneider/hass-lares)
+and [Bright Side](https://github.com/chriguschneider/hass-bright-side) get a
+page as well. All of them share one look, so that people see that they belong
+together and have to learn it once.
+
+## Decision
+
+**One panel, whatever the number of entries.** `page.py` registers it with
+`panel_custom.async_register_panel`: address `/silly_walks`, element
+`silly-walks-page`, `require_admin=True`, `config_panel_domain=DOMAIN`, no
+iframe. It is registered by the first entry that is set up, when
+`async_panel_exists` says it is not there. It is **not** removed at unload. It
+goes in `async_remove_entry`, when no entry of the integration is left. While
+every entry is switched off, the page stays until the next restart and says
+that there is no floor.
+
+**No build step, no library.** The page is plain ES modules in
+`custom_components/silly_walks/frontend/`, like the card, and both use the same
+modules for texts, geometry and drawing. The plan on the page **is** the
+element `silly-walks-card`, not a second drawing. The page uses no element of
+Home Assistant's frontend (`ha-…`): they are not a public interface, and some
+are not loaded when the page is opened directly. It uses theme variables, links
+(`<a href>`, which Home Assistant routes itself) and the event
+`hass-toggle-menu`.
+
+**A fingerprint of the files is in the path:**
+`/silly_walks_static/<fingerprint>/…`, without `?v=`, as in Lares. An
+`import './geometry.js'` carries no query, so only the path makes a browser load
+all modules of one state. The fingerprint is a short hash over the names and the
+content of every file in `frontend/`, made once per run. Not the version number:
+a build that is tried out on a test system keeps the number of the last release,
+and browsers then went on with old files for hours. Since the name changes with
+the content, the files may be cached. The same address also means the same
+module: the card the page imports is the one every dashboard has loaded already.
+The first message carries the version, and a page of another version asks to
+reload (ADR-0007, amendment of 2027-01-01). Neither side has fallbacks.
+
+**Tabs and sections are lists.** A tab or a section is a module with the same
+small interface and says itself whether it has something to show. New ones are
+added to the list, the others do not change.
+
+| Tab | Address | Shows |
+|---|---|---|
+| Today | `/silly_walks/today` | the status, what needs you, the house |
+| Plan | `/silly_walks/plan/<floor>` | the card, large |
+| Setup | `/silly_walks/setup` | admins only: who sees the page, the way to the forms |
+
+`/silly_walks` alone shows *Today*. *People* (ADR-0010) will come between *Plan*
+and *Setup*.
+
+**Data comes from one subscription, `silly_walks/overview`:** the floors with
+their rooms, whether each is occupied, empty or unknown, the sensors that are
+silent, and the repairs of this integration. It is sent when the page opens and
+when something in it changed, never on a timer. New parts get a key of their
+own next to `floors`. Everything that walks over the entries asks one function
+which of them are floors, because ADR-0010 adds an entry that is none.
+
+**Who may do what.** Every command checks the rights itself:
+
+| Command | Who |
+|---|---|
+| `silly_walks/overview` | everybody; contains only floors whose *Occupied* the user may read |
+| `silly_walks/live`, `silly_walks/heat_map` | who may read the floor's *Occupied* (ADR-0007) |
+| `frontend/update_panel` (Home Assistant) | admins |
+| every later command that changes something | admins (`require_admin`), whatever the page's visibility is |
+
+**Who sees the page** is a setting: only admins (default) or everybody, and
+whether it is in the sidebar. It is changed under *Setup*, by admins, with
+Home Assistant's own `frontend/update_panel`, and **stored by Home Assistant**.
+The integration keeps no copy. So the setting belongs to no floor, and there is
+nothing to keep in step.
+
+**The order of the floors** comes from Home Assistant's floor registry, highest
+`level` first. An entry belongs to the registry floor with its name or alias,
+otherwise to the one most of its devices' areas lie on. Floors without a level
+follow in the registry's order, entries without a registry floor come last, by
+name.
+
+**Languages:** English and German with the same keys. The texts of repairs come
+from `translations/`, they are not written a second time.
+
+**Never on the page's own messages, and never in a log:** positions and
+coordinates (they go only through `silly_walks/live`, to an open plan), hosts,
+device ids, entity ids, and names of people. A log line of the page names no
+room, no state and no user. What people see is what the entities already say.
+
+## The look, shared with the sibling integrations
+
+The values stand once, in `frontend/page/style.js`. Every module of the page uses
+them, none has a colour or a size of its own.
+
+**Header.** On the background of the page, not in the colours of Home
+Assistant's header: the coloured icon of the integration (34 px), its name
+(18 px, weight 600), the tabs, and on the right at most one main button. On a
+narrow screen the menu button comes first.
+
+**Tabs** have a symbol and a word. At most five; *Today* is called the same
+everywhere, *Setup* with the gear is always the last. Wide: round tabs in the
+header, in one rounded strip (`--sw-soft`), the open one filled with the accent.
+Narrow (`narrow` of Home Assistant): a bar at the bottom, the symbol above the
+word, the open one in `--sw-accent-text` with its symbol on `--sw-accent-soft`.
+
+**Today** is built in this order: a status field with one sentence, then *Needs
+you*, only when there is something, then the content. Wide: two columns, the
+status over both. Narrow: one.
+
+**Colours.** Surfaces, lines and texts come from the theme. Everything one can
+operate has the accent, the blue of the icon:
+
+| Variable | Light | Dark | For |
+|---|---|---|---|
+| `--sw-accent` | `var(--silly-walks-accent, #44739e)` | same | filled: open tab, main button, with white text |
+| `--sw-accent-text` | `#44739e` | `#84d1fd` | accent as text or symbol, focus ring |
+| `--sw-accent-soft` | `rgba(68, 115, 158, 0.15)` | `rgba(132, 209, 253, 0.17)` | behind the open tab at the bottom |
+| `--sw-soft` | `rgba(0, 0, 0, 0.065)` | `rgba(255, 255, 255, 0.1)` | tab strip, other buttons |
+
+A theme can set `--silly-walks-accent`. The page sets `--primary-color` to the
+accent for everything in it, so the card fits; on dashboards the card keeps the
+theme's primary colour.
+
+**States**, always with a sign and words, never only a colour:
+
+| State | Field | Sign | Sign's colour |
+|---|---|---|---|
+| fine | `rgba(132, 209, 253, 0.27)` | ✓ | white on `#44739e` |
+| note | `rgba(255, 152, 0, 0.2)` | ! | `#212121` on `#ff9800` |
+| problem | `rgba(219, 68, 55, 0.17)` | × | white on `#db4437` |
+
+Yellow belongs to the sun (Bright Side), colours of people only to people.
+*Occupied* has the same colour as on the card.
+
+**Sizes.** Text 13, 15 and 18 px (the words under the symbols at the bottom may be
+12 px); distances 4, 8, 16 and 24 px; boxes with a radius of 16 px, a line of
+1 px and the card background; buttons fully round; everything one can tap at
+least 44 px high; content at most 1240 px wide, a plan may take the whole width.
+
+**An empty tab** shows the icon (72 px), one sentence and at most one button.
+
+**In the sidebar** the page has a symbol in one colour, `mdi:walk`.
+
+## Consequences
+
+- `panel_custom` becomes a dependency in the manifest.
+- Every change of the frontend needs a restart, because the fingerprint in the
+  path comes from Python. Between an update and the restart the files on the
+  disk are newer than the running version, so card and page can ask for a
+  restart or fail to load.
+- `frontend/update_panel` is used by Home Assistant's own frontend but not
+  documented. A test runs it against the pinned Home Assistant. If it goes, the
+  page falls back to "only admins" and the setting needs a store of its own.
+- After the last floor was removed, Home Assistant keeps the setting. It applies
+  again when a floor is added.
+- "Only admins" is tidiness, not protection: whoever may read the entities can
+  read the same over the API.
+- Changing floors and sensors still happens in the forms. Drawing on the page
+  needs commands of its own and an amendment.
+- A change of the shared look is decided for all sibling integrations, not here
+  alone.

@@ -134,6 +134,10 @@ Its own dashboard card shows a floor with its rooms, places and sensors: who
 is where now, and, when the user wants it, where people stay and walk
 (ADR-0007).
 
+Its own page in the sidebar shows all floors at once, what needs attention, and
+the plan of each floor (ADR-0011, being built). It shows; setting up happens in
+the forms.
+
 It is **not** a light controller (it reports, automations act), not a tracker
 that knows who somebody is, not a camera, not a floor plan editor, and not
 for sensors that only report motion.
@@ -215,34 +219,51 @@ an `event` platform and fixture files under `tests/fixtures/`.
 - **A witness extends occupancy, it never starts it** (ADR-0004).
 - **Rooms are configuration.** No name, coordinate or rule of one particular
   room in the code (ADR-0005).
+- **The page is one panel for all entries** (ADR-0011). It is registered once and
+  removed only with the last entry, never at unload: a reload must not throw
+  anybody out of the page.
+- **Every WebSocket command checks the rights itself** (ADR-0011). A hidden page
+  protects nothing. Whatever changes something is for admins only. Overview
+  messages and logs hold no position, host, entity id or person.
+- **The page's look is shared with the sibling integrations** (ADR-0011, "The
+  look"). Colours and sizes stand once in `frontend/page/style.js`; none is
+  invented for one section.
 
-### The bundled card
+### The bundled frontend: card and page
 
-The card lives in `custom_components/silly_walks/frontend/silly-walks-card.js`
-and ships in the release zip with the integration. It is a plain ES module
-with **no build step**: the committed file is what browsers run. The root
-`package.json` exists only for the card's tests (vitest); nothing from npm
-is shipped.
+Card and page live in `custom_components/silly_walks/frontend/` and ship in the
+release zip with the integration. They are plain ES modules with **no build
+step**: the committed files are what browsers run. The root `package.json`
+exists only for their tests (vitest); nothing from npm is shipped. ADR-0011 and
+the amendments of ADR-0007 are the decision; the issues titled "Page: … (n/11)"
+build it, so until they are merged parts of this section are still to come.
 
-- **Registration.** `__init__.py` serves `frontend/` as a static path (once
-  per HA run: it cannot be unregistered, and registering it twice raises)
-  and adds the module URL with `add_extra_js_url` on every setup, removing
-  it on every unload. A reload must neither lose nor double the card;
-  `tests/test_card.py` checks it. Every floor is an entry, so the URL goes
-  with the last one.
-- **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
-  `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
-  `tests/card.test.js`). The URL carries `?v=VERSION`, so browsers fetch the
-  new card after an update.
-- **Data.** Positions reach the card only through the WebSocket subscription
-  of ADR-0007, never through an entity.
+- **Modules.** Files directly in `frontend/` are shared or belong to the card,
+  `frontend/page/` belongs to the page. Imports are relative, with the file
+  ending, without a query, and never in a circle
+  (`tests/frontend.modules.test.js`).
+- **Registration.** `frontend/` is served as a static path under
+  `/silly_walks_static/<fingerprint>/`, once per HA run (it cannot be
+  unregistered, and registering it twice raises). `__init__.py` adds the card's
+  URL with `add_extra_js_url` on every setup and removes it on every unload. A
+  reload must neither lose nor double the card; `tests/test_card.py` checks it.
+  Every floor is an entry, so the URL goes with the last one. The page is
+  registered by `page.py` and goes only when the last entry is removed
+  (`tests/test_page.py`).
+- **Versions.** `manifest.json`, `const.py` `VERSION`, `CARD_VERSION` (once in
+  `frontend/`) and `package.json` move together (`tests/test_metadata.py`,
+  `tests/card.test.js`). The fingerprint is a hash over the files, so browsers
+  fetch every module after a change, also when the version stays the same.
+- **Data.** Positions reach the browser only through the WebSocket subscription
+  of ADR-0007, never through an entity and never through the page's overview
+  (ADR-0011).
+- **Elements of Home Assistant.** The page uses none (`ha-…`): they are no public
+  interface. The card uses `ha-card` and, in its form, `ha-form`.
 - **Texts** come in English and German with the same keys (`TEXTS`).
-- **Untrusted text.** The card writes states with `textContent`, never
-  `innerHTML`.
-- **Changelog: say what the user must do.** Every changelog entry ends with
-  *frontend only (browser reload)* when only the card changed, or *requires
-  restart* when Python changed (the integration, or how the card is
-  registered). An entry that touches both says *requires restart*.
+- **Untrusted text.** Names are written with `textContent`, never `innerHTML`.
+- **Changelog: say what the user must do.** Every entry ends with *requires
+  restart*: the fingerprint in the path comes from Python, so a browser reload
+  alone never brings a new card or page.
 
 ### Release procedure
 
@@ -256,7 +277,7 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
    |---|---|
    | `custom_components/silly_walks/manifest.json` | `version` |
    | `custom_components/silly_walks/const.py` | `VERSION` |
-   | `custom_components/silly_walks/frontend/silly-walks-card.js` | `CARD_VERSION` |
+   | the file in `custom_components/silly_walks/frontend/` that holds it | `CARD_VERSION` |
    | `package.json` (and `package-lock.json`) | `version` |
 
    For the last row use `npm version X.Y.Z --no-git-tag-version`, which
