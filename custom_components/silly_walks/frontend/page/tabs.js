@@ -4,19 +4,41 @@
 import { symbol } from './icons.js';
 import * as plan from './plan.js';
 import * as setup from './setup.js';
+import { needs } from './status.js';
 import { textsOf } from './texts.js';
 import * as today from './today.js';
 
 export const TEXTS = {
-  en: { today: 'Today', plan: 'Plan', setup: 'Setup' },
-  de: { today: 'Heute', plan: 'Plan', setup: 'Einrichten' },
+  en: {
+    today: 'Today',
+    plan: 'Plan',
+    setup: 'Setup',
+    count_one: '{label}, {count} thing needs you',
+    count_many: '{label}, {count} things need you',
+  },
+  de: {
+    today: 'Heute',
+    plan: 'Plan',
+    setup: 'Einrichten',
+    count_one: '{label}, {count} Punkt braucht dich',
+    count_many: '{label}, {count} Punkte brauchen dich',
+  },
 };
 
 const always = () => true;
 
+/** The name of a tab with its number, for screen readers: the mark itself is hidden. */
+export function countLabel(label, count, hass) {
+  const texts = textsOf(TEXTS, hass);
+  return (count === 1 ? texts.count_one : texts.count_many)
+    .replace('{label}', label)
+    .replace('{count}', String(count));
+}
+
 /**
- * `{ id, label(hass), icon(), create(), visible(context) }`. The first one is
- * shown when the address names no tab, or one this user may not see.
+ * `{ id, label(hass), icon(), create(), visible(context), count?(context) }`.
+ * The first one is shown when the address names no tab, or one this user may
+ * not see. `count` is the number on the tab; 0 shows none.
  */
 export const TABS = [
   {
@@ -25,13 +47,14 @@ export const TABS = [
     icon: () => symbol('today'),
     create: () => today.create(),
     visible: always,
+    count: (context) => needs(context.overview).count,
   },
   {
     id: 'plan',
     label: (hass) => textsOf(TEXTS, hass).plan,
     icon: () => symbol('plan'),
     create: () => plan.create(),
-    visible: always,
+    visible: (context) => (context.overview?.floors?.length ?? 0) > 0,
   },
   {
     id: 'setup',

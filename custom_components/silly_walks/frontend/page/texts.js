@@ -30,7 +30,11 @@ export function textsOf(texts, hass) {
 
 /** Writes a text only when it differs, so an update changes nothing else. */
 export function setText(node, text) {
-  if (node.textContent !== text) node.textContent = text;
+  if (node.textContent === text) return;
+  // One text node stays the same node: only its characters change.
+  const only = node.childNodes.length === 1 ? node.firstChild : null;
+  if (only?.nodeType === 3 && text !== '') only.data = text;
+  else node.textContent = text;
 }
 
 /**

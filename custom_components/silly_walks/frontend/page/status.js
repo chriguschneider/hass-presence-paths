@@ -1,0 +1,208 @@
+// The status field at the top of Today: one sentence on how things are, in the
+// colour of the state (ADR-0011, amendment). Both lines come from functions
+// without a DOM. Unknown is never called empty (ADR-0004), and the people of
+// rooms are neither shown nor added up (ADR-0008).
+import { SYMBOLS, symbol } from './icons.js';
+import { setText, textsOf } from './texts.js';
+
+export const TEXTS = {
+  en: {
+    rooms_one: '{occupied} of {rooms} room occupied',
+    rooms_many: '{occupied} of {rooms} rooms occupied',
+    somebody: 'Somebody is there',
+    nothing_known: 'Nothing is known right now',
+    no_room: 'No room occupied',
+    unknown: ', {count} unknown',
+    silent_one: 'One sensor is silent',
+    needs_one: 'One thing needs you',
+    needs_many: '{count} things need you',
+    all_report: 'All sensors report',
+    since: 'No data since {time}',
+    from_then: 'What you see is from then.',
+  },
+  de: {
+    rooms_one: '{occupied} von {rooms} Raum belegt',
+    rooms_many: '{occupied} von {rooms} Räumen belegt',
+    somebody: 'Jemand ist da',
+    nothing_known: 'Im Moment ist nichts bekannt',
+    no_room: 'Kein Raum belegt',
+    unknown: ', {count} unbekannt',
+    silent_one: 'Ein Sensor meldet sich nicht',
+    needs_one: 'Ein Punkt braucht dich',
+    needs_many: '{count} Punkte brauchen dich',
+    all_report: 'Alle Sensoren melden sich',
+    since: 'Keine Daten seit {time}',
+    from_then: 'Was du siehst, ist von dann.',
+  },
+};
+
+function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+}
+
+/**
+ * The rooms of the loaded floors: how many, occupied and unknown, and whether
+ * a floor is occupied while none of its rooms is (its door holds it,
+ * ADR-0008). A floor without rooms counts as one room with its own state.
+ */
+export function roomCounts(overview) {
+  const counts = { floors: 0, rooms: 0, occupied: 0, unknown: 0, floorOnly: false };
+  for (const floor of overview?.floors ?? []) {
+    if (!floor.loaded) continue;
+    counts.floors += 1;
+    const rooms = floor.rooms?.length ? floor.rooms : [{ occupied: floor.occupied }];
+    let occupied = 0;
+    for (const room of rooms) {
+      counts.rooms += 1;
+      if (room.occupied === true) occupied += 1;
+      else if (room.occupied !== false) counts.unknown += 1;
+    }
+    counts.occupied += occupied;
+    if (floor.rooms?.length && floor.occupied === true && occupied === 0) counts.floorOnly = true;
+  }
+  return counts;
+}
+
+/**
+ * What needs somebody: each repair, each silent sensor, each floor that is
+ * not loaded. `problem` when a repair is an error or critical.
+ */
+export function needs(overview) {
+  const repairs = overview?.repairs ?? [];
+  let silent = 0;
+  let notLoaded = 0;
+  let sensors = 0;
+  for (const floor of overview?.floors ?? []) {
+    if (!floor.loaded) notLoaded += 1;
+    for (const sensor of floor.sensors ?? []) {
+      sensors += 1;
+      if (sensor.offline_since !== null && sensor.offline_since !== undefined) silent += 1;
+    }
+  }
+  return {
+    count: repairs.length + silent + notLoaded,
+    silent,
+    sensors,
+    problem: repairs.some((repair) => repair.severity === 'error' || repair.severity === 'critical'),
+  };
+}
+
+/** Which of the four first lines fits: `occupied`, `somebody`, `nothing`, `none`. */
+export function headlineKind(overview) {
+  const counts = roomCounts(overview);
+  if (counts.occupied > 0) return 'occupied';
+  if (counts.floorOnly) return 'somebody';
+  if (counts.floors === 0 || counts.unknown === counts.rooms) return 'nothing';
+  return 'none';
+}
+
+/** The first line of the status field. */
+export function headline(overview, hass) {
+  const texts = textsOf(TEXTS, hass);
+  const counts = roomCounts(overview);
+  const kind = headlineKind(overview);
+  if (kind === 'nothing') return texts.nothing_known;
+  const unknown = counts.unknown > 0 ? fill(texts.unknown, { count: counts.unknown }) : '';
+  if (kind === 'somebody') return texts.somebody + unknown;
+  if (kind === 'none') return texts.no_room + unknown;
+  const rooms = counts.rooms === 1 ? texts.rooms_one : texts.rooms_many;
+  return fill(rooms, counts) + unknown;
+}
+
+/**
+ * The state of the field and its second line: `{ state, text }`, where state
+ * is `problem`, `note`, `unknown` or `fine` and text may be null.
+ */
+export function detail(overview, hass) {
+  const texts = textsOf(TEXTS, hass);
+  const need = needs(overview);
+  if (need.count > 0) {
+    let text;
+    if (need.count === 1 && need.silent === 1) text = texts.silent_one;
+    else if (need.count === 1) text = texts.needs_one;
+    else text = fill(texts.needs_many, { count: need.count });
+    return { state: need.problem ? 'problem' : 'note', text };
+  }
+  const text = need.sensors > 0 ? texts.all_report : null;
+  return { state: headlineKind(overview) === 'nothing' ? 'unknown' : 'fine', text };
+}
+
+/** A time of day in the user's format of Home Assistant. */
+export function timeText(ms, hass) {
+  const locale = hass?.locale ?? {};
+  const options = { hour: '2-digit', minute: '2-digit' };
+  if (locale.time_format === '12') options.hour12 = true;
+  if (locale.time_format === '24') options.hour12 = false;
+  const language = locale.time_format === 'system' ? undefined : locale.language || hass?.language || undefined;
+  try {
+    return new Date(ms).toLocaleTimeString(language, options);
+  } catch {
+    return new Date(ms).toLocaleTimeString(undefined, options);
+  }
+}
+
+/** Both lines and the state, with old data (`since`) taking over. */
+export function statusOf(overview, hass, since = null) {
+  if (since !== null && since !== undefined) {
+    const texts = textsOf(TEXTS, hass);
+    return {
+      state: 'unknown',
+      headline: fill(texts.since, { time: timeText(since, hass) }),
+      text: texts.from_then,
+    };
+  }
+  return { headline: headline(overview, hass), ...detail(overview, hass) };
+}
+
+/** The sign of each state; unknown is a `?` in a dashed ring. */
+const SIGNS = { fine: 'ok', note: 'notice', problem: 'problem' };
+
+/** The field. It changes texts and classes, never its nodes. */
+export function create() {
+  const node = document.createElement('section');
+  node.setAttribute('role', 'status');
+  const mark = document.createElement('span');
+  const drawn = symbol('ok');
+  const path = drawn.firstElementChild;
+  const question = document.createElement('span');
+  question.setAttribute('aria-hidden', 'true');
+  question.textContent = '?';
+  mark.append(drawn, question);
+  const lines = document.createElement('div');
+  lines.className = 'text';
+  const first = document.createElement('strong');
+  const second = document.createElement('p');
+  lines.append(first, second);
+  node.append(mark, lines);
+  let state = null;
+
+  function update(context) {
+    const status = statusOf(context.overview, context.hass, context.data?.since);
+    if (status.state !== state) {
+      // Only on a change: the field is a live region and a written class is a mutation.
+      state = status.state;
+      const colour = state === 'fine' ? 'ok' : state === 'note' ? 'notice' : state === 'problem' ? 'problem' : '';
+      node.className = `status wide ${colour}`.trim();
+      mark.className = `mark ${colour || 'unknown'}`;
+      const sign = SIGNS[state];
+      // An SVG element has no `hidden` property, only the attribute.
+      if (sign) drawn.removeAttribute('hidden');
+      else drawn.setAttribute('hidden', '');
+      question.hidden = Boolean(sign);
+      if (sign) path.setAttribute('d', SYMBOLS[sign]);
+    }
+    setText(first, status.headline);
+    setText(second, status.text ?? '');
+    if (second.hidden !== (status.text === null)) second.hidden = status.text === null;
+  }
+
+  return { node, update, stop() {} };
+}
+
+/** The section of Today: the whole width, whenever there is data. */
+export const section = {
+  id: 'status',
+  place: 'wide',
+  create,
+  visible: (context) => Boolean(context.overview),
+};

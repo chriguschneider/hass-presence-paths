@@ -20,8 +20,11 @@ export const STYLE = `
   --problem: #db4437;
   --problem-soft: rgba(219, 68, 55, 0.17);
 
-  /* Quiet surface, made from the text colour. */
+  /* Quiet surface, made from the text colour; hatching for unknown; the line
+     of a field and of a switch that is off. */
   --soft: rgba(0, 0, 0, 0.065);
+  --hatch: rgba(0, 0, 0, 0.13);
+  --line: rgba(0, 0, 0, 0.5);
 
   /* Sizes. */
   --s1: 4px;
@@ -35,6 +38,10 @@ export const STYLE = `
   /* The card on the page takes these over without knowing about the page. */
   --primary-color: var(--accent);
   --ha-card-border-radius: var(--box);
+  --silly-walks-occupied: #84d1fd;
+  --silly-walks-room-opacity: 0.27;
+  --silly-walks-place-opacity: 0.55;
+  --silly-walks-held: var(--accent-text);
 
   display: block;
   box-sizing: border-box;
@@ -51,6 +58,9 @@ export const STYLE = `
   --accent-text: var(--ha-family-accent-text, #84d1fd);
   --accent-soft: rgba(132, 209, 253, 0.17);
   --soft: rgba(255, 255, 255, 0.1);
+  --hatch: rgba(255, 255, 255, 0.2);
+  --line: rgba(255, 255, 255, 0.5);
+  --silly-walks-place-opacity: 0.4;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -59,7 +69,19 @@ h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { font-size: 18px; font-weight: 600; line-height: 1.3; }
 strong { font-weight: 600; }
 .small { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); }
-.value, .small, .status, time { font-variant-numeric: tabular-nums; }
+.value, .small, .status, time, .count { font-variant-numeric: tabular-nums; }
+/* Read out, not seen. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 svg.symbol { flex: none; display: block; width: 20px; height: 20px; fill: currentColor; }
 svg.logo { flex: none; display: block; width: 34px; height: 34px; }
 
@@ -124,6 +146,8 @@ button, .button {
 .content > .wide, .content > .empty { grid-column: 1 / -1; }
 .content > .third { grid-column: span 4; }
 .content > .two-thirds { grid-column: span 8; }
+/* A column of Today: its sections one below the other. */
+.stack { display: grid; align-content: start; gap: var(--s3); min-width: 0; }
 
 /* Tabs, wide: one rounded group beside the name, the open one filled. */
 .tabs {
@@ -148,6 +172,20 @@ button, .button {
   white-space: nowrap;
 }
 .tab[aria-selected='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+/* The number on a tab. */
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--notice);
+  color: var(--on-notice);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
 
 /* Tabs, narrow: the bar at the bottom, the symbol above the word. */
 :host(.narrow) .frame {
@@ -156,6 +194,7 @@ button, .button {
 :host(.narrow) .brand { padding: 8px 12px; }
 :host(.narrow) .content { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 24px; }
 :host(.narrow) .content > * { grid-column: 1 / -1; }
+:host(.narrow) .stack { gap: 12px; }
 :host(.narrow) .tabs {
   justify-self: stretch;
   gap: 0;
@@ -198,6 +237,7 @@ button, .button {
   background: var(--soft); /* state unknown, also for old data */
 }
 .status strong { display: block; font-size: 18px; line-height: 1.3; }
+.status > .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ok { background: var(--ok-soft); }
 .notice { background: var(--notice-soft); }
 .problem { background: var(--problem-soft); }
@@ -215,6 +255,26 @@ button, .button {
 .mark.notice { background: var(--notice); color: var(--on-notice); }
 .mark.problem { background: var(--problem); color: var(--on-accent); }
 .mark.unknown { border: 2px dashed var(--secondary-text-color); font-weight: 600; }
+.mark .symbol { width: 24px; height: 24px; }
+.box > .head { display: flex; align-items: center; gap: var(--s3); }
+.box > .head > .text { flex: 1; min-width: 0; }
+
+/* The window of a room: a part of a box. Occupied filled without a line,
+   unknown hatched with its words on the card's background. */
+.window {
+  min-width: 0;
+  padding: var(--s2);
+  border: 1px solid var(--divider-color);
+  border-radius: var(--part);
+  background: var(--card-background-color);
+}
+.window.occupied { border-color: transparent; background: var(--ok-soft); }
+.window.unknown > * { width: fit-content; max-width: 100%; background: var(--card-background-color); }
+
+/* Unknown is hatched, never drawn as empty. */
+.hatched, .window.unknown {
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 8px);
+}
 
 /* ---------- Box and rows: a line, no shadow ---------- */
 
@@ -243,6 +303,30 @@ button, .button {
 .row > .value { font-weight: 600; text-align: right; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
 
+/* A row that is a link: round symbol, two lines, an arrow; all of it pressed. */
+a.row, button.row { color: inherit; text-decoration: none; text-align: inherit; cursor: pointer; }
+.row > .round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+.row > .arrow { color: var(--secondary-text-color); }
+
+/* The line after pressing: a check mark and small text. */
+.done {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-top: var(--s2);
+  font-size: 13px;
+  color: var(--secondary-text-color);
+}
+.done .symbol { width: 16px; height: 16px; }
+
 /* ---------- To operate: round and at least 44 px to tap ---------- */
 
 .button {
@@ -257,6 +341,48 @@ button, .button {
 }
 .button.main { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .button.plain { padding: 0 12px; background: none; color: var(--accent-text); font-weight: 600; }
+/* One of a few: a rounded group, the chosen one filled. 36 px to see, the
+   taps are taken on 44 px. */
+.group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 99px;
+  background: var(--soft);
+}
+.group > button {
+  position: relative;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 99px;
+}
+.group > button::after { content: ''; position: absolute; inset: -4px 0; }
+.group > [aria-checked='true'], .group > [aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+/* A switch: an input type="checkbox" with role="switch" inside a label that
+   takes the taps on 48 px. Off only a line and a small dot, on filled. */
+.toggle { display: inline-flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.switch {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: radial-gradient(circle at 12px 50%, var(--line) 0 5px, transparent 5.5px);
+  cursor: pointer;
+}
+.switch:checked {
+  border-color: var(--accent);
+  background: radial-gradient(circle at calc(100% - 12px) 50%, var(--on-accent) 0 9px, transparent 9.5px) var(--accent);
+}
+
 @media (hover: hover) {
   .menu:hover, .tab:not([aria-selected='true']):hover, .button:not([disabled], [aria-disabled='true']):hover {
     background-image: linear-gradient(var(--soft) 0 0);
@@ -273,6 +399,20 @@ button, .button {
   text-align: center;
 }
 .empty .logo { width: 72px; height: 72px; }
+
+/* ---------- Loading: quiet grey shapes of what is coming ---------- */
+
+.loading { display: grid; gap: var(--s3); }
+.shape { border-radius: var(--part); background: var(--soft); }
+.shape.status-shape { height: 70px; }
+.shape.box-shape { height: 240px; }
+@media (prefers-reduced-motion: no-preference) {
+  .shape { animation: breathe 1.6s ease-in-out infinite alternate; }
+}
+@keyframes breathe {
+  from { opacity: 1; }
+  to { opacity: 0.5; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
