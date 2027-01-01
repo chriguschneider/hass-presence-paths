@@ -23,9 +23,9 @@ from .const import DOMAIN, VERSION
 from .engine import EngineState, Step
 from .engine.floor import FloorConfig
 from .engine.recording import (
-    FORMAT,
     changes,
     config_to_json,
+    format_of,
     published,
     step_to_json,
 )
@@ -102,7 +102,7 @@ class Recording:
         last = published(state)
         header = _line(
             {
-                "format": FORMAT,
+                "format": format_of(config),
                 "version": VERSION,
                 "start": now,
                 "until": until,

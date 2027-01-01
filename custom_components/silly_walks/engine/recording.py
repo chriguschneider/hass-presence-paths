@@ -18,9 +18,26 @@ from .places import PlaceConfig
 from .rooms import RoomConfig
 from .seen import HOLD_S
 
-FORMAT = 1
+# Format 2 is a floor with rooms (ADR-0006, amendment 2027-01-01). A floor
+# without rooms keeps writing format 1, byte for byte as before, so an older
+# `scripts/replay.py` still reads it.
+FORMAT = 2
+# Reading does not depend on the number: files with format 1 and rooms were
+# written before format 2 existed, and read the same way.
+FORMATS = frozenset({1, 2})
 
 Published = dict[str, Any]
+
+
+def format_of(config: FloorConfig) -> int:
+    """The format a recording of `config` is written with."""
+    return 2 if config.rooms else 1
+
+
+def readable(value: Any) -> bool:
+    """Whether a header's ``format`` is one this engine reads."""
+    # `True == 1` and `1.0 == 1` in Python; only an integer is a format.
+    return type(value) is int and value in FORMATS
 
 
 def box_to_json(box: Box) -> list[float]:
