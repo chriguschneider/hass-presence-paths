@@ -332,8 +332,10 @@ you need in an issue.
 ## 11. The page
 
 **Silly Walks** in the sidebar (address `/silly_walks`) shows all floors at
-once. It shows; you set up in the forms of the integration. It has the tabs
-*Today*, *Plan* and, for admins, *Setup*.
+once. It shows every floor and area of Home Assistant, also rooms without a
+presence sensor (step 12). Floors, sensors and places are set up in the forms
+of the integration; a room without a presence sensor is set up on the page. It
+has the tabs *Today*, *Plan* and, for admins, *Setup*.
 
 **Today** starts with the status, one sentence in the colour of the state:
 
@@ -356,9 +358,11 @@ number of these things; it disappears at 0.
 
 Below come the floors, the highest first, each with one card per room, like
 the area card of Home Assistant: the symbol of the area, the name, the state
-and since when ("Occupied since 14:05", "Empty since yesterday"). Rooms that a
-sensor sees come first, then the others in the order of your areas in Home
-Assistant. The symbol is the one of the area, and a floor takes the one of
+and since when ("Occupied since 14:05", "Empty since yesterday"). On a floor, rooms
+with a presence sensor of this integration come first, then rooms with a
+motion or presence detector, then rooms with other signals, then rooms with
+none; equal ones stand in the order of your areas in Home Assistant. Areas
+without a floor follow under "Other rooms", and outdoor areas come last. The symbol is the one of the area, and a floor takes the one of
 its floor in Home Assistant. A card with a light blue ground and a person on
 its symbol is *Occupied*; a plain one is *Empty*. *Hatched* is unknown, never
 empty: with "Unknown" when nobody can say, "No sensor" when no sensor sees the
@@ -383,7 +387,7 @@ lists the rooms of the floor with their state (occupied, empty or unknown);
 tap a room to open its page.
 
 **Setup**, for admins only, has a link to the forms for floors, rooms and
-sensors, and two settings:
+sensors, the list "Floors and rooms on the page" (step 12) and two settings:
 
 - *Show in the sidebar*. Off, the page stays at `/silly_walks`, for example for
   a link on a dashboard.
@@ -400,3 +404,90 @@ Areas*): the one with the highest *Level* comes first. Silly Walks finds the
 floor of an entry by its name or an alias; otherwise by the areas of the
 entry's devices, the floor with most of them. A floor without a *Level* comes
 after those with one, and one that is not found stands at the bottom.
+
+## 12. Rooms without a presence sensor
+
+Most rooms have no presence sensor, but Home Assistant knows *signals* there:
+a motion detector, a button, a door, a light, a TV. Silly Walks turns the
+signals of an area into *Occupied* for that room. It is a rougher guess than a
+presence sensor: a room that is not seen is never reported empty unless a
+detector says so.
+
+**Set one up.** As an admin open the page of the room (tap its card on
+*Today*) and tap *Set up*. The button is there only for rooms that are an area
+of Home Assistant. *How do you know somebody is here?* lists the signals of the
+room. *Add a signal* first offers what is in the same area; *Show everything
+from Home Assistant* and the search reach the rest, at most 20 signals per room.
+Each change is saved at once; nothing restarts, and no floor with sensors is
+reloaded. Under the signals, *The last 24 hours like this* shows from the
+history of Home Assistant how the room would have been, with the unsaved
+settings (*Trial* below).
+
+**Kinds of signals and their defaults.** Each signal has a role and minutes; you
+can change both (0 to 240 minutes, at least 1 for what counts from a moment).
+
+| Signal | Counts | Default |
+|---|---|---|
+| `binary_sensor` motion, occupancy, presence or moving (a *detector*) | while on, then its minutes | *Somebody is there*, 5 min |
+| `event`, `button`, `input_button` | its minutes from the time in its state | *Somebody is there*, 30 min |
+| `binary_sensor` door, window, opening or garage door | its minutes from each change between on and off: it counts that it moves, never that it is open | *Somebody is there*, 5 min |
+| `media_player` that is a TV or receiver | while playing or on, then its minutes | *Only holds*, 10 min |
+| other `media_player` | the same | *Somebody is there*, 10 min |
+| `light`, `switch`, `input_boolean`, `fan`, other `binary_sensor` | while on, then its minutes | *Only holds*, 0 min |
+
+Numbers are not signals; make a threshold helper in Home Assistant for one.
+Entities of Silly Walks itself are refused.
+
+**The two roles.** *Somebody is there* makes the room *Occupied* while it
+counts. *Only holds* extends an occupancy, but never starts it: a light that
+was forgotten does not make a room occupied. It holds for at most **4 hours**
+after the last *Somebody is there* signal counted, and this time is fixed.
+
+**Empty and unknown.** The first of these rules that fits decides:
+
+1. A *Somebody is there* signal counts: *Occupied*.
+2. The room was occupied, a *Only holds* signal counts and a *Somebody is there*
+   signal counted less than 4 hours ago: *Occupied*.
+3. A detector of the room is available: *Empty*. When one of several fails, the
+   others go on.
+4. Otherwise *Unknown*.
+
+So a room without a detector is never *Empty*: it is *Occupied* or *Unknown*.
+A room without any signal has no *Occupied* entity and reads *No sensor*. After
+a restart, the room's state and the times of its signals are read back if they
+were saved less than 12 hours ago; for the first 90 s, while a signal is
+unavailable, the room is never *Empty*. Signals never change the state of the
+home: a pet or a vacuum cleaner also triggers a detector.
+
+**A detector that is stuck.** A detector that has been on for 24 hours without
+reporting off no longer counts, neither as somebody nor for *Empty*, until it
+reports off. It is a repair "… is stuck" under *Needs you*, and the page of the
+room shows the signal as *Stuck*.
+
+**Trial.** *The last 24 hours like this* needs the recorder. Without it the page
+says so and everything else works. An entity that the recorder excludes has no
+past in the trial.
+
+**Hiding and outdoors.** Under *Setup* → *Floors and rooms on the page* an
+admin can switch *Show* off for an area, or for a floor that has no plan. A
+hidden room is not on *Today* and does not count; its entity goes on. An area
+marked *Outdoors* comes last, and outdoor areas and rooms without signals do not
+count in the status. A floor without a *Level* stands after those with one; the
+list links to Home Assistant's areas to set it.
+
+**Take over detectors.** The button *Take over detectors* under *Setup* sets up
+every area that was never saved, counting its motion and presence detectors.
+Nothing is made without a tap.
+
+**Where it is stored.** The first save makes one entry *Rooms* in *Settings →
+Devices & services*. It has one room per area, and the hidden and outdoor
+areas. It has no forms: the list there only shows and deletes rooms.
+
+**Adding a presence sensor later.** Draw a room (step 3) that belongs to the
+same area: by its device's area, otherwise by its name or an alias of the area.
+The *Occupied* entity of the area moves to the drawn room and keeps its entity
+id, name, history and automations; *People* is added. From then on the sensor
+decides, and every signal only holds, for at most 4 hours after somebody was
+last seen steadily. A path into another room ends the hold of the signals too.
+Removing the drawn room removes its entity, and the area makes a new one from
+its signals.

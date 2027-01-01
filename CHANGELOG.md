@@ -69,6 +69,23 @@ and is not used. Places that existed before keep working.
   Admins switch it off for everybody under *Setup*, "I have no sense of
   humour"; requires restart.
 
+- **Rooms without a presence sensor:** the page shows every floor and area of
+  Home Assistant, not only floors with sensors. An admin opens a room, taps
+  *Set up* and says which signals tell that somebody is there: motion and
+  presence detectors, buttons, doors, lights, a TV. Each signal is *Somebody is
+  there* or *Only holds* (it extends an occupancy for at most 4 hours, but
+  never starts one) and counts for its minutes. The room gets *Occupied*; it is
+  *Empty* only while a detector is available, else *Unknown*, and a room
+  without a signal reads *No sensor*. A detector that has been on for 24 hours
+  is stuck: it does not count, and a repair under *Needs you* says so. A trial
+  shows the last 24 hours with the settings before you save them (it needs the
+  recorder and misses entities the recorder excludes). Under *Setup* you hide
+  areas, mark them as outdoors and take over the detectors of all areas with
+  one button. Saving a room never restarts a floor. When you later draw a room
+  for the same area, it takes over the *Occupied* entity with its id, history
+  and automations, and the signals only hold. One entry *Rooms* in Home
+  Assistant holds it all; requires restart.
+
 ### Changed
 
 - **The plan draws a place only where it lies in its room.** Places are set

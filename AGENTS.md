@@ -161,6 +161,7 @@ custom_components/silly_walks/
 │   ├── floor.py         # the whole floor, door contact
 │   ├── seen.py          # recent sightings and the hold, for floor and rooms
 │   ├── saved.py         # checks for values read back from a snapshot
+│   ├── signals.py       # a room from signals: the rule over its signals (ADR-0012)
 │   ├── coverage.py      # which sensors really see a place (ADR-0004)
 │   ├── heatmap.py       # sums per cell, read by no other rule (ADR-0007)
 │   └── recording.py     # steps and config as JSON lines (ADR-0006)
@@ -175,6 +176,10 @@ custom_components/silly_walks/
 ├── diagnostics.py       # redacted, never positions
 ├── const.py             # DOMAIN, VERSION, constants
 ├── overview.py          # the page's overview: floors, rooms, repairs, order (ADR-0011)
+├── signal_rooms.py      # rooms from signals: the "Rooms" entry follows its signals (ADR-0012)
+├── areas.py             # floors and areas of Home Assistant, hidden and outdoors (ADR-0012)
+├── setup_commands.py    # admin commands: rooms, areas, take over detectors (ADR-0012)
+├── preview.py           # the trial of the last 24 hours from the recorder (ADR-0012)
 ├── page.py              # registers the panel once, removes it with the last entry
 ├── frontend/            # plain ES modules, no build (ADR-0007, ADR-0011)
 │   ├── silly-walks-card.js  # the card's entry point, registers the element
@@ -188,7 +193,8 @@ custom_components/silly_walks/
 │       ├── data.js / texts.js / icons.js  # subscription, frame texts, symbols
 │       ├── design.js / style.js  # the shared look, unchanged; what the page adds
 │       ├── tabs.js / today.js / plan.js / setup.js   # the tabs
-│       └── status.js / needs.js / house.js / room.js  # the sections of Today; the page of a room
+│       ├── status.js / needs.js / house.js / room.js  # the sections of Today; the page of a room
+│       └── room-setup.js / signal-list.js / setup-areas.js  # set up a room's signals; hide, outdoors (ADR-0012)
 ├── brand/               # icon.png, icon@2x.png
 ├── icons.json / strings.json / translations/
 └── manifest.json
@@ -205,10 +211,6 @@ docs/upstream.md         # measured facts about the sensors
 
 Not built: exits (ADR-0005), the door contact of a single place (ADR-0004),
 an `event` platform and fixture files under `tests/fixtures/`.
-
-Being built: rooms from signals (ADR-0012, #186), with `signal_rooms.py`,
-`areas.py`, `setup_commands.py`, `preview.py`, `engine/signals.py` and
-`frontend/page/room-setup.js`. The tree gets them when the stage is done.
 
 ### Non-negotiables from the ADRs
 
