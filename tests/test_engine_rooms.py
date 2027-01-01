@@ -469,7 +469,9 @@ def _held_study(t: int) -> set[str]:
 
 def test_held_keeps_a_room_after_hold_s_and_ends_at_the_cap() -> None:
     end = int(HOLD_CAP_S) + 100
-    study = room(run(end, {ALEX: path((IN_STUDY, 0, 30))}, held=_held_study), "study")
+    study = room(
+        run(end, {ALEX: path((IN_STUDY, 0, 30))}, held=_held_study), "study"
+    )
     last = 29.0
     assert study[60].reason is RoomReason.RECENT
     assert study[400].occupied is True
