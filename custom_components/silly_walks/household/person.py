@@ -103,6 +103,11 @@ class Person:
         # Carried over, so that a status which stays the same keeps its time.
         self._status, self._since = self._kept
 
+    def reconfigure(self, config: PersonConfig, away_after_s: float) -> None:
+        """A changed setup; the signals and the status are kept."""
+        self.config = config
+        self._away_after_s = away_after_s
+
     def _settle(self, t: float) -> None:
         """Remember that away was reached, before the signal changes."""
         if (
