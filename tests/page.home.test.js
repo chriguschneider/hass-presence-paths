@@ -79,8 +79,8 @@ describe('the rules', () => {
       'No data to use',
     ]);
     expect(rows[4].querySelector('.tag').textContent).toBe('applies now');
-    expect(wrap.querySelector('.box > h2').textContent).toBe('Why this status?');
-    expect(wrap.querySelector('.box > p.small').textContent).toBe('From top to bottom, the first rule that fits applies.');
+    expect(wrap.querySelector('.box:not(.timeline) > h2').textContent).toBe('Why this status?');
+    expect(wrap.querySelector('.box:not(.timeline) > p.small').textContent).toBe('From top to bottom, the first rule that fits applies.');
   });
 
   it.each([
@@ -106,8 +106,8 @@ describe('the rules', () => {
       'Keine brauchbaren Daten',
     ]);
     expect(rows[4].querySelector('.tag').textContent).toBe('gilt jetzt');
-    expect(wrap.querySelector('.box > h2').textContent).toBe('Warum dieser Status?');
-    expect(wrap.querySelector('.box > p.small').textContent).toBe('Von oben nach unten, die erste passende Regel gilt.');
+    expect(wrap.querySelector('.box:not(.timeline) > h2').textContent).toBe('Warum dieser Status?');
+    expect(wrap.querySelector('.box:not(.timeline) > p.small').textContent).toBe('Von oben nach unten, die erste passende Regel gilt.');
   });
 });
 

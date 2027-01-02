@@ -9,6 +9,7 @@ import { symbol } from './icons.js';
 import { create as createPerson, createBadge, createStatusSymbol } from './person.js';
 import { canPress, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+import { createLegend, createTimeline } from './timeline.js';
 
 export const COMMAND_VISITORS = 'silly_walks/household/visitors';
 
@@ -50,8 +51,9 @@ export function visible(context) {
   return Array.isArray(people) && people.length > 0;
 }
 
-function createPersonBox() {
+function createPersonBox(onChange) {
   const node = element('section', 'box third');
+  const timeline = createTimeline({ kind: 'person', bare: true, onChange });
   const link = element('a', 'row');
   const badge = createBadge();
   const text = element('div', 'text');
@@ -67,11 +69,13 @@ function createPersonBox() {
   arrow.appendChild(symbol('arrow'));
   link.append(badge.node, text, markBox, arrow);
   const reason = element('p', 'small');
-  node.append(link, reason);
+  node.append(link, reason, timeline.node);
   return {
     node,
     link,
-    update(person, { hass, prefix, now }) {
+    timeline,
+    update(person, { hass, prefix, now, context }) {
+      timeline.update(context, person.id, person.status);
       const href = personHref(prefix, person.id);
       if (link.getAttribute('href') !== href) link.setAttribute('href', href);
       badge.set(person);
@@ -130,6 +134,15 @@ export function create() {
   const visitors = createVisitorsBox();
   /** The boxes of the people by id: they stay, so the focus does. */
   const boxes = new Map();
+  /** One legend below all the bars, for what any of them shows. */
+  const legend = createLegend('person');
+  legend.node.classList.add('wide');
+  let language = null;
+  function refreshLegend() {
+    const classes = new Set();
+    for (const box of boxes.values()) for (const cls of box.timeline.classes) classes.add(cls);
+    legend.update(classes, language);
+  }
   /** The page of the person that is shown: `{ id, part }`, or null. */
   let page = null;
   /** The person of the address at the last update; `undefined` before the first one. */
@@ -138,6 +151,11 @@ export function create() {
   function closePage() {
     page?.part.stop();
     page = null;
+  }
+
+  /** The list is left: opening it asks again, the boxes stay. */
+  function dropBoxes() {
+    for (const box of boxes.values()) box.timeline.leave();
   }
 
   function personId(context) {
@@ -166,6 +184,7 @@ export function create() {
   function update(context) {
     if (blocker(context) !== null) {
       closePage();
+      dropBoxes();
       shown = undefined;
       setChildren(node, [waiting.node]);
       waiting.update(context);
@@ -175,6 +194,7 @@ export function create() {
     if (id !== null) {
       if (page?.id !== id) {
         closePage();
+        dropBoxes();
         page = { id, part: createPerson(id) };
       }
       page.part.update(context);
@@ -189,18 +209,25 @@ export function create() {
       hass: context.hass,
       prefix: context.prefix || DEFAULT_PREFIX,
       now: context.now ?? Date.now(),
+      context,
     };
+    language = context.hass;
     const ids = new Set(list.map((person) => person.id));
-    for (const key of [...boxes.keys()]) if (!ids.has(key)) boxes.delete(key);
+    for (const key of [...boxes.keys()]) {
+      if (ids.has(key)) continue;
+      boxes.get(key).timeline.stop();
+      boxes.delete(key);
+    }
     const nodes = list.map((person) => {
-      if (!boxes.has(person.id)) boxes.set(person.id, createPersonBox());
+      if (!boxes.has(person.id)) boxes.set(person.id, createPersonBox(refreshLegend));
       const box = boxes.get(person.id);
       box.update(person, shownWith);
       return box.node;
     });
+    refreshLegend();
     setText(heading, textsOf(TEXTS, context.hass).heading);
     visitors.update(household ?? {}, context);
-    setChildren(node, withAnswer([heading, ...nodes, visitors.node], context.press, visitors.node));
+    setChildren(node, withAnswer([heading, ...nodes, legend.node, visitors.node], context.press, visitors.node));
     moveFocus(context, null);
   }
 
@@ -209,6 +236,7 @@ export function create() {
     update,
     stop() {
       closePage();
+      for (const box of boxes.values()) box.timeline.stop();
       waiting.stop();
     },
   };

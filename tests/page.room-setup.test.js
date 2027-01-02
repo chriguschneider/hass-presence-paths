@@ -107,14 +107,16 @@ describe('the address', () => {
     const part = await open(hass);
     expect($(part, 'section.status')).not.toBeNull();
     expect($(part, '.two-thirds h3')).toBeNull();
-    expect(hass.calls).toEqual([]);
+    // The page of the room shows its timeline (issue #293); setup reads nothing.
+    expect(hass.calls.filter((call) => call.type !== 'silly_walks/timeline')).toEqual([]);
   });
 
   it('shows the room page for a room without an area', async () => {
     const hass = hassOf({ answers: loaded([]) });
     const part = await open(hass, ['nook', 'setup']);
     expect($(part, '.two-thirds h3')).toBeNull();
-    expect(hass.calls).toEqual([]);
+    // The page of the room shows its timeline (issue #293); setup reads nothing.
+    expect(hass.calls.filter((call) => call.type !== 'silly_walks/timeline')).toEqual([]);
   });
 
   it('is reached from a button on the page of a room with an area, for admins only', async () => {
