@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -46,6 +47,28 @@ CONF_SLEEP_ENTITY = "sleep_entity"
 CONF_AWAY_MINUTES = "away_minutes"
 AWAY_MINUTES_DEFAULT = 5
 AWAY_MINUTES_MAX = 60
+# How a person's sleep is known (ADR-0014): stored per person, nothing reads it yet.
+CONF_SLEEP_MODE = "sleep_mode"
+CONF_BED_ENTITY = "bed_entity"
+CONF_SLEEP_SIGNS = "sleep_signs"
+CONF_SLEEP_AGAINST = "sleep_against"
+CONF_SLEEP_ROOM = "sleep_room"
+SLEEP_NONE = "none"
+SLEEP_ENTITY = "entity"
+SLEEP_SIGNS = "signs"
+SLEEP_MODES = (SLEEP_NONE, SLEEP_ENTITY, SLEEP_SIGNS)
+SLEEP_LIST_MAX = 5
+# The four times of the home (ADR-0014), "HH:MM", in the home's local time.
+CONF_NIGHT_START = "night_start"
+CONF_NIGHT_END = "night_end"
+CONF_EARLIEST_WAKE = "earliest_wake"
+CONF_LATEST_WAKE = "latest_wake"
+SLEEP_TIMES_DEFAULT = {
+    CONF_NIGHT_START: "20:00",
+    CONF_NIGHT_END: "08:00",
+    CONF_EARLIEST_WAKE: "05:30",
+    CONF_LATEST_WAKE: "12:00",
+}
 PERSON_COLORS = (
     "#c2185b",
     "#c62828",
@@ -58,6 +81,14 @@ PERSON_COLORS = (
     "#6d4c41",
     "#546e7a",
 )
+
+
+def sleep_mode(data: Mapping[str, Any]) -> str:
+    """How a person's sleep is known; old subentries have no mode (ADR-0014)."""
+    mode = data.get(CONF_SLEEP_MODE)
+    if mode in SLEEP_MODES:
+        return mode
+    return SLEEP_ENTITY if data.get(CONF_SLEEP_ENTITY) else SLEEP_NONE
 
 
 def is_household_entry(entry: ConfigEntry) -> bool:

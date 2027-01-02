@@ -7,6 +7,8 @@ applies a change in place.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Collection, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -14,6 +16,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback, split_entity_id
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 
 from .config_flow import async_ensure_household_entry
@@ -21,16 +24,32 @@ from .const import (
     AWAY_MINUTES_DEFAULT,
     AWAY_MINUTES_MAX,
     CONF_AWAY_MINUTES,
+    CONF_BED_ENTITY,
     CONF_CAN_STAY_BEHIND,
     CONF_COLOR,
+    CONF_EARLIEST_WAKE,
+    CONF_LATEST_WAKE,
+    CONF_NIGHT_END,
+    CONF_NIGHT_START,
     CONF_PERSON,
+    CONF_SLEEP_AGAINST,
     CONF_SLEEP_ENTITY,
+    CONF_SLEEP_MODE,
+    CONF_SLEEP_ROOM,
+    CONF_SLEEP_SIGNS,
     DOMAIN,
     HOUSEHOLD_UNIQUE_ID,
     PERSON_COLORS,
+    SLEEP_LIST_MAX,
+    SLEEP_MODES,
+    SLEEP_SIGNS,
+    SLEEP_TIMES_DEFAULT,
     SUBENTRY_PERSON,
+    SUBENTRY_ROOM,
+    sleep_mode,
 )
 from .household_runtime import away_after_s
+from .overview import floor_entries
 
 COMMAND_SETUP = f"{DOMAIN}/household/setup"
 COMMAND_PERSON_SAVE = f"{DOMAIN}/household/person/save"
@@ -39,6 +58,11 @@ COMMAND_SAVE = f"{DOMAIN}/household/save"
 
 PEOPLE_MAX = 20
 SLEEP_DOMAINS = ("binary_sensor", "input_boolean", "switch", "schedule")
+# ADR-0014: what may be a bed, a sign of one's own, or something against sleep.
+BED_DOMAINS = ("binary_sensor", "input_boolean")
+SIGN_DOMAINS = ("binary_sensor", "input_boolean", "switch", "schedule")
+AGAINST_DOMAINS = ("binary_sensor", "input_boolean", "switch", "light", "schedule")
+_TIME = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 
 ERR_INVALID = websocket_api.ERR_INVALID_FORMAT
 ERR_NOT_FOUND = websocket_api.ERR_NOT_FOUND
@@ -104,6 +128,85 @@ def _sleep_candidates(hass: HomeAssistant) -> list[dict[str, str]]:
     ]
 
 
+def _usable(hass: HomeAssistant, entity_id: str, domains: Collection[str]) -> bool:
+    """Of a right domain, not disabled and not of the household itself.
+
+    Places and rooms of Silly Walks are read like any entity (ADR-0014).
+    """
+    if "." not in entity_id or split_entity_id(entity_id)[0] not in domains:
+        return False
+    registered = er.async_get(hass).async_get(entity_id)
+    if registered is None:
+        return True
+    if registered.disabled_by is not None:
+        return False
+    household = _entry(hass)
+    return not (
+        registered.platform == DOMAIN
+        and household is not None
+        and registered.config_entry_id == household.entry_id
+    )
+
+
+def _candidates(hass: HomeAssistant, domains: Collection[str]) -> list[dict[str, str]]:
+    ids = {state.entity_id for state in hass.states.async_all(domains)}
+    ids.update(
+        entry.entity_id
+        for entry in er.async_get(hass).entities.values()
+        if entry.domain in domains
+    )
+    return [
+        {"entity_id": entity_id, "name": _name(hass, entity_id)}
+        for entity_id in sorted(ids)
+        if _usable(hass, entity_id, domains)
+    ]
+
+
+def _as_list(value: Any) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _minutes_of(text: Any) -> int | None:
+    match = _TIME.fullmatch(text) if isinstance(text, str) else None
+    return int(match[1]) * 60 + int(match[2]) if match else None
+
+
+def _times_fit(times: Mapping[str, Any]) -> bool:
+    """earliest_wake < night_end <= latest_wake < night_start."""
+    start, end, early, late = (
+        _minutes_of(times.get(key))
+        for key in (
+            CONF_NIGHT_START,
+            CONF_NIGHT_END,
+            CONF_EARLIEST_WAKE,
+            CONF_LATEST_WAKE,
+        )
+    )
+    if None in (start, end, early, late):
+        return False
+    return early < end <= late < start  # type: ignore[operator]
+
+
+def sleep_times(data: Mapping[str, Any]) -> dict[str, str]:
+    """The four times of the home; the defaults when unset or out of order."""
+    times = {
+        key: data.get(key, default) for key, default in SLEEP_TIMES_DEFAULT.items()
+    }
+    return times if _times_fit(times) else dict(SLEEP_TIMES_DEFAULT)
+
+
+def _room_ids(hass: HomeAssistant) -> set[str]:
+    """What the overview calls a room: a drawn room or an area."""
+    ids = {area.id for area in ar.async_get(hass).async_list_areas()}
+    for entry in floor_entries(hass):
+        ids.update(
+            subentry.subentry_id
+            for subentry in entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_ROOM
+        )
+    return ids
+
+
 def _first_free_color(people: dict[str, ConfigSubentry]) -> str:
     used = {subentry.data.get(CONF_COLOR) for subentry in people.values()}
     for color in PERSON_COLORS:
@@ -150,11 +253,20 @@ def ws_setup(
                     "color": subentry.data.get(CONF_COLOR),
                     "can_stay_behind": subentry.data.get(CONF_CAN_STAY_BEHIND) is True,
                     "sleep_entity": subentry.data.get(CONF_SLEEP_ENTITY),
+                    "sleep_mode": sleep_mode(subentry.data),
+                    "bed_entity": subentry.data.get(CONF_BED_ENTITY),
+                    "sleep_signs": _as_list(subentry.data.get(CONF_SLEEP_SIGNS)),
+                    "sleep_against": _as_list(subentry.data.get(CONF_SLEEP_AGAINST)),
+                    "sleep_room": subentry.data.get(CONF_SLEEP_ROOM),
                 }
                 for subentry_id, subentry in people.items()
             ],
             "persons": persons,
             "sleep_candidates": _sleep_candidates(hass),
+            "bed_candidates": _candidates(hass, BED_DOMAINS),
+            "sign_candidates": _candidates(hass, SIGN_DOMAINS),
+            "against_candidates": _candidates(hass, AGAINST_DOMAINS),
+            **sleep_times(entry.data if entry is not None else {}),
             "colors": list(PERSON_COLORS),
         },
     )
@@ -171,6 +283,13 @@ def ws_setup(
         vol.Optional("color"): vol.In(PERSON_COLORS),
         vol.Optional("can_stay_behind"): bool,
         vol.Optional("sleep_entity"): vol.Any(None, str),
+        vol.Optional(CONF_SLEEP_MODE): vol.In(SLEEP_MODES),
+        vol.Optional(CONF_BED_ENTITY): vol.Any(None, str),
+        vol.Optional(CONF_SLEEP_SIGNS): vol.All([str], vol.Length(max=SLEEP_LIST_MAX)),
+        vol.Optional(CONF_SLEEP_AGAINST): vol.All(
+            [str], vol.Length(max=SLEEP_LIST_MAX)
+        ),
+        vol.Optional(CONF_SLEEP_ROOM): vol.Any(None, str),
     }
 )
 @websocket_api.require_admin
@@ -214,7 +333,47 @@ async def ws_person_save(
         if not _exists(hass, sleep):
             connection.send_error(msg["id"], ERR_NOT_FOUND, "Sleep entity not found")
             return
+    mode = msg.get(CONF_SLEEP_MODE) or sleep_mode(previous)
+    bed = msg.get(CONF_BED_ENTITY, previous.get(CONF_BED_ENTITY))
+    signs = list(
+        dict.fromkeys(
+            msg.get(CONF_SLEEP_SIGNS, _as_list(previous.get(CONF_SLEEP_SIGNS)))
+        )
+    )
+    against = list(
+        dict.fromkeys(
+            msg.get(CONF_SLEEP_AGAINST, _as_list(previous.get(CONF_SLEEP_AGAINST)))
+        )
+    )
+    room = msg.get(CONF_SLEEP_ROOM, previous.get(CONF_SLEEP_ROOM))
+    for entity_ids, domains in (
+        ([bed] if bed is not None else [], BED_DOMAINS),
+        (signs, SIGN_DOMAINS),
+        (against, AGAINST_DOMAINS),
+    ):
+        for entity_id in entity_ids:
+            if not _usable(hass, entity_id, domains):
+                connection.send_error(msg["id"], ERR_INVALID, "Unusable sleep entity")
+                return
+            if not _exists(hass, entity_id):
+                connection.send_error(
+                    msg["id"], ERR_NOT_FOUND, "Sleep entity not found"
+                )
+                return
+    if mode == SLEEP_SIGNS and (bed is None or not signs):
+        connection.send_error(
+            msg["id"], ERR_INVALID, "Signs need a bed and at least one sign"
+        )
+        return
+    if room is not None and room not in _room_ids(hass):
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "Room not found")
+        return
     data = {
+        CONF_SLEEP_MODE: mode,
+        CONF_BED_ENTITY: bed,
+        CONF_SLEEP_SIGNS: signs,
+        CONF_SLEEP_AGAINST: against,
+        CONF_SLEEP_ROOM: room,
         CONF_PERSON: person,
         CONF_COLOR: msg.get(CONF_COLOR)
         or previous.get(CONF_COLOR)
@@ -267,9 +426,13 @@ def ws_person_remove(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): COMMAND_SAVE,
-        vol.Required("away_minutes"): vol.All(
+        vol.Optional("away_minutes"): vol.All(
             int, vol.Range(min=0, max=AWAY_MINUTES_MAX)
         ),
+        vol.Optional(CONF_NIGHT_START): str,
+        vol.Optional(CONF_NIGHT_END): str,
+        vol.Optional(CONF_EARLIEST_WAKE): str,
+        vol.Optional(CONF_LATEST_WAKE): str,
     }
 )
 @websocket_api.require_admin
@@ -279,12 +442,37 @@ async def ws_save(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Save the minutes until somebody who left is away."""
-    if isinstance(msg["away_minutes"], bool):
+    """Save the minutes until somebody who left is away and the sleep times.
+
+    What is left out stays; nothing is stored on an error.
+    """
+    if isinstance(msg.get("away_minutes"), bool):
         connection.send_error(msg["id"], ERR_INVALID, "Not a whole number")
         return
+    given = {
+        key: msg[key]
+        for key in (
+            CONF_NIGHT_START,
+            CONF_NIGHT_END,
+            CONF_EARLIEST_WAKE,
+            CONF_LATEST_WAKE,
+        )
+        if key in msg
+    }
+    if given:
+        current = _entry(hass)
+        times = {**sleep_times(current.data if current is not None else {}), **given}
+        if not _times_fit(times):
+            connection.send_error(msg["id"], ERR_INVALID, "The times are out of order")
+            return
+    else:
+        times = {}
     entry = await async_ensure_household_entry(hass)
-    hass.config_entries.async_update_entry(
-        entry, data={**entry.data, CONF_AWAY_MINUTES: msg["away_minutes"]}
-    )
+    changes = dict(given)
+    if "away_minutes" in msg:
+        changes[CONF_AWAY_MINUTES] = msg["away_minutes"]
+    if times:
+        # Stored together, so that a later read never mixes old and new.
+        changes.update(times)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, **changes})
     connection.send_result(msg["id"], {})

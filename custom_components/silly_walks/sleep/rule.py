@@ -32,10 +32,7 @@ class SleepTimes:
 
     def valid(self) -> bool:
         return (
-            self.earliest_wake
-            < self.night_end
-            <= self.latest_wake
-            < self.night_start
+            self.earliest_wake < self.night_end <= self.latest_wake < self.night_start
         )
 
 
@@ -392,7 +389,7 @@ class SleepRule:
                 return
             if flags[0] and since is None:
                 return
-        except (TypeError, ValueError, AttributeError):
+        except TypeError, ValueError, AttributeError:
             return
         self._asleep, self._confirmed, self._sign_seen, self._held_awake = flags
         self._reason = reason

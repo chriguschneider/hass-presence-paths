@@ -37,6 +37,7 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CONF_AREA,
     CONF_AWAY_MINUTES,
+    CONF_BED_ENTITY,
     CONF_BOX,
     CONF_BOXES,
     CONF_CAN_STAY_BEHIND,
@@ -45,6 +46,7 @@ from .const import (
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
+    CONF_EARLIEST_WAKE,
     CONF_ENTER_S,
     CONF_ENTER_WINDOW_S,
     CONF_ENTRY_TYPE,
@@ -57,6 +59,9 @@ from .const import (
     CONF_HIDDEN_FLOORS,
     CONF_IGNORE,
     CONF_KIND,
+    CONF_LATEST_WAKE,
+    CONF_NIGHT_END,
+    CONF_NIGHT_START,
     CONF_OUTDOOR_AREAS,
     CONF_PEOPLE,
     CONF_PERSON,
@@ -65,7 +70,11 @@ from .const import (
     CONF_ROOMS,
     CONF_SENSORS,
     CONF_SIGNALS,
+    CONF_SLEEP_AGAINST,
     CONF_SLEEP_ENTITY,
+    CONF_SLEEP_MODE,
+    CONF_SLEEP_ROOM,
+    CONF_SLEEP_SIGNS,
     CONF_WITNESSES,
     CONF_X,
     CONF_X_FROM,
@@ -73,6 +82,7 @@ from .const import (
     CONF_Y,
     CONF_Y_FROM,
     CONF_Y_TO,
+    SLEEP_MODES,
     SUBENTRY_PERSON,
     SUBENTRY_PLACE,
     SUBENTRY_ROOM,
@@ -80,6 +90,7 @@ from .const import (
     VERSION,
     is_household_entry,
     is_rooms_entry,
+    sleep_mode,
 )
 from .coordinator import IntegrationConfigEntry
 from .signal_rooms import SignalRooms
@@ -251,10 +262,48 @@ def _rooms_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
 HOUSEHOLD_RULES: Rules = {
     CONF_ENTRY_TYPE: _keep,
     CONF_AWAY_MINUTES: _keep,
+    # The times of the night tell when a home sleeps: left out.
+    CONF_NIGHT_START: None,
+    CONF_NIGHT_END: None,
+    CONF_EARLIEST_WAKE: None,
+    CONF_LATEST_WAKE: None,
 }
 # The data of a person is never shown as stored: only how many people there
-# are, how many can stay behind and the domain of each sleep switch.
-PERSON_KEYS = (CONF_PERSON, CONF_COLOR, CONF_CAN_STAY_BEHIND, CONF_SLEEP_ENTITY)
+# are, how many can stay behind, the domain of each sleep switch and, per way
+# of knowing sleep, how many people and which domains. No entity id, name, room.
+PERSON_KEYS = (
+    CONF_PERSON,
+    CONF_COLOR,
+    CONF_CAN_STAY_BEHIND,
+    CONF_SLEEP_ENTITY,
+    CONF_SLEEP_MODE,
+    CONF_BED_ENTITY,
+    CONF_SLEEP_SIGNS,
+    CONF_SLEEP_AGAINST,
+    CONF_SLEEP_ROOM,
+)
+
+
+def _sleep_diagnostics(people: list[Any]) -> dict[str, Any]:
+    modes = Counter(sleep_mode(person.data) for person in people)
+    return {
+        "modes": {mode: modes.get(mode, 0) for mode in SLEEP_MODES},
+        "bed_domains": sorted(
+            str(_domain(person.data.get(CONF_BED_ENTITY)))
+            for person in people
+            if person.data.get(CONF_BED_ENTITY)
+        ),
+        "sign_domains": sorted(
+            str(domain)
+            for person in people
+            for domain in _domains(person.data.get(CONF_SLEEP_SIGNS))
+        ),
+        "against_domains": sorted(
+            str(domain)
+            for person in people
+            for domain in _domains(person.data.get(CONF_SLEEP_AGAINST))
+        ),
+    }
 
 
 def _household_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
@@ -287,6 +336,7 @@ def _household_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
                 for person in people
                 if person.data.get(CONF_SLEEP_ENTITY)
             ],
+            "sleep": _sleep_diagnostics(people),
             "unlisted_keys": sorted(set(unlisted)),
         },
         TO_REDACT,

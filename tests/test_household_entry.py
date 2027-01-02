@@ -339,6 +339,12 @@ async def test_diagnostics_hold_no_person(hass: HomeAssistant, hass_client) -> N
         "people": 2,
         "can_stay_behind": 1,
         "sleep_domains": ["switch"],
+        "sleep": {
+            "modes": {"none": 1, "entity": 1, "signs": 0},
+            "bed_domains": [],
+            "sign_domains": [],
+            "against_domains": [],
+        },
         "unlisted_keys": [],
     }
     text = json.dumps(result).lower()
