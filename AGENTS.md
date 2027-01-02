@@ -139,11 +139,11 @@ the plan of each floor (ADR-0011). Admins set up rooms without a
 presence sensor there (ADR-0012); floors, sensors and places are set up in the
 forms.
 
-It is **not** a light controller (it reports, automations act), not a camera,
-not a floor plan editor, and not for sensors that only report motion. No
-sensor recognises anybody: the optional household (ADR-0010) knows who is at
-home because Home Assistant says so, and whose sleep switch is whose because
-the user entered it. Nothing says who is in which room.
+It is **not** a light controller (it reports, automations act), not a camera
+and not a floor plan editor. No sensor recognises anybody: the optional
+household (ADR-0010) knows who is at home because Home Assistant says so, and
+whose sleep switch is whose because the user entered it. Nothing says who is
+in which room.
 
 **No personal data in this repo.** It is public. Examples, tests, fixtures,
 issues and screenshots use invented people and rooms ("Alex", "Study"), never
