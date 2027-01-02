@@ -288,7 +288,11 @@ export function create(onNodes = () => {}, options = {}) {
     const title = element('h3');
     const image = element('img');
     image.style.maxWidth = '100%';
+    // A small preview: 900 x 1170 px must not make the page screens long.
+    image.style.maxHeight = '240px';
+    image.style.width = 'auto';
     image.style.height = 'auto';
+    image.style.objectFit = 'contain';
     image.style.display = 'block';
     const choose = button('button');
     const help = element('p', 'small');

@@ -845,13 +845,17 @@ export class SillyWalksCard extends Base {
       const casing = shown ? svg('path', { class: 'casing room-casing', d: outline }) : null;
       if (casing) fills.appendChild(casing);
       fills.appendChild(fill);
+      // The light border runs along the outline only: a stroke of the fill would
+      // also draw the shared edges of the room's boxes.
+      const border = shown ? svg('path', { class: 'room-border', d: outline }) : null;
+      if (border) fills.appendChild(border);
       const group = svg('g', { class: 'room' });
       group.append(titled(room.name), svg('path', { d: outline }));
       rooms.appendChild(group);
       walls.appendChild(svg('path', { class: 'wall', d: outline }));
       const spot = names.rooms.get(room.id);
       const mark = spot ? nameText(spot, 'room-name', 'mark') : null;
-      this._rooms.set(room.id, { fill, mark, casing });
+      this._rooms.set(room.id, { fill, mark, casing, border });
     }
     // Around everything: the rooms together, without the walls between them,
     // or the floor's box as long as there are no rooms.
@@ -1062,8 +1066,13 @@ export class SillyWalksCard extends Base {
     if (this._shown?.rooms?.length) {
       const room = svg('g');
       const d = 'M1 1h12v12h-12Z';
-      if (pictured) room.appendChild(svg('path', { class: 'casing room-casing occupied', d }));
+      if (pictured) {
+        // A light ground like the picture the plan lies on, under the sign.
+        room.appendChild(svg('rect', { class: 'room-ground', x: 0, y: 0, width: 14, height: 14 }));
+        room.appendChild(svg('path', { class: 'casing room-casing occupied', d }));
+      }
       room.appendChild(svg('path', { class: 'room-fill occupied', d }));
+      if (pictured) room.appendChild(svg('path', { class: 'room-border occupied', d }));
       item(room, texts.legend_room_occupied);
     }
     const unknown = svg('g', { class: 'place unknown' });
@@ -1104,6 +1113,7 @@ export class SillyWalksCard extends Base {
       nodes.fill.classList.toggle('occupied', isRoomOccupied(state, id));
       nodes.fill.classList.toggle('unknown', unknown);
       nodes.casing?.classList.toggle('occupied', isRoomOccupied(state, id));
+      nodes.border?.classList.toggle('occupied', isRoomOccupied(state, id));
       if (nodes.mark) {
         nodes.mark.textContent = unknown ? '?' : '';
         this._fitPlate(nodes.mark);

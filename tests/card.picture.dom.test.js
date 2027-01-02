@@ -238,6 +238,38 @@ describe('the plan with a picture stays readable (ADR-0013, 4/6)', () => {
     expect($$(card, '.plan .hatch-back')).toHaveLength(1);
   });
 
+  it('draws the border of a room along its outline, once, only with a picture', async () => {
+    const card = await mount();
+    expect($$(card, '.plan .room-border')).toHaveLength(0);
+    pictureCallback(MESSAGE);
+    const borders = $$(card, '.plan .room-border');
+    expect(borders).toHaveLength(2);
+    const fills = $$(card, '.plan .room-fill');
+    for (const [index, border] of borders.entries()) {
+      // One closed path along the outline, the same as the casing below it.
+      const casing = $$(card, '.plan .room-casing')[index];
+      expect(border.getAttribute('d')).toBe(casing.getAttribute('d'));
+      expect(border.classList.contains('occupied')).toBe(fills[index].classList.contains('occupied'));
+    }
+    // The L-shaped bedroom: its outline has fewer edges than its two boxes.
+    const bedroom = borders[1].getAttribute('d');
+    const boxes = $$(card, '.plan .room-fill')[1].getAttribute('d');
+    expect(bedroom).not.toBe(boxes);
+    // The fill has no stroke, which would run along the shared edge.
+    const style = $(card, 'style').textContent;
+    expect(style).toMatch(/\.plan\.pictured \.room-fill\.occupied \{[^}]*stroke: none/);
+    pictureCallback({ day: null, night: null, points: null });
+    expect($$(card, '.plan .room-border')).toHaveLength(0);
+  });
+
+  it('gives the legend sign of an occupied room a light ground', async () => {
+    const card = await mount();
+    expect($$(card, '.legend .room-ground')).toHaveLength(0);
+    pictureCallback(MESSAGE);
+    expect($$(card, '.legend .room-ground')).toHaveLength(1);
+    expect($$(card, '.legend .room-border.occupied')).toHaveLength(1);
+  });
+
   it('makes the legend follow', async () => {
     const card = await mount();
     expect($(card, '.legend.live').classList.contains('pictured')).toBe(false);

@@ -150,9 +150,11 @@ export const STYLE = `
   }
   .plan.pictured .room-casing { display: none; }
   .plan.pictured .room-casing.occupied { display: inline; stroke-width: 7px; }
-  .plan.pictured .room-fill.occupied {
-    fill: #84d1fd; fill-opacity: 0.1; stroke: #84d1fd; stroke-width: 5px;
-    vector-effect: non-scaling-stroke;
+  .plan.pictured .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.1; stroke: none; }
+  .room-border { display: none; }
+  .plan.pictured .room-border.occupied {
+    display: inline; fill: none; stroke: #84d1fd; stroke-width: 5px;
+    vector-effect: non-scaling-stroke; pointer-events: none;
   }
   .plan.pictured .place .line {
     stroke: #fff; stroke-width: 2px; stroke-dasharray: 6 4;
@@ -186,7 +188,12 @@ export const STYLE = `
   .legend.pictured .place .line { stroke: #fff; stroke-width: 2px; stroke-dasharray: 6 4; }
   .legend.pictured .place.occupied .line { stroke: #a8deff; stroke-dasharray: none; }
   .legend.pictured .place.occupied .fill { fill: #84d1fd; fill-opacity: 0.5; }
-  .legend.pictured .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.1; stroke: #84d1fd; stroke-width: 3px; }
+  .legend.pictured svg:has(.room-ground) { background: none; }
+  .legend.pictured .room-ground { fill: #eef1f3; }
+  .legend.pictured .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.1; stroke: none; }
+  .legend.pictured .room-border.occupied {
+    display: inline; fill: none; stroke: #84d1fd; stroke-width: 3px;
+  }
   .legend.pictured .held { stroke: #fff; }
   .legend.pictured .person { stroke: #fff; }
   .legend.pictured .sensor .dot { fill: #555e64; stroke: #fff; stroke-width: 1px; }
