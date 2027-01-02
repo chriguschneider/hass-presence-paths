@@ -71,6 +71,13 @@ describe('the words', () => {
     [{ reason: 'away' }, 'Home Assistant says away', 'Laut Home Assistant weg'],
     [{ reason: 'asleep' }, 'The sleep signal is on', 'Das Schlaf-Zeichen ist an'],
     [{ reason: 'by_hand' }, 'Set by hand', 'Von Hand gesetzt'],
+    [
+      { reason: 'asleep', sleep_mode: 'signs', sleep: { reason: 'signs' } },
+      'In bed, and a sign of their own',
+      'Im Bett, und ein eigenes Zeichen',
+    ],
+    [{ reason: 'asleep', sleep_mode: 'signs', sleep: { reason: 'by_hand' } }, 'Set by hand', 'Von Hand gesetzt'],
+    [{ reason: 'asleep', sleep_mode: 'entity', sleep: null }, 'The sleep signal is on', 'Das Schlaf-Zeichen ist an'],
     [{ reason: 'no_data' }, 'No data from Home Assistant', 'Keine Daten aus Home Assistant'],
     [{ reason: 'something else' }, '', ''],
   ])('reason of a person %j', (one, en, de) => {
@@ -262,7 +269,7 @@ describe('the status field with a household', () => {
     expect(status.headline).toMatch(/^No data since /);
   });
 
-  it('has expressions for away and holidays, none when plain, none asleep', () => {
+  it('has expressions for away, holidays and asleep, none when plain', () => {
     expect(QUIPS.en.away).toBe('Ministry closed');
     expect(QUIPS.en.holidays).toBe("Where's Kevin?");
     expect(QUIPS.de.away).toBe('Ministerium geschlossen');
@@ -278,7 +285,9 @@ describe('the status field with a household', () => {
     expect(field('away', DE)).toBe(' · Ministerium geschlossen');
     expect(field('holidays', DE)).toBe(' · Ist Kevin dabei?');
     expect(field('away', EN, { plain: true })).toBe('');
-    expect(field('asleep')).toBe('');
+    expect(field('asleep')).toBe(' · Good night, John-Boy');
+    expect(field('asleep', DE)).toBe(' · Gute Nacht, John-Boy');
+    expect(field('asleep', EN, { plain: true })).toBe('');
     expect(field('home')).toBe(' · All walks approved');
   });
 

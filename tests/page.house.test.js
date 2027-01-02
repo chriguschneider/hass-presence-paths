@@ -14,7 +14,7 @@ import {
   section,
   sinceText,
 } from '../custom_components/silly_walks/frontend/page/house.js';
-import { chosenSymbol, floorFallback } from '../custom_components/silly_walks/frontend/page/icons.js';
+import { SYMBOLS, chosenSymbol, floorFallback } from '../custom_components/silly_walks/frontend/page/icons.js';
 import { floor, message, room, sensor } from './page.data.js';
 
 const EN = { language: 'en', locale: { language: 'en', time_format: '24' } };
@@ -140,7 +140,7 @@ describe('the state of a card', () => {
   });
 
   it('keeps state, class, mark and word in one table', () => {
-    expect(Object.keys(CARD_STATES)).toEqual(['occupied', 'empty', 'silent', 'none', 'unknown']);
+    expect(Object.keys(CARD_STATES)).toEqual(['occupied', 'asleep', 'empty', 'silent', 'none', 'unknown']);
     for (const look of Object.values(CARD_STATES)) {
       expect(look.word).toBeTruthy();
       expect(look.className.startsWith('room')).toBe(true);
@@ -321,6 +321,32 @@ describe('the section', () => {
     expect(marks.map((m) => m.hidden)).toEqual([false, true, true, true]);
     expect(marks[0].className).toBe('mark little ok');
     expect(cards[0].querySelector('.round').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('shows a moon on a room where somebody sleeps, in both languages, and moves no card', () => {
+    const make = (asleep) =>
+      message({ floors: [floor('a', { rooms: [room('hall', false), room('den', true, { asleep }), room('loft', false)] })] });
+    const part = create();
+    document.body.appendChild(part.node);
+    part.update({ hass: EN, overview: make(false), prefix: '/silly_walks' });
+    const cards = [...part.node.querySelectorAll('a.room')];
+    const order = cards.map((c) => c.getAttribute('href'));
+    cards[1].focus();
+    part.update({ hass: EN, overview: make(true), prefix: '/silly_walks' });
+    expect([...part.node.querySelectorAll('a.room')]).toEqual(cards);
+    expect(cards.map((c) => c.getAttribute('href'))).toEqual(order);
+    expect(cards[1].className).toBe('room in');
+    expect(cards[1].querySelector('.small').textContent).toBe('Asleep');
+    const mark = cards[1].querySelector('.round > .mark');
+    expect(mark.hidden).toBe(false);
+    expect(mark.querySelector('path').getAttribute('d')).toBe(SYMBOLS.night);
+    expect(document.activeElement).toBe(cards[1]);
+    part.update({ hass: DE, overview: make(true), prefix: '/silly_walks' });
+    expect(cards[1].querySelector('.small').textContent).toBe('Schläft');
+    part.update({ hass: EN, overview: make(false), prefix: '/silly_walks' });
+    expect(cards[1].querySelector('.small').textContent).toBe('Occupied');
+    expect(mark.querySelector('path').getAttribute('d')).toBe(SYMBOLS.person);
+    expect(document.activeElement).toBe(cards[1]);
   });
 
   it('marks a silent card with the exclamation mark only', () => {

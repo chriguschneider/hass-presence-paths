@@ -25,6 +25,7 @@ export const TEXTS = {
     place_unknown: 'Unknown',
     why_silent: 'Its sensor is silent',
     why_none: 'Nothing here recognises anybody.',
+    asleep_here: 'Somebody whose room this is is asleep.',
     signal_on: 'On',
     signal_off: 'Quiet',
     signal_missing: 'Not available',
@@ -60,6 +61,7 @@ export const TEXTS = {
     place_unknown: 'Unbekannt',
     why_silent: 'Der Sensor meldet sich nicht',
     why_none: 'Hier gibt es nichts, das jemanden erkennt.',
+    asleep_here: 'Jemand, dessen Zimmer das ist, schläft.',
     signal_on: 'An',
     signal_off: 'Ruhig',
     signal_missing: 'Nicht verfügbar',
@@ -167,6 +169,7 @@ export function drawnRoomOf(overview, id) {
 export function whyText(found, hass) {
   const texts = textsOf(TEXTS, hass);
   const { card } = found;
+  if (card.state === 'asleep') return texts.asleep_here;
   if (card.state === 'silent') return texts.why_silent;
   if (card.state === 'none') return texts.why_none;
   if (card.state === 'unknown') return texts.why_unknown;
@@ -348,7 +351,7 @@ export function create(id) {
       status.replaceChildren(lead.round.node, lines);
     }
     lead.round.set(card.state);
-    const className = card.state === 'occupied' ? 'status wide ok' : card.state === 'silent' ? 'status wide notice' : 'status wide';
+    const className = card.state === 'occupied' || card.state === 'asleep' ? 'status wide ok' : card.state === 'silent' ? 'status wide notice' : 'status wide';
     if (className !== statusClass) {
       statusClass = className;
       status.className = className;
