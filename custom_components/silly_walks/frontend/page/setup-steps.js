@@ -4,9 +4,12 @@
 // page) and the summary. Every step saves its settings at once; the progress is
 // saved when a step is left, so that it goes on where it stopped, also on
 // another device. Names are written with textContent, never as markup.
-import { DEFAULT_PREFIX, createRound } from './house.js';
+import { DEFAULT_PREFIX, createRound, hasPlan } from './house.js';
 import { symbol } from './icons.js';
 import { quipOf } from './quips.js';
+import * as household from './setup-household.js';
+import { pictureState, TEXTS as PICTURE_TEXTS } from './setup-picture.js';
+import { setReturn, takeReturn } from './setup-return.js';
 import * as roomsSetup from './setup-rooms.js';
 import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -17,9 +20,12 @@ export const COMMAND_PROGRESS_SAVE = 'silly_walks/setup/progress/save';
 /** The full order of the steps; the stored step is a number in it, and one more is the summary. */
 export const ORDER = ['rooms', 'people', 'house', 'picture', 'viewers'];
 export const SUMMARY = ORDER.length + 1;
-/** The steps that are built, and which of them may be left out. Later slices add theirs. */
+/** The steps that are built, and which of them may be left out. */
 export const BUILT = [
   { id: 'rooms', optional: false },
+  { id: 'people', optional: true },
+  { id: 'house', optional: false },
+  { id: 'picture', optional: true },
   { id: 'viewers', optional: true },
 ];
 const numberOf = (id) => ORDER.indexOf(id) + 1;
@@ -32,6 +38,27 @@ export const TEXTS = {
     steps: 'Steps',
     name_rooms: 'Rooms',
     name_viewers: 'Who sees',
+    name_people: 'People',
+    name_house: 'House',
+    name_picture: 'Picture',
+    next: 'Next',
+    people_title: 'Who lives here?',
+    people_help:
+      'These are the people Home Assistant knows. With them the page can say whether the house is empty. Colour and sleep signal you set on the page of each.',
+    people_add: 'Add {n} people',
+    people_add_one: 'Add 1 person',
+    people_added: 'added',
+    people_none: 'Home Assistant knows no person yet.',
+    house_title: 'When is the house empty?',
+    house_help: 'A phone that drops out of the Wi-Fi for a moment should not empty the house.',
+    picture_title: 'A picture behind the plan?',
+    picture_help: 'A floor plan or a photo from above helps to find your way. It needs a floor with sensors.',
+    picture_none: 'No floor with sensors yet. You can add the picture later.',
+    people_set: '{count} people',
+    people_set_one: '{count} person',
+    pictures_set: '{count} pictures',
+    pictures_set_one: '{count} picture',
+    pictures_none: 'none',
     back: 'Back',
     leave_out: 'Leave out',
     saved_at_once: 'Every step is saved at once. You can stop at any time and go on later, also on another device.',
@@ -68,6 +95,27 @@ export const TEXTS = {
     steps: 'Schritte',
     name_rooms: 'Räume',
     name_viewers: 'Wer sieht',
+    name_people: 'Personen',
+    name_house: 'Haus',
+    name_picture: 'Bild',
+    next: 'Weiter',
+    people_title: 'Wer wohnt hier?',
+    people_help:
+      'Das sind die Personen, die Home Assistant kennt. Mit ihnen kann die Seite sagen, ob das Haus leer ist. Farbe und Schlaf-Zeichen stellst du auf der Seite jeder Person ein.',
+    people_add: '{n} Personen hinzufügen',
+    people_add_one: '1 Person hinzufügen',
+    people_added: 'dabei',
+    people_none: 'Home Assistant kennt noch keine Person.',
+    house_title: 'Wann ist das Haus leer?',
+    house_help: 'Ein Handy, das kurz aus dem WLAN fällt, soll das Haus nicht leeren.',
+    picture_title: 'Ein Bild hinter dem Plan?',
+    picture_help: 'Ein Grundriss oder ein Foto von oben hilft beim Zurechtfinden. Dafür braucht es ein Stockwerk mit Sensoren.',
+    picture_none: 'Noch kein Stockwerk mit Sensoren. Das Bild kannst du später wählen.',
+    people_set: '{count} Personen',
+    people_set_one: '{count} Person',
+    pictures_set: '{count} Bilder',
+    pictures_set_one: '{count} Bild',
+    pictures_none: 'keines',
     back: 'Zurück',
     leave_out: 'Auslassen',
     saved_at_once: 'Jeder Schritt wird gleich gespeichert. Du kannst jederzeit aufhören und später weitermachen, auch auf einem anderen Gerät.',
@@ -287,8 +335,182 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
   // -- the step "viewers" -------------------------------------------------------
   const viewers = viewersSetup.create(() => render(), { bare: true });
 
+  // -- the steps "people" and "house": what Home Assistant says of the household --
+  /** The answer of `household/setup`; null before it came. */
+  let hh = null;
+  /** `{ kind, reason? }` of the last change of the household, or null. */
+  let hhStatus = null;
+  let hhBusy = false;
+  /** The step a page was left for, and the row to focus when it is back. */
+  let returnKey = null;
+  /** People of Home Assistant that are switched off; they stay off when one goes back and forth. */
+  const off = new Set();
+  const addedRows = new Map();
+  const candidateRows = new Map();
+  const pictureRows = new Map();
+  const noPersons = element('p', 'empty');
+  const createPerson = element('a', 'button plain');
+  createPerson.setAttribute('href', household.PERSON_PATH);
+  const noFloors = element('p', 'empty');
+  const awayRow = household.createAwayRow((minutes) => changeAway(minutes));
+
+  async function loadHousehold() {
+    try {
+      const found = await context.hass.callWS({ type: household.COMMAND_SETUP });
+      if (stopped) return;
+      hh = found ?? {};
+    } catch {
+      // What was known stays; a step without it shows nothing to change.
+    }
+    if (!stopped) render();
+  }
+
+  async function changeAway(minutes) {
+    if (hhBusy || !hh || !context || minutes < 0 || minutes > household.AWAY_MAX) return;
+    hhBusy = true;
+    hhStatus = { kind: 'saving' };
+    const before = hh;
+    hh = { ...hh, away_minutes: minutes };
+    render();
+    try {
+      await context.hass.callWS({ type: household.COMMAND_SAVE, away_minutes: minutes });
+      hhStatus = { kind: 'saved' };
+    } catch (error) {
+      hh = before;
+      hhStatus = { kind: 'error', reason: reasonOf(error) };
+    }
+    hhBusy = false;
+    if (!stopped) render();
+  }
+
+  /** Adds the people that are on, one after the other; stops at the first that is refused. */
+  async function addPeople() {
+    if (hhBusy || !hh || !context) return false;
+    hhBusy = true;
+    hhStatus = { kind: 'saving' };
+    render();
+    const wanted = (hh.persons ?? []).filter((one) => !off.has(one.entity_id));
+    const added = new Set();
+    let failed = false;
+    for (const one of wanted) {
+      try {
+        await context.hass.callWS({ type: household.COMMAND_PERSON_SAVE, person: one.entity_id });
+        added.add(one.entity_id);
+      } catch (error) {
+        hhStatus = { kind: 'error', reason: reasonOf(error) };
+        failed = true;
+        break;
+      }
+      if (stopped) return false;
+    }
+    // Whoever is added must not be offered, or added, again.
+    if (added.size > 0) hh = { ...hh, persons: (hh.persons ?? []).filter((one) => !added.has(one.entity_id)) };
+    if (added.size > 0) await loadHousehold();
+    hhBusy = false;
+    if (!failed) hhStatus = added.size > 0 ? { kind: 'saved' } : null;
+    if (!stopped) render();
+    return !failed;
+  }
+
+  function personRow(person, texts) {
+    let entry = addedRows.get(person.id);
+    if (!entry) {
+      entry = household.createPersonLink();
+      entry.link.addEventListener('click', () => setReturn(`/setup/start/${numberOf('people')}`, `person:${person.id}`));
+      addedRows.set(person.id, entry);
+    }
+    entry.link.setAttribute('href', `${prefixOf(context)}/setup/people/${encodeURIComponent(person.id)}`);
+    entry.badge.set(person);
+    setText(entry.name, person.name ?? '');
+    setText(entry.detail, texts.people_added);
+    return entry.link;
+  }
+
+  function candidateRow(person) {
+    let entry = candidateRows.get(person.entity_id);
+    if (!entry) {
+      const row = element('label', 'row setting');
+      const badge = element('span', 'person');
+      badge.style.setProperty('--person', 'var(--accent)');
+      const text = element('span', 'text');
+      const name = element('strong');
+      text.appendChild(name);
+      const control = element('span', 'control');
+      const input = element('input', 'switch');
+      input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
+      input.addEventListener('change', () => {
+        if (input.checked) off.delete(person.entity_id);
+        else off.add(person.entity_id);
+        render();
+      });
+      control.appendChild(input);
+      row.append(badge, text, control);
+      entry = { row, badge, name, input };
+      candidateRows.set(person.entity_id, entry);
+    }
+    const label = person.name || person.entity_id;
+    setText(entry.badge, String(label).trim().charAt(0).toUpperCase());
+    setText(entry.name, label);
+    entry.input.checked = !off.has(person.entity_id);
+    return entry.row;
+  }
+
+  function peopleBody(texts) {
+    if (!hh) return [];
+    const people = hh.people ?? [];
+    const persons = hh.persons ?? [];
+    const rows = people.map((person) => personRow(person, texts));
+    for (const id of [...addedRows.keys()]) if (!people.some((one) => one.id === id)) addedRows.delete(id);
+    rows.push(...persons.map((person) => candidateRow(person)));
+    for (const id of [...candidateRows.keys()]) if (!persons.some((one) => one.entity_id === id)) candidateRows.delete(id);
+    if (rows.length > 0) return rows;
+    setText(noPersons, texts.people_none);
+    setText(createPerson, textsOf(household.TEXTS, context.hass).create);
+    return [noPersons, createPerson];
+  }
+
+  const floorsWithPlan = () => (context?.overview?.floors ?? []).filter((one) => !one.group && hasPlan(one));
+
+  function pictureBody(texts) {
+    const floors = floorsWithPlan();
+    const pictureTexts = textsOf(PICTURE_TEXTS, context.hass);
+    const rows = floors.map((floor) => {
+      let entry = pictureRows.get(floor.id);
+      if (!entry) {
+        const link = element('a', 'row');
+        const text = element('span', 'text');
+        const name = element('strong');
+        const detail = element('span', 'small');
+        text.append(name, detail);
+        const arrow = element('span', 'arrow');
+        arrow.appendChild(symbol('arrow'));
+        link.append(createRound({ icon: 'plan' }).node, text, arrow);
+        link.addEventListener('click', () => setReturn(`/setup/start/${numberOf('picture')}`, `picture:${floor.id}`));
+        entry = { link, name, detail };
+        pictureRows.set(floor.id, entry);
+      }
+      entry.link.setAttribute('href', `${prefixOf(context)}/setup/picture/${encodeURIComponent(floor.id)}`);
+      setText(entry.name, floor.name ?? '');
+      setText(entry.detail, pictureTexts[pictureState(floor.picture)]);
+      return entry.link;
+    });
+    for (const id of [...pictureRows.keys()]) if (!floors.some((one) => one.id === id)) pictureRows.delete(id);
+    if (rows.length > 0) return rows;
+    setText(noFloors, texts.picture_none);
+    return [noFloors];
+  }
+
+  /** The row a page behind it leads back to. */
+  function rowOfKey(key) {
+    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    if (kind === 'person') return addedRows.get(id)?.link ?? null;
+    if (kind === 'picture') return pictureRows.get(id)?.link ?? null;
+    return null;
+  }
+
   // -- the summary --------------------------------------------------------------
-  const status = element('div', 'status wide ok');
+  const status =element('div', 'status wide ok');
   status.setAttribute('role', 'status');
   const statusMark = element('span', 'mark');
   statusMark.appendChild(symbol('check'));
@@ -370,6 +592,10 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
       await store.take();
       if (store.status?.kind !== 'taken') return;
       await moveTo(builtFrom(shown + 1));
+    } else if (id === 'people') {
+      if (await addPeople()) await moveTo(builtFrom(shown + 1));
+    } else if (id === 'house' || id === 'picture') {
+      await moveTo(builtFrom(shown + 1));
     } else if (id === 'viewers') {
       await moveTo(SUMMARY, { left_out: progress.left_out.filter((one) => one !== id), done: true });
     }
@@ -416,12 +642,14 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
     shown = number;
     focusTitle = true;
     problem = null;
+    hhStatus = null;
     store.clearStatus();
     if (before !== null && ORDER[before - 1] === 'viewers') viewers.leave();
     if (number === SUMMARY) {
       users = null;
       loadUsers();
     }
+    if (number === SUMMARY || ['people', 'house'].includes(ORDER[number - 1])) loadHousehold();
     if (number === SUMMARY || ORDER[number - 1] === 'rooms') store.load();
   }
 
@@ -487,6 +715,14 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
         line = texts.left_out;
       } else if (step.id === 'rooms') {
         if (store.data) line = fill(shownAreas().length === 1 ? texts.rooms_set_one : texts.rooms_set, { count: shownAreas().length });
+      } else if (step.id === 'people' && hh) {
+        const count = (hh.people ?? []).length;
+        line = fill(count === 1 ? texts.people_set_one : texts.people_set, { count });
+      } else if (step.id === 'house' && hh) {
+        line = household.houseLine({ household: { home: { away_minutes: hh.away_minutes } } }, textsOf(household.TEXTS, context.hass));
+      } else if (step.id === 'picture') {
+        const count = floorsWithPlan().filter((floor) => pictureState(floor.picture) !== 'none').length;
+        line = count === 0 ? texts.pictures_none : fill(count === 1 ? texts.pictures_set_one : texts.pictures_set, { count });
       } else if (step.id === 'viewers' && users) {
         line = viewersSetup.viewersLine(users, textsOf(viewersSetup.TEXTS, context.hass));
       }
@@ -529,13 +765,30 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
         const roomTexts = { ...textsOf(roomsSetup.TEXTS, context.hass), ...pick(texts) };
         answer.update(problem ?? store.status, roomTexts, true);
         below = [answer.node];
+      } else if (id === 'people') {
+        body = peopleBody(texts);
+        const count = (hh?.persons ?? []).filter((one) => !off.has(one.entity_id)).length;
+        setText(mainButton, count === 0 ? texts.next : count === 1 ? texts.people_add_one : fill(texts.people_add, { n: count }));
+        answer.update(problem ?? hhStatus, pick(texts), false);
+        below = [answer.node];
+      } else if (id === 'house') {
+        awayRow.update(textsOf(household.TEXTS, context.hass), hh?.away_minutes ?? household.AWAY_DEFAULT);
+        body = hh ? [awayRow.node] : [];
+        setText(mainButton, texts.next);
+        answer.update(problem ?? hhStatus, pick(texts), false);
+        below = [answer.node];
+      } else if (id === 'picture') {
+        body = pictureBody(texts);
+        setText(mainButton, texts.next);
+        answer.update(problem, pick(texts), false);
+        below = [answer.node];
       } else {
         body = viewers.nodes;
         setText(mainButton, texts.finish);
         answer.update(problem, pick(texts), false);
         below = [viewers.line, answer.node];
       }
-      mainButton.setAttribute('aria-disabled', busy || store.saving ? 'true' : 'false');
+      mainButton.setAttribute('aria-disabled', busy || hhBusy || store.saving ? 'true' : 'false');
       const buttons = [mainButton];
       if (builtBefore(number) !== null) {
         setText(backButton, texts.back);
@@ -549,6 +802,17 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
       setChildren(box, [title, intro, ...body, actions]);
       setText(hint, texts.saved_at_once);
       publish([ways, list, box, ...below, ...(index === 0 ? [hint] : [])]);
+    }
+    if (returnKey && number !== SUMMARY) {
+      const row = rowOfKey(returnKey);
+      // A row that is not there (yet) keeps the key until the data is in.
+      if (row?.isConnected) {
+        returnKey = null;
+        row.focus();
+      } else if (hh || !['person'].includes(returnKey.split(':')[0])) {
+        returnKey = null;
+        focusTitle = true;
+      }
     }
     if (focusTitle) {
       const target = number === SUMMARY ? statusTitle : title;
@@ -574,6 +838,13 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
     if (progress) {
       const number = openNumber(next.path);
       if (number !== shown) enter(number);
+      // Back from a page that was opened from a step: its row has the focus, and what it changed is read again.
+      const back = takeReturn();
+      if (back) {
+        returnKey = back.key;
+        focusTitle = false;
+        if (number === numberOf('people')) loadHousehold();
+      }
       if (ORDER[number - 1] === 'viewers') viewers.update(next);
     }
     render();

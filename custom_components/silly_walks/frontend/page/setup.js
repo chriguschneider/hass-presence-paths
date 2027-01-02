@@ -10,6 +10,7 @@ import * as household from './setup-household.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
+import { clearReturn } from './setup-return.js';
 import * as stepsSetup from './setup-steps.js';
 import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -425,7 +426,11 @@ export function create() {
     inSteps = admin && !elsewhere && steps.wants(context);
     // The choice is the first child of the overview, for admins.
     steps.ways.hidden = !admin;
-    if (admin && !inSteps && !elsewhere) steps.updateWays(context, 'overview');
+    if (admin && !inSteps && !elsewhere) {
+      steps.updateWays(context, 'overview');
+      // The overview is no step: a page opened from it leads back here.
+      clearReturn();
+    }
     place();
     if (!inHousehold) people.idle();
     if (inSteps) {
