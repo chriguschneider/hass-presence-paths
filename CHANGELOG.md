@@ -86,6 +86,17 @@ and is not used. Places that existed before keep working.
   and automations, and the signals only hold. One entry *Rooms* in Home
   Assistant holds it all; requires restart.
 
+- **A picture behind the plan:** an admin adds a picture of the floor seen
+  from above (PNG, JPG or SVG; a floor plan, a drawing or a photo) under
+  *Setup* → *Picture of the floor*, and optionally one for the dark theme.
+  The picture is fitted by tapping two known points, for example two room
+  corners, each first on the picture and then on the plan; the page then
+  moves and scales it to fit. It lies behind the plan on the page and on
+  the card, light and dark; without one the plan looks as before. Pictures
+  are kept in Home Assistant's configuration folder, so they are in your
+  backup, and only people who are signed in and may read the floor can open
+  them; requires restart.
+
 ### Changed
 
 - **The plan draws a place only where it lies in its room.** Places are set

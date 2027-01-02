@@ -491,3 +491,40 @@ decides, and every signal only holds, for at most 4 hours after somebody was
 last seen steadily. A path into another room ends the hold of the signals too.
 Removing the drawn room removes its entity, and the area makes a new one from
 its signals.
+
+## 13. A picture behind the plan
+
+A picture of the home, seen straight from above (a floor plan, a drawing, a
+photo), can lie behind the plan on the page and on the card. Without one the
+plan looks as before. The rooms and places stay the boxes you drew.
+
+**Add one.** As an admin open *Setup* → *Picture of the floor* of the floor and
+tap *Choose a picture*. **PNG, JPG and SVG** work, up to 20 MB. The page draws
+the file in your browser and sends a PNG or JPEG of at most 4096 px on the
+longer side and 5 MB; a photo loses its location data on the way, and an SVG
+is sent as a PNG, never as an SVG. *Night, if you like* takes a second picture
+for the dark theme; it needs the same shape (width to height within 1 %) as the
+day picture. Without it the day picture is also shown at night.
+
+**Fit it.** Until it is fitted the picture is not drawn behind the plan. In
+*Two points you know* tap two points whose place you know, for example two
+corners of rooms: each **first on the picture, then on the plan**. On the plan
+a tap within 22 pixels of a corner of a room sticks to that corner. Choose two
+points far apart: too close together they are refused, and you tap again.
+*Start again* clears the points. After the fourth tap the page says *Saved:
+both points fit*, and the picture is moved and scaled to fit the plan. With the
+keyboard, each side has a cross: arrow keys move it (Shift for larger steps)
+and Enter sets the point. The floor needs its rooms first: the plan for
+tapping is an outline of them.
+
+**Remove it.** *Remove picture* deletes both pictures and the points. The plan
+looks as before; rooms and places stay. A new day picture of another shape also
+drops the points and the night picture no longer fits.
+
+**Where it is stored, who sees it.** The files are in Home Assistant's
+configuration folder, `silly_walks/pictures/<floor>/`, so they are part of a
+backup; their size and the two points are in `.storage`. They are delivered only
+through Silly Walks' own address, to people who are signed in and may read the
+floor, never through `/local` or `www`. Only admins add, fit or remove a
+picture. A floor plan shows how you live: keep it private and use an invented
+one when you post a screenshot.

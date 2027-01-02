@@ -170,8 +170,9 @@ is 0.
 plan; admins see it first, and [can change that](docs/setup.md#11-the-page).
 Every area is a room there; admins choose its
 [signals](docs/setup.md#12-rooms-without-a-presence-sensor).
-The card shows a floor live on a dashboard: add a card, pick **Silly Walks**.
+The card shows a floor live: add a card, pick **Silly Walks**.
 Its [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
+[Pictures](docs/setup.md#13-a-picture-behind-the-plan) can lie behind it.
 
 ![The card: a plan of an invented flat, a dot for each person, an occupied room in light blue.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 

@@ -3,6 +3,7 @@
 // chosen and removed, and the preparing of a file in the browser. A file is
 // drawn through an <img> (where no script of an SVG runs) into a canvas and sent
 // as PNG or JPEG; it is never read as text and never put into the document.
+import { createAlign } from './align.js';
 import { DEFAULT_PREFIX, hasPlan } from './house.js';
 import { symbol } from './icons.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -265,6 +266,7 @@ export function create(onNodes = () => {}, options = {}) {
   input.accept = TYPES.join(',');
   input.hidden = true;
 
+  const align = createAlign();
   const loadingText = element('p', 'small');
   const lostText = element('p', 'small');
 
@@ -531,7 +533,12 @@ export function create(onNodes = () => {}, options = {}) {
     }
     setText(format, texts.format);
     setChildren(box, [...shown, input]);
-    floorNodes = [box];
+    if (pictures?.day) {
+      align.update({ hass: context.hass, floorId, day: pictures.day, points: pictures.points });
+      floorNodes = [align.node, box];
+    } else {
+      floorNodes = [box];
+    }
 
     const text = message(texts);
     const icon = status?.kind === 'saved' || status?.kind === 'removed' ? 'check' : status?.kind === 'error' || status?.kind === 'problem' ? 'problem' : null;
@@ -570,6 +577,7 @@ export function create(onNodes = () => {}, options = {}) {
 
   function stop() {
     stopped = true;
+    align.stop();
     unsubscribe();
   }
 
