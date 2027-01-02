@@ -54,15 +54,21 @@ export function setText(node, text) {
   else node.textContent = text;
 }
 
+/** Set on the line of a press (press.js), which `setChildren` leaves where it is. */
+export const PRESS_ATTRIBUTE = 'data-press';
+
 /**
  * Makes `nodes` the children of `parent`, in this order. Only what is new, gone
  * or out of place is touched, so the focus stays where it is.
  */
 export function setChildren(parent, nodes) {
+  // The line of a press is put first by the frame, not by the tab: taking it out
+  // and back would drop the focus on *Undo* and make a screen reader read it again.
+  const kept = parent.firstChild?.hasAttribute?.(PRESS_ATTRIBUTE) && !nodes.includes(parent.firstChild) ? parent.firstChild : null;
   for (const child of [...parent.childNodes]) {
-    if (!nodes.includes(child)) child.remove();
+    if (child !== kept && !nodes.includes(child)) child.remove();
   }
-  let place = parent.firstChild;
+  let place = kept ? kept.nextSibling : parent.firstChild;
   for (const node of nodes) {
     if (node === place) place = place.nextSibling;
     else parent.insertBefore(node, place);

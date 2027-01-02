@@ -99,6 +99,10 @@ and is not used. Places that existed before keep working.
 
 ### Changed
 
+- **Devices of Silly Walks are marked as services.** Floors, rooms, places,
+  sensors, the home and people are not hardware, so Home Assistant and
+  integrations that watch devices no longer take every room for a real device.
+  Names, areas and entities stay the same; requires restart.
 - **The plan draws a place only where it lies in its room.** Places are set
   larger than their room on purpose, because sensors are inexact; they no
   longer stick out over the walls. A person counted in a room is drawn inside
@@ -138,6 +142,17 @@ and is not used. Places that existed before keep working.
 
 ### Fixed
 
+- **Two quick area switches no longer undo one another.** Pressing a second
+  switch while the first is still being saved or read back keeps both, and the
+  last save holds both; requires restart.
+- **Hidden floors and areas, repairs and room signals.** A floor that got a
+  plan after it was hidden shows its areas again and can be changed on the
+  areas page; an area switched off with *Show* no longer leaves its drawn room
+  on *Today*; a stuck signal in a room that a drawn room took over is a repair
+  for everybody who may read that floor, and repairs of hidden areas are
+  gone; a signal saved with 0 minutes no longer blocks every later save of
+  its room; a signal removed on the room page is offered under *Add a signal*
+  at once. *Requires restart.*
 - **Places:** someone unseen for more than 3 s no longer counts the time
   before the gap towards a place. Walking past a bed with a short dropout can
   no longer leave it occupied. *Requires restart.*

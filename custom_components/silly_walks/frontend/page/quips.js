@@ -12,6 +12,7 @@ export const TEXTS = {
     stuck: 'Groundhog Day',
     away: 'Ministry closed',
     holidays: "Where's Kevin?",
+    asleep: 'Good night, John-Boy',
   },
   de: {
     fine: 'Alle Gänge bewilligt',
@@ -19,6 +20,7 @@ export const TEXTS = {
     stuck: 'Und täglich grüsst das Murmeltier',
     away: 'Ministerium geschlossen',
     holidays: 'Ist Kevin dabei?',
+    asleep: 'Gute Nacht, John-Boy',
   },
 };
 

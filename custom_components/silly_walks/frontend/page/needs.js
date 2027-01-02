@@ -101,10 +101,14 @@ function repairRows(overview, texts, localize, severe, prefix) {
 
 function silentRows(overview, texts, cardTexts, nowMs) {
   const rows = [];
+  const counted = new Set();
   for (const floor of overview.floors ?? []) {
     const sensors = floor.sensors ?? [];
     const all = sensors.every(isSilent);
     for (const sensor of sensors) {
+      // The same sensor in two elements is one row: the first one wins.
+      if (counted.has(sensor.id)) continue;
+      counted.add(sensor.id);
       if (!isSilent(sensor)) continue;
       const where = fill(texts.silent_where, {
         floor: floor.name,

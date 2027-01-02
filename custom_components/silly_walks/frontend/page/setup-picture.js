@@ -1,4 +1,4 @@
-// Setup > "Picture of the floor", admins only (ADR-0013): the rows in Setup, the
+// Setup > "Picture of the floor", admins only (ADR-0013): the
 // sub page `setup/picture/<floor>` where the day and the night picture are
 // chosen and removed, and the preparing of a file in the browser. A file is
 // drawn through an <img> (where no script of an SVG runs) into a canvas and sent
@@ -14,6 +14,8 @@ export const TYPES = ['image/png', 'image/jpeg', 'image/svg+xml'];
 /** The most the browser takes, the longest side it draws and what the server takes (ADR-0013). */
 export const MAX_FILE = 20 * 1024 * 1024;
 export const MAX_SIDE = 4096;
+/** How long after a refused subscription the page waits before it asks again. */
+export const RETRY_MS = 5000;
 export const MAX_SEND = 5 * 1024 * 1024;
 
 export const TEXTS = {
@@ -204,45 +206,7 @@ function reasonOf(error) {
 }
 
 /**
- * The rows in Setup: one per floor with a plan. `{ nodes, update(context) }`;
- * `nodes` is empty for anybody but an admin and before the first message.
- */
-export function createRows() {
-  const rows = new Map();
-  const result = { nodes: [], update };
-  function update(context) {
-    const texts = textsOf(TEXTS, context.hass);
-    const floors = context.hass?.user?.is_admin === false ? [] : (context.overview?.floors ?? []).filter(hasPlan);
-    const seen = new Set();
-    for (const floor of floors) {
-      seen.add(floor.id);
-      if (!rows.has(floor.id)) {
-        const link = element('a', 'row');
-        const round = element('span', 'round');
-        round.appendChild(symbol('plan'));
-        const text = element('span', 'text');
-        const title = element('strong');
-        const detail = element('span', 'small');
-        text.append(title, detail);
-        const arrow = element('span', 'arrow');
-        arrow.appendChild(symbol('arrow'));
-        link.append(round, text, arrow);
-        rows.set(floor.id, { link, title, detail });
-      }
-      const row = rows.get(floor.id);
-      const href = `${context.prefix || DEFAULT_PREFIX}/setup/picture/${encodeURIComponent(floor.id)}`;
-      if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
-      setText(row.title, texts.row);
-      setText(row.detail, `${floor.name} · ${texts[pictureState(floor.picture)]}`);
-    }
-    for (const id of [...rows.keys()]) if (!seen.has(id)) rows.delete(id);
-    result.nodes = floors.map((floor) => rows.get(floor.id).link);
-  }
-  return result;
-}
-
-/**
- * The sub page. Same interface as `setup-areas.js`: `nodes` are the boxes
+ * The sub page. Same interface as `setup-floors.js`: `nodes` are the boxes
  * directly in the tab's .content, `onNodes` tells when they change.
  * `options.prepare` replaces `prepareFile` in tests.
  */
@@ -321,6 +285,7 @@ export function create(onNodes = () => {}, options = {}) {
   let busy = false;
   let asking = false;
   let lost = false;
+  let retryAfter = 0;
   let stopped = false;
   let hidden = false;
   let markKind = null;
@@ -359,15 +324,17 @@ export function create(onNodes = () => {}, options = {}) {
   function subscribe() {
     const hass = context?.hass;
     if (!hass?.connection || subscribed?.id === floorId) return;
+    // After a refusal the next update tries again, but not at every update of `hass`.
+    if (Date.now() < retryAfter) return;
     unsubscribe();
     pictures = null;
-    lost = false;
     const token = { id: floorId, unsub: null };
     subscribed = token;
     hass.connection
       .subscribeMessage(
         (received) => {
           if (subscribed !== token) return;
+          lost = false;
           pictures = received ?? { day: null, night: null, points: null };
           render();
         },
@@ -380,6 +347,9 @@ export function create(onNodes = () => {}, options = {}) {
         },
         () => {
           if (subscribed !== token) return;
+          // Forget the token, or the same floor could never be asked again.
+          subscribed = null;
+          retryAfter = Date.now() + RETRY_MS;
           lost = true;
           render();
         },
@@ -392,22 +362,26 @@ export function create(onNodes = () => {}, options = {}) {
     busy = true;
     asking = false;
     status = { kind: 'saving' };
+    // The floor this was started for: the answer is no news on another floor's page.
+    const started = floorId;
     render();
+    let result;
     try {
-      await action();
-      status = { kind: done };
+      await action(started);
+      result = { kind: done };
     } catch (error) {
-      status = error instanceof PictureProblem ? { kind: 'problem', reason: error.reason } : { kind: 'error', reason: reasonOf(error) };
+      result = error instanceof PictureProblem ? { kind: 'problem', reason: error.reason } : { kind: 'error', reason: reasonOf(error) };
     }
     busy = false;
+    if (floorId === started) status = result;
     if (!stopped) render();
   }
 
-  async function send(kind, file) {
+  async function send(kind, file, id) {
     const blob = await prepare(file);
     let response;
     try {
-      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(floorId)}/${kind}`, {
+      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(id)}/${kind}`, {
         method: 'POST',
         headers: { 'Content-Type': blob.type },
         body: blob,
@@ -418,10 +392,10 @@ export function create(onNodes = () => {}, options = {}) {
     if (!response.ok) throw new PictureProblem(await problemOf(response));
   }
 
-  async function erase() {
+  async function erase(id) {
     let response;
     try {
-      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(floorId)}`, { method: 'DELETE' });
+      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch {
       throw new PictureProblem('no_answer');
     }
@@ -456,7 +430,7 @@ export function create(onNodes = () => {}, options = {}) {
     const file = input.files?.[0];
     const kind = pending;
     pending = null;
-    if (file && kind) run(() => send(kind, file), 'saved').then(() => keepFocus(day.choose));
+    if (file && kind) run((id) => send(kind, file, id), 'saved').then(() => keepFocus(day.choose));
   });
   emptyChoose.addEventListener('click', () => choose('day'));
   day.choose.addEventListener('click', () => choose('day'));
@@ -503,7 +477,7 @@ export function create(onNodes = () => {}, options = {}) {
     const texts = textsOf(TEXTS, context.hass);
     const floor = (context.overview?.floors ?? []).find((one) => one.id === floorId && hasPlan(one));
     setText(heading, texts.title.replace('{floor}', floor?.name ?? ''));
-    arrow.setAttribute('href', `${context.prefix || DEFAULT_PREFIX}/setup`);
+    arrow.setAttribute('href', `${context.prefix || DEFAULT_PREFIX}/setup/floors${floorId ? `/${encodeURIComponent(floorId)}` : ''}`);
     arrow.setAttribute('aria-label', texts.back);
 
     let shown;
@@ -573,6 +547,8 @@ export function create(onNodes = () => {}, options = {}) {
       status = null;
       asking = false;
       pictures = null;
+      lost = false;
+      retryAfter = 0;
       unsubscribe();
     }
     if (floorId) subscribe();

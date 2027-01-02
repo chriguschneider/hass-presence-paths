@@ -12,6 +12,7 @@ import * as needs from './needs.js';
 import { withAnswer } from './press.js';
 import * as room from './room.js';
 import * as roomSetup from './room-setup.js';
+import { createOnPage } from './setup-rooms.js';
 import * as status from './status.js';
 import { createEmpty, setChildren } from './texts.js';
 
@@ -90,7 +91,12 @@ export function create() {
     const kind = id === HOME ? 'home' : wantsSetup(context) ? 'setup' : 'room';
     if (page?.id !== id || page.kind !== kind) {
       closePage();
-      const made = kind === 'home' ? home.create() : (kind === 'setup' ? roomSetup : room).create(id);
+      const made =
+        kind === 'home'
+          ? home.create()
+          : kind === 'setup'
+            ? roomSetup.create(id, { around: createOnPage() })
+            : room.create(id);
       page = { id, kind, part: made };
     }
     page.part.update(context);

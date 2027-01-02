@@ -86,9 +86,13 @@ export function needs(overview) {
   let silent = 0;
   let notLoaded = 0;
   let sensors = 0;
+  // A sensor of a drawn room in an outdoor area is in two elements: the first, the floor with the plan, wins.
+  const counted = new Set();
   for (const floor of overview?.floors ?? []) {
     if (!floor.loaded) notLoaded += 1;
     for (const sensor of floor.sensors ?? []) {
+      if (counted.has(sensor.id)) continue;
+      counted.add(sensor.id);
       sensors += 1;
       if (sensor.offline_since !== null && sensor.offline_since !== undefined) silent += 1;
     }
@@ -160,13 +164,11 @@ export function statusOf(overview, hass, since = null) {
   return { state: today.state, ...lines };
 }
 
-/** The expression beside the second line: `away` and `holidays` of the home, else `fine` when all is well. */
+/** The expression beside the second line: `away`, `holidays` and `asleep` of the home, else `fine` when all is well. */
 export function quipKind(overview, status, since = null) {
   if (since !== null && since !== undefined) return null;
   const home = homeStatus(overview);
-  if (home === 'away' || home === 'holidays') return home;
-  // Asleep has none (issue 188).
-  if (home === 'asleep') return null;
+  if (home === 'away' || home === 'holidays' || home === 'asleep') return home;
   return status.state === 'fine' && status.text !== null ? 'fine' : null;
 }
 

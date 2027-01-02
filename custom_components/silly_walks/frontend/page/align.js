@@ -10,6 +10,8 @@ import { setChildren, setText, textsOf } from './texts.js';
 export const COMMAND_ALIGN = 'silly_walks/picture/align';
 /** A tap on the plan within this many screen pixels of a room corner snaps to it. */
 export const SNAP_PX = 22;
+/** How long after a refused layout the box waits before it asks again. */
+export const RETRY_MS = 5000;
 
 export const TEXTS = {
   en: {
@@ -68,6 +70,19 @@ function element(tag, className) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   return node;
+}
+
+/**
+ * The revision of a picture from its address (`?v=`). The signature in the same
+ * address differs with every message, so only this tells another picture.
+ */
+export function revisionOf(url) {
+  if (typeof url !== 'string') return null;
+  try {
+    return new URL(url, 'http://localhost').searchParams.get('v');
+  } catch {
+    return null;
+  }
 }
 
 /** The corners of all boxes of all rooms, on the plan (y up). */
@@ -156,11 +171,15 @@ export function createAlign() {
   let floorId = null;
   let layout = null;
   let sub = null;
+  let refused = false;
+  let retryAfter = 0;
   let taps = [];
   let status = null;
   let busy = false;
   let stopped = false;
   let viewBox = null;
+  /** The revision `v` of the day picture's address, null without one. */
+  let revision = null;
   const cross = { picture: null, plan: null };
 
   const result = { node, update, stop };
@@ -180,6 +199,8 @@ export function createAlign() {
   function subscribe() {
     const hass = context?.hass;
     if (!hass?.connection || sub?.id === floorId) return;
+    // After a refusal the next update tries again, but not at every update of `hass`.
+    if (Date.now() < retryAfter) return;
     unsubscribe();
     layout = null;
     const token = { id: floorId, unsub: null, done: false };
@@ -202,6 +223,7 @@ export function createAlign() {
         (received) => {
           if (sub !== token || token.done || received?.type !== 'layout') return;
           layout = received;
+          refused = false;
           finish();
           render();
         },
@@ -213,8 +235,12 @@ export function createAlign() {
         else unsub();
       },
       () => {
-        // No layout, no plan: the box says so; asking again at every render would only repeat it.
-        if (sub === token) token.done = true;
+        // No layout, no plan: the box says so, and a later update asks again.
+        if (sub !== token) return;
+        sub = null;
+        refused = true;
+        retryAfter = Date.now() + RETRY_MS;
+        render();
       },
     );
   }
@@ -315,6 +341,10 @@ export function createAlign() {
     const children = [heading, help];
     if (!layout) {
       // Before the layout arrives nothing is drawn, and nothing claims there are no rooms.
+      if (refused) {
+        setText(lost, texts.no_answer);
+        children.push(lost);
+      }
       setChildren(node, children);
       return;
     }
@@ -341,19 +371,26 @@ export function createAlign() {
 
   async function send() {
     const points = pointsFrom(taps);
+    const started = floorId;
+    const picture = revision;
     busy = true;
     status = { kind: 'saving' };
     render();
+    let result;
     try {
-      await context.hass.callWS({ type: COMMAND_ALIGN, entry_id: floorId, points });
-      status = { kind: 'fits' };
+      await context.hass.callWS({ type: COMMAND_ALIGN, entry_id: started, points });
+      result = { kind: 'fits' };
     } catch (error) {
       const text = typeof error === 'string' ? error : String(error?.message ?? '').trim();
-      status = /too close/i.test(text) ? { kind: 'close' } : { kind: 'error', reason: text };
+      result = /too close/i.test(text) ? { kind: 'close' } : { kind: 'error', reason: text };
     }
-    // Saved or refused: the taps are done with, and a refusal can be repeated.
-    taps = [];
-    busy = false;
+    // Another floor or another picture meanwhile: the answer is no news there.
+    if (floorId === started && revision === picture) {
+      busy = false;
+      // Saved or refused: the taps are done with, and a refusal can be repeated.
+      taps = [];
+      status = result;
+    }
     if (!stopped) render();
   }
 
@@ -440,16 +477,29 @@ export function createAlign() {
     pic.frame.focus();
   });
 
+  function reset() {
+    // An answer still on its way is dropped when it comes (see `send`).
+    busy = false;
+    taps = [];
+    status = null;
+    cross.picture = null;
+    cross.plan = null;
+  }
+
   function update(next) {
     context = next;
+    const now = revisionOf(next.day?.url);
     if (next.floorId !== floorId) {
       floorId = next.floorId;
-      taps = [];
-      status = null;
-      cross.picture = null;
-      cross.plan = null;
+      refused = false;
+      retryAfter = 0;
+      reset();
       unsubscribe();
+    } else if (now !== revision) {
+      // Another day picture: the taps and the answer belong to the old one.
+      reset();
     }
+    revision = now;
     if (floorId) subscribe();
     render();
   }

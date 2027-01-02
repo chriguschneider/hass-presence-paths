@@ -6,6 +6,7 @@ tiny valid PNG. No real floor plan is in this repo.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import struct
@@ -420,6 +421,52 @@ async def test_removing_the_floor_leaves_no_file(
     assert key not in hass_storage
     # It was the last entry: the empty folders go as well.
     assert not (config_dir / "silly_walks").exists()
+
+
+async def test_an_upload_that_waited_for_the_removal_writes_nothing(
+    hass: HomeAssistant,
+    hass_storage,
+    entry: MockConfigEntry,
+    config_dir: Path,
+) -> None:
+    lock = pictures._locks(hass).setdefault(entry.entry_id, asyncio.Lock())
+    await lock.acquire()
+    remove = hass.async_create_task(
+        pictures.async_remove_entry(hass, entry.entry_id, True)
+    )
+    save = hass.async_create_task(
+        pictures.async_save_picture(hass, entry.entry_id, "day", png(8, 4))
+    )
+    await asyncio.sleep(0)
+    lock.release()
+    await remove
+    with pytest.raises(pictures.PictureError):
+        await save
+    assert not _folder(config_dir, entry.entry_id).exists()
+    assert pictures.storage_key(entry.entry_id) not in hass_storage
+
+
+async def test_a_closed_connection_leaves_no_listener(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    release = asyncio.Event()
+    real = pictures.async_load
+
+    async def slow(hass_: HomeAssistant, entry_id: str) -> None:
+        await release.wait()
+        await real(hass_, entry_id)
+
+    ws = await hass_ws_client(hass)
+    with patch.object(pictures, "async_load", slow):
+        await ws.send_json_auto_id(
+            {"type": pictures.COMMAND_PICTURE, "entry_id": entry.entry_id}
+        )
+        await asyncio.sleep(0.05)
+        await ws.close()
+        await asyncio.sleep(0.05)
+        release.set()
+        await hass.async_block_till_done()
+    assert pictures.signal(entry.entry_id) not in hass.data.get("dispatcher", {})
 
 
 async def test_removing_one_floor_keeps_the_folders_of_others(

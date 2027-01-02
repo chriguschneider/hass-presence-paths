@@ -15,6 +15,7 @@ export const TEXTS = {
     group_other: 'Other rooms',
     group_outdoors: 'Outdoors',
     occupied: 'Occupied',
+    asleep: 'Asleep',
     somebody_here: 'Somebody is here',
     empty: 'Empty',
     unknown: 'Unknown',
@@ -34,6 +35,7 @@ export const TEXTS = {
     group_other: 'Weitere Räume',
     group_outdoors: 'Draussen',
     occupied: 'Belegt',
+    asleep: 'Schläft',
     somebody_here: 'Jemand ist da',
     empty: 'Leer',
     unknown: 'Unbekannt',
@@ -57,6 +59,8 @@ export const TEXTS = {
  */
 export const CARD_STATES = {
   occupied: { className: 'room in', mark: { kind: 'ok', sign: 'person' }, word: 'occupied', since: true },
+  // Somebody whose room this is sleeps: the look of an occupied room, the moon in place of the person.
+  asleep: { className: 'room in', mark: { kind: 'ok', sign: 'night' }, word: 'asleep', since: false },
   empty: { className: 'room', mark: null, word: 'empty', since: true },
   silent: { className: 'room unknown-area', mark: { kind: 'notice', sign: 'notice' }, word: 'unknown', since: true },
   none: { className: 'room unknown-area', mark: null, word: 'no_sensor', since: false },
@@ -85,12 +89,13 @@ export function floorName(floor, hass) {
 }
 
 /**
- * The state of a card: `occupied` for true, `empty` for false, else never
+ * The state of a card: `asleep` when somebody whose room it is sleeps, `occupied` for true, `empty` for false, else never
  * empty (ADR-0004): `silent` when one of its sensors (objects with
  * `offline_since`) is silent, `none` when neither a sensor nor a signal sees
  * it, otherwise `unknown`.
  */
-export function cardState(occupied, sensors, signals = []) {
+export function cardState(occupied, sensors, signals = [], asleep = false) {
+  if (asleep === true) return 'asleep';
   if (occupied === true) return 'occupied';
   if (occupied === false) return 'empty';
   if (sensors.length === 0 && signals.length === 0) return 'none';
@@ -145,7 +150,7 @@ export function cardsOf(floor) {
   }
   return floor.rooms.map((room) => {
     const sensors = seeing(room.sensors ?? []);
-    const state = cardState(room.occupied, sensors, room.signals ?? []);
+    const state = cardState(room.occupied, sensors, room.signals ?? [], room.asleep === true);
     return {
       id: room.id,
       whole: false,

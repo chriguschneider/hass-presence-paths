@@ -191,6 +191,32 @@ describe('the box', () => {
     expect(ui.box.node.querySelector('.align-frame')).toBeNull();
   });
 
+  it('says so when the layout is refused and asks again later, not at every update', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hass = hassOf();
+      let refuse = true;
+      const answer = hass.connection.subscribeMessage.getMockImplementation();
+      hass.connection.subscribeMessage.mockImplementation((callback, payload) =>
+        refuse ? Promise.reject(new Error('no')) : answer(callback, payload),
+      );
+      const ui = open({ hass });
+      await flush();
+      expect(text(ui.box)).toContain('Home Assistant does not answer.');
+      ui.update();
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
+      refuse = false;
+      vi.setSystemTime(Date.now() + align.RETRY_MS + 1);
+      ui.update();
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2);
+      expect(ui.box.node.querySelector('.align-frame')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps only the layout: it stops listening and takes no other message', async () => {
     const hass = hassOf();
     open({ hass });
@@ -286,5 +312,54 @@ describe('the keyboard', () => {
     const ui = open();
     expect(ui.picture.tabIndex).toBe(0);
     expect(ui.plan.tabIndex).toBe(0);
+  });
+});
+
+describe('another floor or another picture', () => {
+  const DAY_2 = { ...DAY, url: '/api/silly_walks/picture/flat/day?v=2&authSig=z' };
+  const marks = (ui) => ui.box.node.querySelectorAll('.align-mark').length;
+
+  it('drops taps and crosses when the day picture is another one', () => {
+    const ui = open();
+    click(ui.picture, 100, 75);
+    click(ui.plan, 60, 340);
+    expect(marks(ui)).toBe(2);
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: DAY_2, points: null });
+    expect(marks(ui)).toBe(0);
+    expect(text(ui.box)).toContain('Tap point 1 on the picture.');
+  });
+
+  it('keeps the taps when only the signature is new', () => {
+    const ui = open();
+    click(ui.picture, 100, 75);
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: { ...DAY, url: '/api/silly_walks/picture/flat/day?v=1&authSig=other' }, points: null });
+    expect(marks(ui)).toBe(1);
+  });
+
+  it('drops the "fits" line when another picture comes', async () => {
+    const ui = open();
+    await tapAll(ui);
+    expect(text(ui.box)).toContain('Saved: both points fit');
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: DAY_2, points: null });
+    expect(text(ui.box)).not.toContain('both points fit');
+  });
+
+  it('writes no answer into the view of another floor', async () => {
+    let finish;
+    const callWS = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    const ui = open({ hass: hassOf({ callWS }) });
+    await tapAll(ui);
+    expect(callWS.mock.calls[0][0].entry_id).toBe('flat');
+    ui.box.update({ hass: ui.hass, floorId: 'other', day: { ...DAY, url: '/api/silly_walks/picture/other/day?v=1&authSig=q' }, points: null });
+    click(ui.picture, 100, 75);
+    finish();
+    await flush();
+    expect(text(ui.box)).not.toContain('both points fit');
+    expect(marks(ui)).toBe(1);
+  });
+
+  it('reads the revision from the address', () => {
+    expect(align.revisionOf(DAY.url)).toBe('1');
+    expect(align.revisionOf(null)).toBe(null);
   });
 });

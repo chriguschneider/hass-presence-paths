@@ -82,6 +82,52 @@ async def test_order_of_the_devices(
     assert _parent(hass, entry, "free") == entry.entry_id
 
 
+async def test_every_device_is_a_service(
+    hass: HomeAssistant, mock_upstream: FakeUpstream
+) -> None:
+    entry = floor(
+        hass,
+        *_rooms(),
+        place("desk", "Desk", **{CONF_BOX: _box(1.0, 1.0, 2.0, 2.0)}),
+        sensor("one", "One", **_at(1.0, 1.0, **{CONF_ROOMS: ["den"]})),
+    )
+    await _setup(hass, entry)
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert len(devices) == 5
+    assert all(d.entry_type is dr.DeviceEntryType.SERVICE for d in devices)
+
+
+async def test_a_device_stored_without_entry_type_gets_it(
+    hass: HomeAssistant, mock_upstream: FakeUpstream
+) -> None:
+    entry = floor(
+        hass,
+        *_rooms(),
+        place("desk", "Desk", **{CONF_BOX: _box(1.0, 1.0, 2.0, 2.0)}),
+    )
+    entry.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    old = {}
+    for subject_id, name in (
+        (entry.entry_id, "Top floor"),
+        ("den", "Den"),
+        ("desk", "Desk"),
+    ):
+        created = registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, subject_id)},
+            name=name,
+        )
+        assert created.entry_type is None
+        old[subject_id] = created.id
+    await _setup(hass, entry)
+    for subject_id, device_id in old.items():
+        device = _device(hass, entry, subject_id)
+        assert device.id == device_id
+        assert device.entry_type is dr.DeviceEntryType.SERVICE
+    assert _device(hass, entry, "desk").name == "Desk"
+
+
 async def test_a_removed_room_moves_its_devices_to_the_floor(
     hass: HomeAssistant, mock_upstream: FakeUpstream
 ) -> None:

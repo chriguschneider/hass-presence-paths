@@ -18,7 +18,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -79,6 +79,7 @@ class _HomeEntity(HouseholdEntity):
             identifiers={(DOMAIN, entry_id)},
             translation_key=HOME_DEVICE_KEY,
             model=MODEL_HOME,
+            entry_type=DeviceEntryType.SERVICE,
         )
 
 
@@ -94,7 +95,10 @@ class PersonStatusSensor(HouseholdEntity, SensorEntity):
         super().__init__(coordinator, KEY_STATUS, subentry_id)
         self._person_id = subentry_id
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, subentry_id)}, name=title, model=MODEL_PERSON
+            identifiers={(DOMAIN, subentry_id)},
+            name=title,
+            model=MODEL_PERSON,
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     def _view(self) -> PersonView | None:
@@ -197,7 +201,10 @@ class PersonAsleepSwitch(HouseholdEntity, SwitchEntity):
         super().__init__(coordinator, KEY_ASLEEP, subentry_id)
         self._person_id = subentry_id
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, subentry_id)}, name=title, model=MODEL_PERSON
+            identifiers={(DOMAIN, subentry_id)},
+            name=title,
+            model=MODEL_PERSON,
+            entry_type=DeviceEntryType.SERVICE,
         )
 
     def _view(self) -> PersonView | None:

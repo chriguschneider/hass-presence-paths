@@ -25,6 +25,7 @@ export const TEXTS = {
     person_leaving: 'Gone for a moment, still counts as at home',
     person_away: 'Home Assistant says away',
     person_asleep: 'The sleep signal is on',
+    asleep_signs: 'In bed, and a sign of their own',
     by_hand: 'Set by hand',
     no_data: 'No data from Home Assistant',
     home_somebody: '{name} came home',
@@ -57,6 +58,7 @@ export const TEXTS = {
     person_leaving: 'Kurz weg, zählt noch als zu Hause',
     person_away: 'Laut Home Assistant weg',
     person_asleep: 'Das Schlaf-Zeichen ist an',
+    asleep_signs: 'Im Bett, und ein eigenes Zeichen',
     by_hand: 'Von Hand gesetzt',
     no_data: 'Keine Daten aus Home Assistant',
     home_somebody: '{name} kam heim',
@@ -114,6 +116,11 @@ export function personReason(person, hass) {
   const reason = person?.reason;
   if (!PERSON_REASONS.includes(reason)) return '';
   if (reason === 'home' && person.can_stay_behind === true) return texts.person_home_behind;
+  if (reason === 'asleep' && person.sleep_mode === 'signs') {
+    // The rule knows why (sleep/rule.py SleepReason); anything else keeps the plain line.
+    if (person.sleep?.reason === 'signs') return texts.asleep_signs;
+    if (person.sleep?.reason === 'by_hand') return texts.by_hand;
+  }
   return texts[reason === 'by_hand' || reason === 'no_data' ? reason : `person_${reason}`];
 }
 

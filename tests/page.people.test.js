@@ -174,19 +174,47 @@ describe('the page of a person', () => {
   });
 
   it.each([
-    [true, 'Sleep signal: on', 'Schlaf-Zeichen: an'],
-    [false, 'Sleep signal: off', 'Schlaf-Zeichen: aus'],
-    [null, 'Sleep signal: no data', 'Schlaf-Zeichen: keine Daten'],
-  ])('has a row for the sleep signal %s', (value, en, de) => {
-    const overview = overviewOf([{ ...ALEX, sleeping: value }]);
+    [true, 'Sleep switch or schedule: on', 'Schlaf-Schalter oder Plan: an'],
+    [false, 'Sleep switch or schedule: off', 'Schlaf-Schalter oder Plan: aus'],
+    [null, 'Sleep switch or schedule: no data', 'Schlaf-Schalter oder Plan: keine Daten'],
+  ])('has a row for the sleep switch %s', (value, en, de) => {
+    const overview = overviewOf([{ ...ALEX, sleep_mode: 'entity', sleeping: value }]);
     expect(rowsOf(page('p1', overview, EN).wrap)).toContain(en);
     document.body.replaceChildren();
     expect(rowsOf(page('p1', overview, DE).wrap)).toContain(de);
   });
 
-  it('has no row for a sleep signal that is not set up', () => {
-    const overview = overviewOf([{ ...ALEX, has_sleep: false }]);
-    expect(rowsOf(page('p1', overview).wrap).some((text) => text.startsWith('Sleep signal'))).toBe(false);
+  it('says that sleep is not recognised, and shows no sleep row', () => {
+    const overview = overviewOf([{ ...ALEX, has_sleep: false, sleep_mode: 'none' }]);
+    const rows = rowsOf(page('p1', overview).wrap);
+    expect(rows).toContain('Sleep is not recognised for this person.');
+    expect(rows.some((text) => text.startsWith('Sleep switch'))).toBe(false);
+    document.body.replaceChildren();
+    expect(rowsOf(page('p1', overview, DE).wrap)).toContain('Schlaf wird für diese Person nicht erkannt.');
+  });
+
+  it.each([
+    [true, 0, 'Bed: occupied', 'Bett: belegt', 'Against it: nothing', 'Dagegen: nichts'],
+    [false, 2, 'Bed: empty', 'Bett: leer', 'Against it: 2 on', 'Dagegen: 2 an'],
+    [null, 1, 'Bed: no data', 'Bett: keine Daten', 'Against it: 1 on', 'Dagegen: 1 an'],
+  ])('has the rows of signs: bed %s, %s against', (bed, against, bedEn, bedDe, againstEn, againstDe) => {
+    const sleep = { reason: 'signs', since: null, bed, signs_on: 1, signs: 3, against_on: against };
+    const overview = overviewOf([{ ...ROBIN, sleep_mode: 'signs', sleep }]);
+    const en = rowsOf(page('p2', overview, EN).wrap);
+    expect(en).toEqual(expect.arrayContaining([bedEn, 'Signs: 1 of 3 on', againstEn]));
+    expect(en.some((text) => text.startsWith('Sleep switch'))).toBe(false);
+    document.body.replaceChildren();
+    expect(rowsOf(page('p2', overview, DE).wrap)).toEqual(expect.arrayContaining([bedDe, 'Zeichen: 1 von 3 an', againstDe]));
+  });
+
+  it('changes the rows with the mode and keeps the page nodes', () => {
+    const signs = { ...ROBIN, sleep_mode: 'signs', sleep: { reason: 'signs', bed: true, signs_on: 1, signs: 2, against_on: 0 } };
+    const { part, wrap } = page('p2', overviewOf([signs]));
+    const nodes = [...wrap.querySelectorAll('.box')];
+    const box = part.nodes.find((node) => node.querySelector?.('.row'));
+    part.update({ overview: overviewOf([{ ...signs, sleep_mode: 'entity', sleep: null }]), hass: DE, prefix: '/silly_walks', now: NOW });
+    expect(part.nodes.filter((node) => node.classList?.contains('box'))).toEqual(nodes);
+    expect(box).toBeDefined();
   });
 
   it('has the row "by hand" only for that reason', () => {

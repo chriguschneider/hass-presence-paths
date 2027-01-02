@@ -5,9 +5,13 @@
 import { DEFAULT_PREFIX, floorName } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
-import * as areaSetup from './setup-areas.js';
+import * as floorsSetup from './setup-floors.js';
 import * as household from './setup-household.js';
 import * as pictureSetup from './setup-picture.js';
+import * as roomsSetup from './setup-rooms.js';
+import { isDetector } from './setup-rooms.js';
+import * as stepsSetup from './setup-steps.js';
+import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** The panel settings are stored by Home Assistant under this address. */
@@ -15,7 +19,7 @@ export const PANEL = 'silly_walks';
 /** The command that saves whether the page keeps to plain words (admins only). */
 export const COMMAND_PAGE_SAVE = 'silly_walks/page/save';
 /** The integration's page, where floors, rooms and sensors are set up. */
-export const FORMS_PATH = '/config/integrations/integration/silly_walks';
+export const FORMS_PATH = floorsSetup.FORMS_PATH;
 /** A new element made this long after a save shows "Saved" again. */
 export const SAVED_HOLD_MS = 10000;
 
@@ -37,14 +41,10 @@ export const TEXTS = {
     sensors_silent: '{count} silent: {floors}',
     page: 'This page',
     sidebar: 'Show in the sidebar',
-    who: 'Who sees this page',
-    admins: 'Admins',
-    everybody: 'Everybody',
     saving: 'Saving',
     saved: 'Saved',
     not_saved: 'Not saved.',
     no_answer: 'Home Assistant does not answer.',
-    help_everybody: '"Everybody" shows the floors a user may read anyway. Changing something stays with admins.',
     help_sidebar: 'Without the sidebar the page stays at /silly_walks, for example for a link on a dashboard.',
     help_hide: 'Everybody can hide the page for themselves by editing their own sidebar.',
     humour: 'I have no sense of humour',
@@ -69,15 +69,10 @@ export const TEXTS = {
     sensors_silent: '{count} still: {floors}',
     page: 'Diese Seite',
     sidebar: 'In der Seitenleiste zeigen',
-    who: 'Wer sieht diese Seite',
-    admins: 'Admins',
-    everybody: 'Alle',
     saving: 'Speichert',
     saved: 'Gespeichert',
     not_saved: 'Nicht gespeichert.',
     no_answer: 'Home Assistant antwortet nicht.',
-    help_everybody:
-      '«Alle» zeigt die Stockwerke, die ein Benutzer ohnehin lesen darf. Etwas ändern bleibt den Admins vorbehalten.',
     help_sidebar: 'Ohne Seitenleiste bleibt die Seite unter /silly_walks, zum Beispiel für einen Link auf einem Dashboard.',
     help_hide: 'Alle können die Seite für sich ausblenden, indem sie ihre eigene Seitenleiste bearbeiten.',
     humour: 'Ich verstehe keinen Humor',
@@ -87,15 +82,7 @@ export const TEXTS = {
   },
 };
 
-const DETECTOR_CLASSES = ['motion', 'occupancy', 'presence', 'moving'];
-
-/**
- * Whether a signal of the overview is a detector: the same rule as the engine's
- * `kind_of` (engine/signals.py), from its domain and device class.
- */
-export function isDetector(signal) {
-  return signal?.detector === true || (signal?.domain === 'binary_sensor' && DETECTOR_CLASSES.includes(signal?.device_class));
-}
+export { isDetector };
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
 const many = (texts, name, count) => fill(count === 1 ? (texts[`${name}_one`] ?? texts[name]) : texts[name], { count });
@@ -129,14 +116,14 @@ export function floorsLine(overview, texts) {
 export const AREAS = [
   {
     id: 'rooms',
-    path: 'areas',
+    path: 'rooms',
     icon: 'sofa',
     title: (texts) => texts.rooms,
     detail: (texts, overview) => roomsLine(overview, texts),
   },
   {
     id: 'floors',
-    href: FORMS_PATH,
+    path: 'floors',
     icon: 'plan',
     title: (texts) => texts.floors,
     detail: (texts, overview) => floorsLine(overview, texts),
@@ -194,7 +181,6 @@ function reasonOf(error) {
 
 function createAreas() {
   const node = element('section', 'box');
-  const pictureRows = pictureSetup.createRows();
   const heading = element('h2');
   const rows = AREAS.map((area) => {
     const link = element('a', 'row');
@@ -210,7 +196,7 @@ function createAreas() {
     link.append(round, text, arrow);
     return { area, link, title, detail };
   });
-  const place = () => setChildren(node, [heading, ...rows.map((row) => row.link), ...pictureRows.nodes]);
+  const place = () => setChildren(node, [heading, ...rows.map((row) => row.link)]);
   place();
   return {
     node,
@@ -221,7 +207,6 @@ function createAreas() {
     update(context) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.areas);
-      pictureRows.update(context);
       place();
       for (const row of rows) {
         if (row.area.path) {
@@ -280,7 +265,7 @@ function createConnections() {
   };
 }
 
-function createPage(getContext) {
+function createPage(getContext, viewersRow) {
   const node = element('section', 'box third');
   const heading = element('h2');
 
@@ -292,28 +277,7 @@ function createPage(getContext) {
   sidebar.addEventListener('change', () => getContext().change('show_in_sidebar', sidebar.checked));
   sidebarRow.append(sidebarText, sidebar);
 
-  const whoRow = element('fieldset', 'row wrapping');
-  const legend = element('legend', 'sr-only');
-  const whoText = element('span', 'text');
-  whoText.setAttribute('aria-hidden', 'true');
-  const group = element('div', 'choice');
-  const choices = [
-    { value: true, key: 'admins' },
-    { value: false, key: 'everybody' },
-  ].map((choice) => {
-    const label = element('label');
-    const input = element('input');
-    input.type = 'radio';
-    input.name = 'require_admin';
-    input.addEventListener('change', () => {
-      if (input.checked) getContext().change('require_admin', choice.value);
-    });
-    const span = element('span');
-    label.append(input, span);
-    return { ...choice, label, input, span };
-  });
-  group.append(...choices.map((choice) => choice.label));
-  whoRow.append(legend, whoText, group);
+  const whoRow = viewersRow;
 
   // "I have no sense of humour": on means plain words only, the joke locked away.
   const humourRow = element('label', 'row toggle');
@@ -335,7 +299,7 @@ function createPage(getContext) {
   const mark = element('span');
   const lineText = element('span');
 
-  const help = [element('p', 'small'), element('p', 'small'), element('p', 'small')];
+  const help = [element('p', 'small'), element('p', 'small')];
   const helps = element('div', 'stack');
   helps.append(...help);
   node.append(heading, sidebarRow, whoRow, humourRow, line, helps);
@@ -371,14 +335,9 @@ function createPage(getContext) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.page);
       setText(sidebarText, texts.sidebar);
-      setText(legend, texts.who);
-      setText(whoText, texts.who);
-      for (const choice of choices) setText(choice.span, texts[choice.key]);
       sidebar.checked = view.sidebar;
-      for (const choice of choices) choice.input.checked = view.requireAdmin === choice.value;
       const busy = view.saving || !view.known;
       sidebar.disabled = busy;
-      for (const choice of choices) choice.input.disabled = busy;
       // Not disabled while it saves: a disabled switch would lose the focus.
       setText(humourTitle, texts.humour);
       setText(humourHelp, texts.humour_help);
@@ -401,9 +360,8 @@ function createPage(getContext) {
       setChildren(line, message ? [mark, lineText] : []);
       const lineClass = status?.kind === 'error' ? 'answer problem' : 'answer';
       if (line.className !== lineClass) line.className = lineClass;
-      setText(help[0], texts.help_everybody);
-      setText(help[1], texts.help_sidebar);
-      setText(help[2], texts.help_hide);
+      setText(help[0], texts.help_sidebar);
+      setText(help[1], texts.help_hide);
     },
   };
 }
@@ -426,38 +384,75 @@ export function create() {
   let saving = false;
   let stopped = false;
 
-  const page = createPage(() => ({ change }));
+  const viewersRow = viewersSetup.createRow();
+  const page = createPage(() => ({ change }), viewersRow.node);
   let inAreas = false;
   let inPicture = false;
+  let inFloors = false;
+  let inViewers = false;
+  let inSteps = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
-  const sub = areaSetup.create(place);
+  const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
   const people = household.create(place);
   let inHousehold = null;
+  const floors = floorsSetup.create(place);
+  const viewers = viewersSetup.create(place);
+  // What Home Assistant saved may turn the tab into the steps: draw again.
+  const steps = stepsSetup.create(place, () => render());
   function place() {
+    const overview = steps.ways.hidden ? [column, page.node] : [steps.ways, column, page.node];
     setChildren(
       node,
-      inAreas ? sub.nodes : inPicture ? picture.nodes : inHousehold ? people.nodes : [column, page.node],
+      inAreas ? sub.nodes : inFloors ? floors.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inHousehold ? people.nodes : inSteps ? steps.nodes : overview,
     );
   }
   place();
 
   function render() {
     if (!context) return;
-    inAreas = context.path?.[0] === 'areas';
+    inAreas = context.path?.[0] === 'rooms';
     inPicture = context.path?.[0] === 'picture';
+    inFloors = context.path?.[0] === 'floors' || context.path?.[0] === 'areas';
+    const wasViewers = inViewers;
+    inViewers = context.path?.[0] === 'viewers';
     const before = inHousehold;
     inHousehold = ['people', 'house'].includes(context.path?.[0]) ? context.path[0] : null;
+    const elsewhere = inAreas || inFloors || inPicture || inViewers || inHousehold !== null;
+    const admin = context.hass?.user?.is_admin !== false;
+    if (admin) steps.prepare(context);
+    inSteps = admin && !elsewhere && steps.wants(context);
+    // The choice is the first child of the overview, for admins.
+    steps.ways.hidden = !admin;
+    if (admin && !inSteps && !elsewhere) steps.updateWays(context, 'overview');
     place();
+    if (!inHousehold) people.idle();
+    if (inSteps) {
+      steps.update(context);
+      return;
+    }
+    if (inViewers) {
+      viewers.update(context);
+      return;
+    }
+    if (wasViewers) {
+      // Back from the list: the row says who is switched off now, and has the focus.
+      viewers.leave();
+      viewersRow.reload(context);
+      viewersRow.focus();
+    }
     if (inHousehold) {
       people.update(context);
       return;
     }
-    people.idle();
     if (before) areas.focusRow(before);
     if (inAreas) {
       sub.update(context);
+      return;
+    }
+    if (inFloors) {
+      floors.update(context);
       return;
     }
     if (inPicture) {
@@ -470,13 +465,13 @@ export function create() {
     const pick = (key, fallback) => (key in chosen ? chosen[key] : (panel?.[key] ?? fallback));
     if (chosenPlain !== null && !saving && (context.overview?.plain === true) === chosenPlain) chosenPlain = null;
     areas.update(context);
+    viewersRow.update(context);
     connections.update(context);
     page.update(context, {
       known: Boolean(panel),
       saving,
       status,
       sidebar: pick('show_in_sidebar', true) === true,
-      requireAdmin: pick('require_admin', true) === true,
       plain: chosenPlain ?? context.overview?.plain === true,
     });
   }
@@ -542,6 +537,10 @@ export function create() {
       sub.stop();
       picture.stop();
       people.stop();
+      floors.stop();
+      viewers.stop();
+      viewersRow.stop();
+      steps.stop();
     },
   };
 }

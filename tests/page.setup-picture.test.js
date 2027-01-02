@@ -76,45 +76,24 @@ function choose(host, label, file) {
   input.dispatchEvent(new Event('change'));
 }
 
-describe('the rows in Setup', () => {
+describe('pictureState', () => {
   it.each([
     [null, 'none'],
-    [{ night: false, night_fits: false, aligned: false }, 'not fitted yet'],
+    [{ night: false, night_fits: false, aligned: false }, 'unfitted'],
     [{ night: false, night_fits: false, aligned: true }, 'day'],
-    [{ night: true, night_fits: true, aligned: true }, 'day and night'],
+    [{ night: true, night_fits: true, aligned: true }, 'day_night'],
     [{ night: true, night_fits: false, aligned: true }, 'day'],
   ])('says %j as "%s"', (state, word) => {
-    const rows = picture.createRows();
-    rows.update({ hass: hassOf(), overview: overviewOf(withPicture('flat', state)), prefix: '/silly-walks' });
-    expect(rows.nodes).toHaveLength(1);
-    expect(rows.nodes[0].getAttribute('href')).toBe('/silly-walks/setup/picture/flat');
-    expect(rows.nodes[0].querySelector('strong').textContent).toBe('Picture of the floor');
-    expect(rows.nodes[0].querySelector('.small').textContent).toBe(`flat · ${word}`);
+    expect(picture.pictureState(state)).toBe(word);
   });
+});
 
-  it('speaks German', () => {
-    const rows = picture.createRows();
-    rows.update({ hass: hassOf({ language: 'de' }), overview: overviewOf(withPicture('flat', null)), prefix: '' });
-    expect(rows.nodes[0].querySelector('strong').textContent).toBe('Bild des Stockwerks');
-    expect(rows.nodes[0].querySelector('.small').textContent).toBe('flat · keins');
-  });
-
-  it('has a row only for a floor with a plan, and none for anybody but an admin', () => {
-    const rows = picture.createRows();
-    const group = { ...floor('group'), plan: false };
-    rows.update({ hass: hassOf(), overview: overviewOf(group, withPicture('flat', null)) });
-    expect(rows.nodes).toHaveLength(1);
-    rows.update({ hass: hassOf({ admin: false }), overview: overviewOf(withPicture('flat', null)) });
-    expect(rows.nodes).toHaveLength(0);
-    rows.update({ hass: hassOf(), overview: null });
-    expect(rows.nodes).toHaveLength(0);
-  });
-
+describe('the sub page in the Setup tab', () => {
   it('stands in the Setup tab and opens the sub page there', () => {
     const tab = setup.create();
     document.body.appendChild(tab.node);
     const hass = hassOf();
-    tab.update({ hass, overview: overviewOf(withPicture('flat', null)), data: null, path: [], narrow: false });
+    tab.update({ hass, overview: overviewOf(withPicture('flat', null)), data: null, path: ['floors', 'flat'], narrow: false });
     expect(tab.node.querySelector('a.row[href$="/setup/picture/flat"]')).not.toBeNull();
     tab.update({ hass, overview: overviewOf(withPicture('flat', null)), data: null, path: ['picture', 'flat'], narrow: false });
     expect(tab.node.querySelector('.way-back h2').textContent).toBe('Picture of the floor · flat');
@@ -127,7 +106,7 @@ describe('the sub page', () => {
   it('has the way back, the title and a loading line before the first message', () => {
     const { host } = openSub(hassOf());
     expect(host.querySelector('.way-back h2').textContent).toBe('Picture of the floor · flat');
-    expect(host.querySelector('.way-back a').getAttribute('href')).toBe('/silly-walks/setup');
+    expect(host.querySelector('.way-back a').getAttribute('href')).toBe('/silly-walks/setup/floors/flat');
     expect(host.textContent).toContain('Loading');
   });
 
@@ -192,6 +171,32 @@ describe('the sub page', () => {
   it('says so for a floor that is not there and for a lost connection', () => {
     const { host } = openSub(hassOf(), { overview: overviewOf(withPicture('other', null)) });
     expect(host.textContent).toContain('This floor does not exist');
+  });
+
+  it('asks again after a refused subscription, but not at every update', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hass = hassOf();
+      let refuse = true;
+      const answer = hass.connection.subscribeMessage.getMockImplementation();
+      hass.connection.subscribeMessage.mockImplementation((callback, payload) =>
+        refuse ? Promise.reject(new Error('no')) : answer(callback, payload),
+      );
+      const { sub, host, show, context } = openSub(hass);
+      await flush();
+      show();
+      expect(host.textContent).toContain('Home Assistant does not answer.');
+      sub.update(context);
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
+      refuse = false;
+      vi.setSystemTime(Date.now() + picture.RETRY_MS + 1);
+      sub.update(context);
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows nothing to anybody but an admin', () => {
@@ -411,5 +416,22 @@ describe('preparing a file', () => {
     const text = vi.spyOn(file, 'text');
     await picture.prepareFile(file, deps);
     expect(text).not.toHaveBeenCalled();
+  });
+});
+
+describe('another floor while it works', () => {
+  it('uploads to the floor it was started for and says nothing on the new one', async () => {
+    let release;
+    const prepare = () => new Promise((resolve) => (release = () => resolve(new Blob(['x'], { type: 'image/png' }))));
+    const hass = hassOf({ sent: { day: null, night: null, points: null } });
+    const overview = overviewOf(withPicture('flat', null), withPicture('attic', null));
+    const { sub, host, show, context } = openSub(hass, { overview, prepare });
+    choose(host, 'Choose a picture', fileOf('a.png', 'image/png'));
+    sub.update({ ...context, path: ['picture', 'attic'] });
+    show();
+    release();
+    await flush();
+    expect(hass.fetchWithAuth.mock.calls[0][0]).toBe('/api/silly_walks/picture/flat/day');
+    expect(host.querySelector('[role="status"]').textContent).toBe('');
   });
 });

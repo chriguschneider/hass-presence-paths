@@ -244,6 +244,21 @@ def _locks(hass: HomeAssistant) -> dict[str, asyncio.Lock]:
     return hass.data.setdefault(f"{DOMAIN}_picture_locks", {})
 
 
+def _removed(hass: HomeAssistant) -> set[str]:
+    """Floors whose removal has begun; a write that waited for the lock stops."""
+    return hass.data.setdefault(f"{DOMAIN}_picture_removed", set())
+
+
+def _check_present(hass: HomeAssistant, entry_id: str) -> None:
+    """Inside the floor's lock: a floor that is going or gone takes no write, or
+    its folder and store would be written again after the removal."""
+    if (
+        entry_id in _removed(hass)
+        or hass.config_entries.async_get_entry(entry_id) is None
+    ):
+        raise PictureError(404, "The floor has no picture")
+
+
 def _floor(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
     """The floor entry with this id; looked up before any path is built."""
     entry = hass.config_entries.async_get_entry(entry_id)
@@ -286,6 +301,7 @@ async def async_save_picture(
     picture_kind, width, height = check_picture(data)
     meta: dict[str, Any] = {"type": picture_kind, "width": width, "height": height}
     async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
+        _check_present(hass, entry_id)
         stored = dict(await _load(hass, entry_id))
         revision = int(stored.get("revision", 0))
         day = stored.get(DAY)
@@ -315,6 +331,7 @@ async def async_delete_pictures(hass: HomeAssistant, entry_id: str) -> None:
     """Remove both pictures and the points; the revision goes on counting, so a
     browser never shows a cached picture for a new one."""
     async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
+        _check_present(hass, entry_id)
         revision = int((await _load(hass, entry_id)).get("revision", 0))
         await hass.async_add_executor_job(_remove_folder, _folder(hass, entry_id))
         await _save(hass, entry_id, {"revision": revision + 1})
@@ -324,10 +341,12 @@ async def async_delete_pictures(hass: HomeAssistant, entry_id: str) -> None:
 async def async_remove_entry(hass: HomeAssistant, entry_id: str, last: bool) -> None:
     """A floor is gone: its folder and store go; with the last entry, the
     empty folders above."""
-    await hass.async_add_executor_job(_remove_folder, _folder(hass, entry_id))
-    await picture_store(hass, entry_id).async_remove()
-    hass.data[f"{DOMAIN}_picture_stores"].pop(entry_id, None)
-    _cache(hass).pop(entry_id, None)
+    _removed(hass).add(entry_id)
+    async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
+        await hass.async_add_executor_job(_remove_folder, _folder(hass, entry_id))
+        await picture_store(hass, entry_id).async_remove()
+        hass.data.get(f"{DOMAIN}_picture_stores", {}).pop(entry_id, None)
+        _cache(hass).pop(entry_id, None)
     _locks(hass).pop(entry_id, None)
     if last:
         await async_remove_empty_folders(hass)
@@ -500,6 +519,7 @@ def check_points(points: Any, width: int, height: int) -> list[dict[str, list[fl
 async def async_save_points(hass: HomeAssistant, entry_id: str, points: Any) -> None:
     """Keep the two points; no reload, only the signal. Raises PictureError."""
     async with _locks(hass).setdefault(entry_id, asyncio.Lock()):
+        _check_present(hass, entry_id)
         stored = dict(await _load(hass, entry_id))
         day = stored.get(DAY)
         if day is None:
@@ -546,10 +566,12 @@ async def ws_picture(
     if entry is None:
         return
     entry_id = entry.entry_id
-    await async_load(hass, entry_id)
+    ready = False
 
     @callback
     def send() -> None:
+        if not ready:
+            return
         # The floor may be gone and the right may have gone since the start.
         if hass.config_entries.async_get_entry(entry_id) is None:
             return
@@ -585,7 +607,11 @@ async def ws_picture(
             unsubs.pop()()
 
     # Closing the connection calls every unsubscribe in `subscriptions`.
+    # Registered before the first await: a connection that closes while the
+    # store is read must still remove the listeners.
     connection.subscriptions[msg_id] = unsubscribe
+    await async_load(hass, entry_id)
+    ready = True
     connection.send_result(msg_id)
     send()
 

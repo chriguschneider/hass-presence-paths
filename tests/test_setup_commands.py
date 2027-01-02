@@ -16,17 +16,24 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.silly_walks.config_flow import async_ensure_rooms_entry
 from custom_components.silly_walks.const import (
+    CONF_ENTRY_TYPE,
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
+    CONF_PERSON,
     CONF_PLAIN,
     CONF_SIGNALS,
     DOMAIN,
+    ENTRY_HOUSEHOLD,
+    HOUSEHOLD_UNIQUE_ID,
     ROOMS_UNIQUE_ID,
+    SUBENTRY_PERSON,
     SUBENTRY_SIGNAL_ROOM,
 )
 from custom_components.silly_walks.engine.signals import SIGNALS_MAX
+from custom_components.silly_walks.pictures import DAY
 
 from .test_coordinator import _setup
 from .test_model import _box, floor, room, sensor
@@ -37,6 +44,8 @@ AREAS = f"{DOMAIN}/areas"
 AREAS_SAVE = f"{DOMAIN}/areas/save"
 TAKE = f"{DOMAIN}/areas/take_detectors"
 PAGE_SAVE = f"{DOMAIN}/page/save"
+PROGRESS = f"{DOMAIN}/setup/progress"
+PROGRESS_SAVE = f"{DOMAIN}/setup/progress/save"
 
 ALL = (
     {"type": ROOM, "area_id": "x"},
@@ -50,6 +59,8 @@ ALL = (
     },
     {"type": TAKE},
     {"type": PAGE_SAVE, "plain": True},
+    {"type": PROGRESS},
+    {"type": PROGRESS_SAVE, "step": 2, "left_out": [], "done": False},
 )
 
 
@@ -285,7 +296,8 @@ async def test_room_save_then_read(hass: HomeAssistant, hass_ws_client, home) ->
         ("light.kitchen_light", "holds", 0),
     ]
     assert shown[0]["detector"] is True
-    assert "binary_sensor.kitchen_motion" not in {
+    # A saved signal stays among the candidates: the page filters by choice.
+    assert "binary_sensor.kitchen_motion" in {
         c["entity_id"] for c in answer["result"]["candidates"]
     }
 
@@ -379,6 +391,142 @@ async def test_page_save_wants_a_bool(
     assert _rooms_entry(hass) is None
 
 
+# -- step by step --------------------------------------------------------------------
+
+
+async def test_progress_before_and_after_saving_reloads_no_floor(
+    hass: HomeAssistant, hass_ws_client, home, mock_upstream
+) -> None:
+    top = floor(hass, sensor("study", "Study"))
+    coordinator = await _setup(hass, top)
+    sources = len(mock_upstream.created)
+    client = await hass_ws_client(hass)
+
+    before = await _call(client, {"type": PROGRESS})
+    assert before["result"] == {
+        "step": 1,
+        "left_out": [],
+        "done": False,
+        "started": False,
+        "fresh": True,
+    }
+
+    saved = await _call(
+        client,
+        {
+            "type": PROGRESS_SAVE,
+            "step": 6,
+            "left_out": ["people", "picture"],
+            "done": True,
+        },
+    )
+    await hass.async_block_till_done()
+    assert saved["success"] and saved["result"] == {}
+
+    after = await _call(client, {"type": PROGRESS})
+    assert after["result"] == {
+        "step": 6,
+        "left_out": ["people", "picture"],
+        "done": True,
+        "started": True,
+        "fresh": True,
+    }
+    assert top.state is ConfigEntryState.LOADED
+    assert top.runtime_data.coordinator is coordinator
+    assert len(mock_upstream.created) == sources
+
+
+async def test_fresh_is_false_with_a_room_from_signals(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    await _call(client, {"type": ROOM_SAVE, "area_id": home["kitchen"], "signals": []})
+    answer = await _call(client, {"type": PROGRESS})
+    assert answer["result"]["fresh"] is False
+    assert answer["result"]["started"] is False
+
+
+async def test_fresh_is_false_with_a_person(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=HOUSEHOLD_UNIQUE_ID,
+        data={CONF_ENTRY_TYPE: ENTRY_HOUSEHOLD},
+        subentries_data=[
+            {
+                "data": {CONF_PERSON: "person.alex"},
+                "subentry_type": SUBENTRY_PERSON,
+                "title": "Alex",
+                "unique_id": "person.alex",
+            }
+        ],
+    ).add_to_hass(hass)
+    client = await hass_ws_client(hass)
+    answer = await _call(client, {"type": PROGRESS})
+    assert answer["result"]["fresh"] is False
+
+
+async def test_fresh_is_false_with_a_picture(
+    hass: HomeAssistant, hass_ws_client, home, mock_upstream
+) -> None:
+    top = floor(hass, sensor("study", "Study"))
+    await _setup(hass, top)
+    hass.data[f"{DOMAIN}_picture_cache"] = {top.entry_id: {DAY: {"fits": True}}}
+    client = await hass_ws_client(hass)
+    answer = await _call(client, {"type": PROGRESS})
+    assert answer["result"]["fresh"] is False
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "x",
+        {"step": 0, "left_out": [], "done": False},
+        {"step": 7, "left_out": [], "done": False},
+        {"step": True, "left_out": [], "done": False},
+        {"step": 2, "left_out": ["nope"], "done": False},
+        {"step": 2, "left_out": ["rooms", "rooms"], "done": False},
+        {"step": 2, "left_out": [], "done": "no"},
+        {"step": 2, "left_out": [], "done": 1},
+        {"step": 2, "done": False},
+    ],
+)
+async def test_stored_progress_of_another_shape_reads_as_not_started(
+    hass: HomeAssistant, hass_ws_client, home, stored
+) -> None:
+    entry = await async_ensure_rooms_entry(hass)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "setup": stored})
+    client = await hass_ws_client(hass)
+    answer = await _call(client, {"type": PROGRESS})
+    assert answer["result"]["started"] is False
+    assert answer["result"]["step"] == 1
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"step": 0, "left_out": [], "done": False},
+        {"step": 7, "left_out": [], "done": False},
+        {"step": True, "left_out": [], "done": False},
+        {"step": "2", "left_out": [], "done": False},
+        {"step": 2, "left_out": ["nope"], "done": False},
+        {"step": 2, "left_out": ["rooms", "rooms"], "done": False},
+        {"step": 2, "left_out": "rooms", "done": False},
+        {"step": 2, "left_out": [], "done": "yes"},
+        {"step": 2, "left_out": []},
+    ],
+)
+async def test_progress_save_rejects_and_stores_nothing(
+    hass: HomeAssistant, hass_ws_client, home, message
+) -> None:
+    client = await hass_ws_client(hass)
+    answer = await _call(client, {"type": PROGRESS_SAVE, **message})
+    assert not answer["success"]
+    assert answer["error"]["code"] == "invalid_format"
+    assert _rooms_entry(hass) is None
+
+
 _MOTION = "binary_sensor.kitchen_motion"
 
 
@@ -456,6 +604,55 @@ async def test_room_save_unknown_area(
         client, {"type": ROOM_SAVE, "area_id": "nowhere", "signals": []}
     )
     assert answer["error"]["code"] == "not_found"
+    assert _rooms_entry(hass) is None
+
+
+async def test_room_raises_saved_minutes_to_the_minimum_of_the_kind(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal("binary_sensor.kitchen_motion", "present", 0)],
+        },
+    )
+    # The same entity is a door later: it counts from a moment, one minute at least.
+    hass.states.async_set(
+        "binary_sensor.kitchen_motion", "off", {"device_class": "door"}
+    )
+
+    answer = await _call(client, {"type": ROOM, "area_id": home["kitchen"]})
+
+    shown = answer["result"]["signals"][0]
+    assert (shown["min_minutes"], shown["minutes"]) == (1, 1)
+    # What the page sends back is valid.
+    saved = await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal(shown["entity_id"], shown["role"], shown["minutes"])],
+        },
+    )
+    assert saved["success"]
+
+
+async def test_room_save_refuses_an_entity_id_without_a_dot(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    answer = await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal("light")],
+        },
+    )
+    assert answer["error"]["code"] == "invalid_format"
     assert _rooms_entry(hass) is None
 
 
@@ -597,6 +794,29 @@ async def test_a_floor_with_a_plan_cannot_be_hidden(
 
     assert answer["error"]["code"] == "invalid_format"
     assert _rooms_entry(hass) is None
+
+
+async def test_a_floor_that_got_a_plan_is_no_longer_hidden(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    planned = fr.async_get(hass).async_create("Top floor", level=1)
+    await _call(
+        client,
+        {
+            "type": AREAS_SAVE,
+            "hidden_floors": [planned.floor_id],
+            "hidden_areas": [],
+            "outdoor_areas": [],
+        },
+    )
+    floor(hass, sensor("study", "Study"))
+
+    answer = await _call(client, {"type": AREAS})
+
+    shown = {f["name"]: f for f in answer["result"]["floors"]}["Top floor"]
+    assert shown["has_plan"] is True
+    assert shown["hidden"] is False
 
 
 # -- take_detectors ------------------------------------------------------------------

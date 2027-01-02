@@ -23,9 +23,16 @@ export const TEXTS = {
     home_true: 'Home Assistant says: at home',
     home_false: 'Home Assistant says: away',
     home_null: 'Home Assistant says: no data',
-    sleep_true: 'Sleep signal: on',
-    sleep_false: 'Sleep signal: off',
-    sleep_null: 'Sleep signal: no data',
+    sleep_true: 'Sleep switch or schedule: on',
+    sleep_false: 'Sleep switch or schedule: off',
+    sleep_null: 'Sleep switch or schedule: no data',
+    sleep_none: 'Sleep is not recognised for this person.',
+    bed_true: 'Bed: occupied',
+    bed_false: 'Bed: empty',
+    bed_null: 'Bed: no data',
+    signs: 'Signs: {n} of {m} on',
+    against_none: 'Against it: nothing',
+    against: 'Against it: {n} on',
     asleep: 'Asleep: at home and the sleep signal is on.',
     wrong: 'That is wrong',
     right: 'What is right?',
@@ -40,9 +47,16 @@ export const TEXTS = {
     home_true: 'Home Assistant meldet: zu Hause',
     home_false: 'Home Assistant meldet: weg',
     home_null: 'Home Assistant meldet: keine Daten',
-    sleep_true: 'Schlaf-Zeichen: an',
-    sleep_false: 'Schlaf-Zeichen: aus',
-    sleep_null: 'Schlaf-Zeichen: keine Daten',
+    sleep_true: 'Schlaf-Schalter oder Plan: an',
+    sleep_false: 'Schlaf-Schalter oder Plan: aus',
+    sleep_null: 'Schlaf-Schalter oder Plan: keine Daten',
+    sleep_none: 'Schlaf wird für diese Person nicht erkannt.',
+    bed_true: 'Bett: belegt',
+    bed_false: 'Bett: leer',
+    bed_null: 'Bett: keine Daten',
+    signs: 'Zeichen: {n} von {m} an',
+    against_none: 'Dagegen: nichts',
+    against: 'Dagegen: {n} an',
     asleep: 'Schläft: zu Hause und das Schlaf-Zeichen ist an.',
     wrong: 'Stimmt nicht',
     right: 'Was stimmt?',
@@ -189,7 +203,15 @@ export function create(id) {
 
   const counts = element('section', 'box wide');
   const countsHeading = element('h2');
-  const rows = { hand: createRow(), home: createRow(), sleep: createRow() };
+  const rows = {
+    hand: createRow(),
+    home: createRow(),
+    sleep: createRow(),
+    bed: createRow(),
+    signs: createRow(),
+    against: createRow(),
+    none: createRow(),
+  };
   const list = element('div');
   const asleep = element('p', 'small');
   counts.append(countsHeading, list, asleep);
@@ -242,13 +264,24 @@ export function create(id) {
     }
     setText(rows.home.line, texts[`home_${triple(person.at_home)}`]);
     shown.push(rows.home.node);
-    if (person.has_sleep === true) {
+    const mode = person.sleep_mode ?? (person.has_sleep === true ? 'entity' : 'none');
+    if (mode === 'entity') {
       setText(rows.sleep.line, texts[`sleep_${triple(person.sleeping)}`]);
       shown.push(rows.sleep.node);
+    } else if (mode === 'signs') {
+      const sleep = person.sleep ?? {};
+      setText(rows.bed.line, texts[`bed_${triple(sleep.bed)}`]);
+      setText(rows.signs.line, fill(texts.signs, { n: sleep.signs_on ?? 0, m: sleep.signs ?? 0 }));
+      const against = sleep.against_on ?? 0;
+      setText(rows.against.line, against > 0 ? fill(texts.against, { n: against }) : texts.against_none);
+      shown.push(rows.bed.node, rows.signs.node, rows.against.node);
+    } else {
+      setText(rows.none.line, texts.sleep_none);
+      shown.push(rows.none.node);
     }
     setChildren(list, shown);
     setText(asleep, texts.asleep);
-    asleep.hidden = person.status !== 'asleep';
+    asleep.hidden = person.status !== 'asleep' || mode !== 'entity';
   }
 
   return result;
