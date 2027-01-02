@@ -49,7 +49,7 @@ export const TEXTS = {
     colour: 'Colour',
     stays: 'The signal can stay behind',
     stays_help: 'A key fob or a tablet that is often left at home',
-    sleep: 'Sleep signal',
+    sleep: 'Switch or schedule',
     sleep_help: 'On while this person sleeps',
     sleep_none: 'None',
     remove: 'Remove person',
@@ -115,7 +115,7 @@ export const TEXTS = {
     colour: 'Farbe',
     stays: 'Signal kann liegen bleiben',
     stays_help: 'Ein Anhänger oder Tablet, das oft zu Hause liegt',
-    sleep: 'Schlaf-Zeichen',
+    sleep: 'Schalter oder Plan',
     sleep_help: 'An, solange diese Person schläft',
     sleep_none: 'Keines',
     remove: 'Person entfernen',
@@ -307,25 +307,52 @@ function routeOf(path) {
   return { area, id };
 }
 
-/** The row "sleep signal" of a person, shown when sleep is known from an entity. */
-function createSleepRow(onChange) {
+/**
+ * One entity chosen from the page's own list with a search (as the signals of a
+ * room): the row shows the choice with its id, the button opens the list.
+ * `onChange(id | null)`; `clear` adds a button for "None".
+ */
+function createEntityChoice({ onChange, clear = false }) {
+  const node = element('div', 'sleep-list');
   const row = settingRow();
-  idFor(row.title, 'sleep');
-  const { wrap, select } = createSelect(row.title);
-  row.control.appendChild(wrap);
-  select.addEventListener('change', () => onChange(select.value === '' ? null : select.value));
+  const current = element('span', 'sleep-current');
+  const currentName = element('strong');
+  const currentId = element('span', 'small');
+  current.append(currentName, currentId);
+  const none = button('button');
+  const picker = createSignalList({
+    max: Number.MAX_SAFE_INTEGER,
+    flat: true,
+    named: true,
+    texts: { en: { add: TEXTS.en.choose }, de: { add: TEXTS.de.choose } },
+    onPick: (candidate) => {
+      onChange(candidate.entity_id);
+      picker.button.focus();
+    },
+  });
+  none.addEventListener('click', () => {
+    onChange(null);
+    picker.button.focus();
+  });
+  node.append(row.node, picker.box);
   return {
-    node: row.node,
-    update(person, data, texts) {
-      setText(row.title, texts.sleep);
-      setText(row.help, texts.sleep_help);
-      const known = data.sleep_candidates ?? [];
-      const pairs = [['', texts.sleep_none], ...known.map((one) => [one.entity_id, one.name || one.entity_id])];
-      // A sleep signal that is no candidate any more still shows, not "None".
-      if (person.sleep_entity && !known.some((one) => one.entity_id === person.sleep_entity)) {
-        pairs.push([person.sleep_entity, person.sleep_entity]);
-      }
-      setOptions(select, pairs, person.sleep_entity ?? '');
+    node,
+    update({ hass, title, help, empty, noneText, value, candidates }) {
+      setText(row.title, title);
+      setText(row.help, help);
+      const found = candidates.find((one) => one.entity_id === value);
+      setText(currentName, value ? found?.name || value : empty);
+      // Equal names are told apart by the id under them.
+      setText(currentId, value && found?.name && found.name !== value ? value : '');
+      setText(none, noneText);
+      none.hidden = !clear || !value;
+      // A choice that is no candidate any more still shows; it is not offered again.
+      picker.update({
+        hass,
+        taken: value ? [value] : [],
+        candidates: candidates.map((one) => ({ ...one, domain: one.entity_id.split('.')[0], here: true })),
+      });
+      setChildren(row.control, [current, picker.button, none]);
     },
   };
 }
@@ -422,12 +449,8 @@ function createSleepSection(handlers) {
   });
   group.append(...modes.map((one) => one.node));
 
-  const entityRow = createSleepRow((value) => handlers.change({ sleep_entity: value }));
-  const bedRow = settingRow();
-  idFor(bedRow.title, 'bed');
-  const bedSelect = createSelect(bedRow.title);
-  bedRow.control.appendChild(bedSelect.wrap);
-  bedSelect.select.addEventListener('change', () => handlers.change({ bed_entity: bedSelect.select.value === '' ? null : bedSelect.select.value }));
+  const entityRow = createEntityChoice({ clear: true, onChange: (value) => handlers.change({ sleep_entity: value }) });
+  const bedRow = createEntityChoice({ onChange: (value) => handlers.change({ bed_entity: value }) });
   const signs = createEntityList('signs', (ids) => handlers.change({ sleep_signs: ids }));
   const against = createEntityList('against', (ids) => handlers.change({ sleep_against: ids }));
   const missing = element('p', 'small');
@@ -450,15 +473,26 @@ function createSleepSection(handlers) {
       const nodes = [how, group];
       if (mode !== 'none') {
         if (mode === 'entity') {
-          entityRow.update(person, data, texts);
+          entityRow.update({
+            hass,
+            title: texts.sleep,
+            help: texts.sleep_help,
+            empty: texts.sleep_none,
+            noneText: texts.sleep_none,
+            value: person.sleep_entity ?? null,
+            candidates: data.sleep_candidates ?? [],
+          });
           nodes.push(entityRow.node);
         } else {
-          setText(bedRow.title, texts.bed);
-          setText(bedRow.help, texts.bed_help);
-          const beds = data.bed_candidates ?? [];
-          const pairs = [['', texts.choose], ...beds.map((one) => [one.entity_id, one.name || one.entity_id])];
-          if (person.bed_entity && !beds.some((one) => one.entity_id === person.bed_entity)) pairs.push([person.bed_entity, person.bed_entity]);
-          setOptions(bedSelect.select, pairs, person.bed_entity ?? '');
+          bedRow.update({
+            hass,
+            title: texts.bed,
+            help: texts.bed_help,
+            empty: texts.choose,
+            noneText: texts.sleep_none,
+            value: person.bed_entity ?? null,
+            candidates: data.bed_candidates ?? [],
+          });
           signs.update({ hass, texts, ids: person.sleep_signs ?? [], candidates: data.sign_candidates ?? [] });
           against.update({ hass, texts, ids: person.sleep_against ?? [], candidates: data.against_candidates ?? [] });
           setText(missing, incomplete ? texts.missing : '');
