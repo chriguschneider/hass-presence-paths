@@ -290,6 +290,11 @@ class Household:
             self._still_here = None
         return self._token
 
+    def _after(self, t: float, token: int) -> int:
+        """Step once more, so that ``since`` is the time of the press."""
+        self.step(t)
+        return token
+
     def _there(self, pid: str, computed: PersonView) -> bool:
         """At home by signal; a status set by hand counts instead."""
         hand = self._by_hand.get(pid)
@@ -312,8 +317,10 @@ class Household:
             status, reason = HomeStatus.HOLIDAYS, HomeReason.HOLIDAYS
         else:
             status, reason = HomeStatus.AWAY, HomeReason.LEFT
-        self._home = _HomeHand(status, reason, check_at=t + LEAVE_CHECK_S)
-        return token
+        # Away already at the press is gone; the others are at the check.
+        away = {c.id for c, _, s in self._last_rows if s.status is Status.AWAY}
+        self._home = _HomeHand(status, reason, check_at=t + LEAVE_CHECK_S, gone=away)
+        return self._after(t, token)
 
     def we_are_here(self, t: float) -> int:
         """Drop what was set for the home; set home by hand if still needed."""
@@ -326,7 +333,7 @@ class Household:
             self._home = _HomeHand(
                 HomeStatus.HOME, HomeReason.BY_HAND, ref=self._shown_ref()
             )
-        return token
+        return self._after(t, token)
 
     def set_status(self, t: float, status: HomeStatus) -> int:
         """That is wrong: set the status of the home."""
@@ -342,7 +349,7 @@ class Household:
             )
         else:
             self._home = _HomeHand(status, HomeReason.BY_HAND, ref=self._shown_ref())
-        return token
+        return self._after(t, token)
 
     def set_holidays(self, t: float, on: bool) -> int:
         """Switch holidays; off drops holidays only."""
@@ -353,7 +360,7 @@ class Household:
         token = self._press(t, changes=holidays)
         if holidays:
             self._home = None
-        return token
+        return self._after(t, token)
 
     def set_person(self, t: float, person_id: str, status: Status) -> int:
         """That is wrong: set the status of a person."""
@@ -363,7 +370,7 @@ class Household:
         token = self._press(t)
         computed = next(c for cfg, c, _ in self._last_rows if cfg.id == person_id)
         self._by_hand[person_id] = _PersonHand(status, computed.status)
-        return token
+        return self._after(t, token)
 
     def set_visitors(self, t: float, on: bool) -> int:
         """Switch the visitors."""
@@ -376,7 +383,7 @@ class Household:
                 or (on and home.status is HomeStatus.AWAY)
             ):
                 self._home = None
-        return token
+        return self._after(t, token)
 
     def undo(self, t: float, token: int) -> bool:
         """Take back the last press; any other token returns False."""
@@ -390,6 +397,7 @@ class Household:
         self._still_here = snap["still_here"]
         self._visitors = snap["visitors"]
         self._forget_missing()
+        self.step(t)
         return True
 
     # -- the step -------------------------------------------------------
@@ -409,9 +417,7 @@ class Household:
             else:
                 before = self._shown.get(cfg.id)
                 since = (
-                    before[1]
-                    if before is not None and before[0] == hand.status
-                    else t
+                    before[1] if before is not None and before[0] == hand.status else t
                 )
                 shown = PersonView(
                     id=cfg.id,
@@ -490,9 +496,7 @@ class Household:
                 False,
             )
         elif self._still_here is not None:
-            held = next(
-                (s for c, s in shown_people if c.id == self._still_here), None
-            )
+            held = next((s for c, s in shown_people if c.id == self._still_here), None)
             if (
                 status is HomeStatus.HOME
                 and held is not None
