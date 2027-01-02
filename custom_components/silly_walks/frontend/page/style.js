@@ -111,8 +111,9 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 /* A signal of a room: its name, then role, minutes and remove, which wrap below it. */
 .row.signal { flex-wrap: wrap; align-items: flex-start; }
 .row.signal > .actions { margin-top: 0; flex-basis: 100%; align-items: center; }
-.stepper { display: inline-flex; align-items: center; gap: var(--s2); }
-.stepper > .value { min-width: 5ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* design.css draws the stepper; here wider apart, and its value as narrow as the minutes. */
+.stepper { gap: var(--s2); }
+.stepper > .value { min-width: 5ch; font-variant-numeric: tabular-nums; }
 /* "Add a signal": the box below the signals, a list of rows that are buttons. */
 .signal-list { display: grid; gap: var(--s2); margin-top: var(--s3); }
 .signal-list[hidden] { display: none; }

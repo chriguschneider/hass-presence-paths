@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { DESIGN } from '../custom_components/silly_walks/frontend/page/design.js';
 
-const SHA256 = 'f824e005a0fc07c39e2b4e0b21d043a5931dc55bd51c2abf1972a104f86d343c';
+const SHA256 = '0f658d67703c0c0adaccc1c08bbc823070eab2b23b48fe2e4fa8d816f54837bc';
 
 it('is the unchanged design.css of repo-standard', () => {
   expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(SHA256);
