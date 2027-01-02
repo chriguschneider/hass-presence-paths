@@ -36,6 +36,7 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, is_floor_entry
+from .viewers import SIGNAL_VIEWERS, is_switched_off
 from .websocket import may_read
 
 # The limits the owner decided in ADR-0013; the browser scales below them.
@@ -365,6 +366,9 @@ class PictureView(HomeAssistantView):
 
     async def get(self, request: web.Request, entry_id: str, kind: str) -> web.Response:
         hass: HomeAssistant = request.app["hass"]
+        # Also for an address signed before the user was switched off.
+        if is_switched_off(hass, request["hass_user"]):
+            raise web.HTTPUnauthorized
         if kind not in KINDS:
             raise web.HTTPNotFound
         entry = _floor(hass, entry_id)
@@ -514,6 +518,9 @@ def _readable_entry(
     msg: dict[str, Any],
 ) -> ConfigEntry | None:
     """The floor the user may read, else the error is sent (as `silly_walks/live`)."""
+    if is_switched_off(hass, connection.user):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return None
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     if entry is None or entry.domain != DOMAIN or not is_floor_entry(entry):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")
@@ -546,6 +553,8 @@ async def ws_picture(
         # The floor may be gone and the right may have gone since the start.
         if hass.config_entries.async_get_entry(entry_id) is None:
             return
+        if is_switched_off(hass, connection.user):
+            return
         if not may_read(hass, connection.user, entry_id):
             return
         connection.send_message(
@@ -554,10 +563,29 @@ async def ws_picture(
             )
         )
 
+    switched_off = False
+
+    @callback
+    def viewers_changed() -> None:
+        # Switched on again, the addresses come at once (ADR-0015); a change
+        # for somebody else sends nothing.
+        nonlocal switched_off
+        was_off, switched_off = switched_off, is_switched_off(hass, connection.user)
+        if was_off and not switched_off:
+            send()
+
+    unsubs = [
+        async_dispatcher_connect(hass, signal(entry_id), send),
+        async_dispatcher_connect(hass, SIGNAL_VIEWERS, viewers_changed),
+    ]
+
+    @callback
+    def unsubscribe() -> None:
+        while unsubs:
+            unsubs.pop()()
+
     # Closing the connection calls every unsubscribe in `subscriptions`.
-    connection.subscriptions[msg_id] = async_dispatcher_connect(
-        hass, signal(entry_id), send
-    )
+    connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
     send()
 

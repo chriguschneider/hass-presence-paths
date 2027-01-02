@@ -75,6 +75,7 @@ from .page import may_see_page
 from .pictures import overview_picture
 from .pictures import signal as picture_signal
 from .signal_rooms import RoomView, SignalView, rooms_of, signal_class
+from .viewers import SIGNAL_VIEWERS, is_switched_off
 from .websocket import may_read, may_read_entity
 
 COMMAND_OVERVIEW = f"{DOMAIN}/overview"
@@ -630,10 +631,25 @@ def _household(
     }
 
 
+def denied_message() -> dict[str, Any]:
+    """What a switched-off user gets instead of the overview."""
+    return {
+        "version": VERSION,
+        "denied": True,
+        "plain": False,
+        "floors": [],
+        "repairs": [],
+        "household": None,
+    }
+
+
 def overview_message(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection
 ) -> dict[str, Any]:
     """The whole overview for the user of `connection`, rights checked now."""
+    if is_switched_off(hass, connection.user):
+        # No error: the page retries errors every few seconds (ADR-0015).
+        return denied_message()
     ctx = _context(hass)
     registry = fr.async_get(hass)
     all_entries = floor_entries(hass)
@@ -744,6 +760,7 @@ def overview_message(
     )
     return {
         "version": VERSION,
+        "denied": False,
         # Off from the start; one setting for everybody who sees the page.
         "plain": rooms_entry is not None and rooms_entry.data.get(CONF_PLAIN) is True,
         "floors": floors,
@@ -780,6 +797,7 @@ class _Subscription:
             async_dispatcher_connect(
                 hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_changed
             ),
+            async_dispatcher_connect(hass, SIGNAL_VIEWERS, self.schedule),
             *(
                 hass.bus.async_listen(event, self._on_event)
                 for event in _REGISTRY_EVENTS

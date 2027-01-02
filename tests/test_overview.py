@@ -722,6 +722,8 @@ async def test_without_the_right_to_read_nothing(
     msg_id = await _subscribe(client)
     assert await _event(client, msg_id) == {
         "version": VERSION,
+        # Only a switched-off user is denied (ADR-0015).
+        "denied": False,
         "plain": False,
         "floors": [],
         "household": None,

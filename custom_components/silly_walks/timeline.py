@@ -23,6 +23,7 @@ from .household_runtime import household_of
 from .overview import floor_entries
 from .preview import WINDOW_S, _history, recorder_loaded
 from .signal_rooms import rooms_of
+from .viewers import is_switched_off
 from .websocket import may_read_entity
 
 COMMAND_TIMELINE = f"{DOMAIN}/timeline"
@@ -124,6 +125,10 @@ async def ws_timeline(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Not for admins only: the right to read the entity decides."""
+    if is_switched_off(hass, connection.user):
+        # First: not even whether it exists (ADR-0015).
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
     kind = msg["kind"]
     found = _unique_id(hass, kind, msg.get("subject"))
     entity_id = (

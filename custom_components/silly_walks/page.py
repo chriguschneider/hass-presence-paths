@@ -12,6 +12,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
+from .viewers import is_switched_off
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 URL_BASE = f"/{DOMAIN}_static"
@@ -93,11 +94,13 @@ async def async_register_page(hass: HomeAssistant) -> None:
 
 
 def may_see_page(hass: HomeAssistant, user: User) -> bool:
-    """Whether `user` may open the page: admins always, others only while the
-    panel is not for admins only, by the setting Home Assistant stores. No
-    panel means no."""
+    """Whether `user` may open the page: admins always, others only while they
+    are not switched off (ADR-0015) and the panel is not for admins only, by
+    the setting Home Assistant stores. No panel means no."""
     if user.is_admin:
         return True
+    if is_switched_off(hass, user):
+        return False
     panel = hass.data.get(frontend.DATA_PANELS, {}).get(DOMAIN)
     if panel is None:
         return False
