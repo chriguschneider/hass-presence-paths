@@ -335,7 +335,9 @@ you need in an issue.
 once. It shows every floor and area of Home Assistant, also rooms without a
 presence sensor (step 12). Floors, sensors and places are set up in the forms
 of the integration; a room without a presence sensor is set up on the page. It
-has the tabs *Today*, *Plan* and, for admins, *Setup*.
+has the tabs *Today*, *Plan* and, for admins, *Setup*. Once you have added
+people (step 14), the tab *People* joins them, and the header has the button
+*We are leaving* (*We are here* while the home is away or on holidays).
 
 **Today** starts with the status, one sentence in the colour of the state:
 
@@ -530,3 +532,206 @@ through Silly Walks' own address, to people who are signed in and may read the
 floor, never through `/local` or `www`. Only admins add, fit or remove a
 picture. A floor plan shows how you live: keep it private and use an invented
 one when you post a screenshot.
+
+## 14. People and the home
+
+Silly Walks can also say who is at home and whether the home is *home*,
+*asleep*, *away* or on *holidays*. It is optional: without it nothing of this
+appears. It reads states of Home Assistant only (the `person` entities and a
+sleep signal you choose) and never a position; no dot on a plan gets a name. The
+exact rules are in [`docs/household.md`](household.md), the sleep rule in
+[`docs/sleep.md`](sleep.md).
+
+### Adding people
+
+Either open *Settings → Devices & services → Add integration → Silly Walks* and
+choose *People and the home*, or, as an admin, open the page's *Setup* →
+*People* and tap *Add a person*; the page creates the one entry *Household* on
+the first save. The entry has no forms of its own: people and the home are set
+up on the page, and every setting works at once.
+
+Per person, chosen from the people of Home Assistant (*Create a person in Home
+Assistant* opens its own page):
+
+- **Colour**: the badge of the person on the page.
+- **The signal can stay behind**: for a key fob or a tablet that is often left
+  at home. Such a person counts as at home, but the home then says *perhaps
+  empty* when only such signals are left.
+- **Sleep signal**: one entity that is on while the person sleeps (a switch, an
+  input boolean, a binary sensor or a schedule), or the signs of
+  [`docs/sleep.md`](sleep.md). Without either, the person is never *asleep*.
+
+For the home, under *Setup* → *House*: **Away after**, how many minutes a
+person must be gone before they are *away* (5 at the start, 0 to 60), and the
+times the sleep rule uses.
+
+Who may do what: admins set up. Everybody who may see the page (admins, and
+others who are switched on under *Setup*) may press *We are leaving*, *That is
+wrong* and *Undo*, and switch the visitors.
+
+### The states and the rules, in plain words
+
+A person is *home*, *asleep*, *away* or unknown. Coming home counts at once;
+leaving counts after *Away after* minutes without a break. *Asleep* means at
+home with the sleep signal on. Nobody who is unknown is taken for away.
+
+The home is the first that fits: *holidays* (set by hand, until somebody comes
+home), *away* after *We are leaving*, *asleep* (everybody at home is asleep;
+visitors do not count), *home* (somebody or visitors are there), *away* (nobody
+is), otherwise unknown, never *away* in its place. When only people whose signal
+can stay behind are left, the home stays *home* with *perhaps empty*.
+
+**We are leaving.** The last one to go presses it, and the home is *away* at
+once. It asks *Away* or *Holidays* and never who stays: **who leaves somebody at
+home does not press.** After 5 minutes only signals that cannot stay behind
+count. If somebody with such a signal is still there, or visitors are switched
+on, the home is *home* again and says who ("… is still here"). Later, somebody
+who was gone and is there again ends *away* and *holidays*. The button turns
+into *We are here* while the home is *away* or on holidays.
+
+**That is wrong.** On the page of a person or of the home it sets the state by
+hand. It holds until something really changes: what the signals of the person
+say, or somebody coming home. The last press has *Undo* for as long as it is the
+last; after a restart nothing can be undone.
+
+**Visitors.** The switch *Visitors* says that guests are here. They count as
+"somebody is there" but do not end holidays and do not count for *asleep*. An
+automation can switch it, for example with a guest mode of your own.
+
+**A wall button by the door.** The button *We are leaving* does exactly what the
+page's button does, so any button of any make can press it; no code of ours is
+involved. For example, a long press on a button by the door (invented ids):
+
+```yaml
+automation:
+  - alias: "Hall button: we are leaving"
+    triggers:
+      - trigger: state
+        entity_id: event.hall_button
+        attribute: event_type
+        to: long_press
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.home_leaving
+```
+
+Adjust the trigger to what your button reports.
+
+### The entities
+
+Every entity is named by its device; the device of a person has the person's
+name. The ids are those of a home and a person called *Alex*; an entity that
+exists already keeps its id.
+
+| Entity | What it is |
+|---|---|
+| `sensor.home_status` | `home`, `asleep`, `away` or `holidays`; *unknown* when nothing is known. Attributes `reason`, `since`, `perhaps_empty`. |
+| `sensor.alex_status` | `home`, `asleep` or `away`, one per person. Attributes `reason`, `since`. |
+| `switch.home_holidays` | On while the home is on holidays; switch it by hand. |
+| `switch.home_visitors` | On while visitors are here. |
+| `switch.alex_asleep` | On while the person is asleep; only for a person whose sleep is known. Turning it on sets it by hand, and is refused for somebody who is away. |
+| `button.home_leaving` | *We are leaving* (away), the same as the page's button. |
+
+### Privacy
+
+The page shows names, states and reasons to whoever may see it and may read the
+home's status entity: admins, and those who are switched on under *Setup*. It
+shows no position next to a name. Diagnostics hold how many people and which
+kinds of signs, no names, states or times, and the log says "person 1".
+
+The states are in Home Assistant's recorder like every other entity, and the
+timeline of the last 24 hours (for the home, a person or a room) is read from
+it. If you do not want who was at home, and when, to be kept, exclude the
+entities in `configuration.yaml` (your own ids):
+
+```yaml
+recorder:
+  exclude:
+    entities:
+      - sensor.home_status
+      - sensor.alex_status
+      - sensor.robin_status
+      - switch.alex_asleep
+      - switch.robin_asleep
+      - switch.home_holidays
+      - switch.home_visitors
+```
+
+Restart Home Assistant after the change. There is then no history of them, and
+so no timeline: its bar stays *unknown*.
+
+### Running beside an existing solution
+
+Silly Walks writes only its own entities: it changes no helper, automation or
+switch of yours. So run it beside what you use today and compare for seven
+days, for example with the history of `sensor.home_status` and of your old
+`input_select.home_mode` in one card. Explain every difference: is the old one
+wrong, or is a sensor, a sleep signal or *Away after* set differently? Change
+the settings until you trust it.
+
+### Switching over, and back, in one step
+
+Nothing below changes anything until you run a script. The ids are invented:
+`input_select.home_mode` is your old helper, with the options `home`, `asleep`,
+`away` and `holidays` (or map them in the template), and
+`automation.home_mode_old` is the automation that fills it today.
+
+First an automation that copies `sensor.home_status` into the old helper. It
+ignores *unknown* and *unavailable*, and it is **off at first**: switch it off
+in the UI right after you add it, so it writes nothing yet.
+
+```yaml
+automation:
+  - id: home_mode_from_silly_walks
+    alias: home_mode_from_silly_walks
+    triggers:
+      - trigger: state
+        entity_id: sensor.home_status
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ states('sensor.home_status') not in ['unknown', 'unavailable'] }}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.home_mode
+        data:
+          option: "{{ states('sensor.home_status') }}"
+```
+
+Then one script to switch over and one to go back:
+
+```yaml
+script:
+  home_mode_to_silly_walks:
+    alias: Home mode from Silly Walks
+    sequence:
+      - action: automation.turn_off
+        target:
+          entity_id: automation.home_mode_old
+      - action: automation.turn_on
+        target:
+          entity_id: automation.home_mode_from_silly_walks
+      # Copy the state of now once, without waiting for a change.
+      - action: automation.trigger
+        target:
+          entity_id: automation.home_mode_from_silly_walks
+        data:
+          skip_condition: false
+
+  home_mode_back_to_old:
+    alias: Home mode back to the old automation
+    sequence:
+      - action: automation.turn_off
+        target:
+          entity_id: automation.home_mode_from_silly_walks
+      - action: automation.turn_on
+        target:
+          entity_id: automation.home_mode_old
+```
+
+The old automations are switched off, not deleted, so going back is one script,
+and every automation that reads `input_select.home_mode` stays as it is. If
+something else presses your old *leaving* button, let it press
+`button.home_leaving` too (see the wall button above).
