@@ -142,3 +142,11 @@ Decided by: owner (#187).
   page's messages, commands for everybody who sees the page).
 
 Written by Claude for the maintainer.
+
+## Amendment 2027-01-02 (#188)
+
+A person's sleep signal is either one entity, as above, or comes from the rule
+for signs of ADR-0014. The rules of the household and of the home do not
+change.
+
+Decided by: ADR-0014.
