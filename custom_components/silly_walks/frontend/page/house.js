@@ -4,8 +4,7 @@
 // of rooms are neither shown nor added up (ADR-0008). Texts and states come from
 // functions without a DOM.
 import { SYMBOLS, chosenSymbol, floorFallback, symbol } from './icons.js';
-import { timeText } from './status.js';
-import { setChildren, setText, languageCode, textsOf } from './texts.js';
+import { setChildren, setText, languageCode, textsOf, timeText } from './texts.js';
 
 /** Where the page lives, when the frame does not say. */
 export const DEFAULT_PREFIX = '/silly_walks';

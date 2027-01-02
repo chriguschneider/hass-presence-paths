@@ -28,6 +28,23 @@ export function textsOf(texts, hass) {
   return texts[languageCode(hass)] ?? texts.en;
 }
 
+/**
+ * A time of day in the user's format of Home Assistant. Here and not in
+ * status.js, so that house.js and status.js need not import each other.
+ */
+export function timeText(ms, hass) {
+  const locale = hass?.locale ?? {};
+  const options = { hour: '2-digit', minute: '2-digit' };
+  if (locale.time_format === '12') options.hour12 = true;
+  if (locale.time_format === '24') options.hour12 = false;
+  const language = locale.time_format === 'system' ? undefined : locale.language || hass?.language || undefined;
+  try {
+    return new Date(ms).toLocaleTimeString(language, options);
+  } catch {
+    return new Date(ms).toLocaleTimeString(undefined, options);
+  }
+}
+
 /** Writes a text only when it differs, so an update changes nothing else. */
 export function setText(node, text) {
   if (node.textContent === text) return;

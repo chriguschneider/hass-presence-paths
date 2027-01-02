@@ -10,11 +10,15 @@ export const TEXTS = {
     fine: 'All walks approved',
     unknown: 'How not to be seen',
     stuck: 'Groundhog Day',
+    away: 'Ministry closed',
+    holidays: "Where's Kevin?",
   },
   de: {
     fine: 'Alle Gänge bewilligt',
     unknown: 'Gut versteckt',
     stuck: 'Und täglich grüsst das Murmeltier',
+    away: 'Ministerium geschlossen',
+    holidays: 'Ist Kevin dabei?',
   },
 };
 

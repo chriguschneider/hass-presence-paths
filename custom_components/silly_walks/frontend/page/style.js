@@ -162,6 +162,14 @@ ul.rooms { margin: 0; padding: 0; list-style: none; }
 /* The symbol chosen in Home Assistant: the one element of it the page uses. */
 ha-icon.symbol { display: block; flex: none; width: 20px; height: 20px; --mdc-icon-size: 20px; }
 
+/* ---------- Today: the house and the people ---------- */
+
+.people { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s2); }
+a.box { display: block; color: inherit; text-decoration: none; }
+.people .box { padding: var(--s1) 12px; min-height: var(--tap); }
+.people .round, .people .person { width: 32px; height: 32px; }
+.people .text > * { display: block; overflow-wrap: anywhere; }
+
 /* ---------- Picture of the floor: the two points you know ---------- */
 
 /* Side by side, below each other where one side would be narrower than 240 px. */

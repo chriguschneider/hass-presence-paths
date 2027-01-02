@@ -6,6 +6,7 @@
 // of that room instead of the sections (room.js, ADR-0011 amendment).
 import { blocker, createBlocker } from './data.js';
 import * as house from './house.js';
+import * as household from './household.js';
 import * as needs from './needs.js';
 import * as room from './room.js';
 import * as roomSetup from './room-setup.js';
@@ -17,10 +18,10 @@ export const TEXTS = { en: {}, de: {} };
 /**
  * The sections, in the order they are shown, one below the other over the whole
  * width (each node is `.wide`): `{ id, create(), visible(context) }`, where
- * `create` returns `{ node, update(context), stop() }`. Home and people
- * (issue 187) will come between needs and the rooms.
+ * `create` returns `{ node, update(context), stop() }`. The home and the people
+ * come between needs and the rooms.
  */
-export const SECTIONS = [status.section, needs.section, house.section];
+export const SECTIONS = [status.section, needs.section, household.section, house.section];
 
 export function create() {
   const node = document.createElement('div');

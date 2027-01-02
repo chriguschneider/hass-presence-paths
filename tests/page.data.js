@@ -41,8 +41,48 @@ export function repair(floorId, severity = 'warning') {
   return { floor: floorId, severity, key: 'sensor_offline', placeholders: { sensor: 'Sensor' } };
 }
 
-export function message({ floors = [], repairs = [], version = CARD_VERSION } = {}) {
-  return { version, floors, repairs };
+/** A person as overview.py sends them; `status` is home, asleep, away or null. */
+export function person(id, name, status = 'home', extra = {}) {
+  return {
+    id,
+    name,
+    color: '#3366cc',
+    status,
+    since: null,
+    reason: status === 'asleep' ? 'asleep' : status === 'away' ? 'away' : 'home',
+    can_stay_behind: false,
+    at_home: status === null ? null : status !== 'away',
+    has_sleep: true,
+    sleeping: status === 'asleep',
+    ...extra,
+  };
+}
+
+/**
+ * The `household` of an overview: the home by its status and the people (invented:
+ * Alex, Robin, Sam). `home` overrides single fields of the home.
+ */
+export function household({ status = 'home', people = [], visitors = false, home = {} } = {}) {
+  return {
+    home: {
+      status,
+      since: null,
+      reason: 'nobody',
+      person: null,
+      perhaps_empty: false,
+      away_minutes: 30,
+      ...home,
+    },
+    people,
+    visitors,
+    can_press: true,
+  };
+}
+
+export function message({ floors = [], repairs = [], version = CARD_VERSION, household: withHousehold } = {}) {
+  const sent = { version, floors, repairs };
+  if (withHousehold !== undefined) sent.household = withHousehold;
+  return sent;
 }
 
 /** A flat with two rooms, nobody there, one sensor that reports. */
