@@ -756,14 +756,11 @@ export function create(onNodes = () => {}) {
   const typedTimers = new Map();
 
   function typedTime(key, input) {
-    // The page lives in a shadow root: the document only sees its host as focused.
-    if (input.getRootNode().activeElement !== input) {
-      changeTime(key, input.value);
-      return;
-    }
     typedTimes.set(key, input.value);
     clearTimeout(typedTimers.get(key));
     // A picker on a phone has no blur or Enter: a pause without another change saves too.
+    // Whether the field has the focus does not decide: in a shadow root Chrome says no in
+    // the middle of typing, and a half typed time would be saved.
     typedTimers.set(key, setTimeout(() => finishTime(key), TIME_PAUSE_MS));
   }
 

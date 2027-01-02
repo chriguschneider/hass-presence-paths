@@ -641,6 +641,28 @@ describe('the sleep times', () => {
     expect(hass.sent.slice(before)).toEqual([{ type: mod.COMMAND_SAVE, night_start: '21:30' }]);
   });
 
+  it('saves only the last value when the field seems to lose the focus in between, as in Chrome', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = hassOf({ state: sleepAnswer([]) });
+      const { host } = open(hass, ['house']);
+      await vi.advanceTimersByTimeAsync(0);
+      const [start] = fields(host);
+      const before = hass.sent.length;
+      // No focus at all: what `activeElement` says must not matter.
+      for (const typed of ['09:00', '21:00', '21:03', '21:35']) {
+        start.value = typed;
+        start.dispatchEvent(new Event('change'));
+        await vi.advanceTimersByTimeAsync(200);
+      }
+      expect(hass.sent).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(mod.TIME_PAUSE_MS + 10);
+      expect(hass.sent.slice(before)).toEqual([{ type: mod.COMMAND_SAVE, night_start: '21:35' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the typed value when a redraw comes during typing', async () => {
     const hass = hassOf({ state: sleepAnswer([]) });
     const { host, sub, show, context } = open(hass, ['house']);
@@ -666,6 +688,7 @@ describe('the sleep times', () => {
     const late = fields(host)[3];
     late.value = '04:00';
     late.dispatchEvent(new Event('change'));
+    late.dispatchEvent(new Event('blur'));
     await flush();
     expect(host.querySelector('p.answer').textContent).toBe(said);
     expect(late.value).toBe('12:00');
