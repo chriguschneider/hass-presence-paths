@@ -53,5 +53,6 @@ becomes `Superseded by ADR-NNNN`.
 - [0011 — The integration brings its own page in the sidebar](0011-page-in-the-sidebar.md)
 - [0012 — Rooms from signals](0012-rooms-from-signals.md)
 - [0013 — A picture of the home behind the plan](0013-picture-behind-the-plan.md)
+- [0014 — Whether somebody sleeps follows from states, per person](0014-sleep.md)
 
 0009 is reserved for a floor plan learned from everyday use.
