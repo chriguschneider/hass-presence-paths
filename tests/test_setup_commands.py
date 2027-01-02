@@ -296,7 +296,8 @@ async def test_room_save_then_read(hass: HomeAssistant, hass_ws_client, home) ->
         ("light.kitchen_light", "holds", 0),
     ]
     assert shown[0]["detector"] is True
-    assert "binary_sensor.kitchen_motion" not in {
+    # A saved signal stays among the candidates: the page filters by choice.
+    assert "binary_sensor.kitchen_motion" in {
         c["entity_id"] for c in answer["result"]["candidates"]
     }
 
@@ -606,6 +607,55 @@ async def test_room_save_unknown_area(
     assert _rooms_entry(hass) is None
 
 
+async def test_room_raises_saved_minutes_to_the_minimum_of_the_kind(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal("binary_sensor.kitchen_motion", "present", 0)],
+        },
+    )
+    # The same entity is a door later: it counts from a moment, one minute at least.
+    hass.states.async_set(
+        "binary_sensor.kitchen_motion", "off", {"device_class": "door"}
+    )
+
+    answer = await _call(client, {"type": ROOM, "area_id": home["kitchen"]})
+
+    shown = answer["result"]["signals"][0]
+    assert (shown["min_minutes"], shown["minutes"]) == (1, 1)
+    # What the page sends back is valid.
+    saved = await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal(shown["entity_id"], shown["role"], shown["minutes"])],
+        },
+    )
+    assert saved["success"]
+
+
+async def test_room_save_refuses_an_entity_id_without_a_dot(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    answer = await _call(
+        client,
+        {
+            "type": ROOM_SAVE,
+            "area_id": home["kitchen"],
+            "signals": [_signal("light")],
+        },
+    )
+    assert answer["error"]["code"] == "invalid_format"
+    assert _rooms_entry(hass) is None
+
+
 # -- areas --------------------------------------------------------------------------
 
 
@@ -744,6 +794,29 @@ async def test_a_floor_with_a_plan_cannot_be_hidden(
 
     assert answer["error"]["code"] == "invalid_format"
     assert _rooms_entry(hass) is None
+
+
+async def test_a_floor_that_got_a_plan_is_no_longer_hidden(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    client = await hass_ws_client(hass)
+    planned = fr.async_get(hass).async_create("Top floor", level=1)
+    await _call(
+        client,
+        {
+            "type": AREAS_SAVE,
+            "hidden_floors": [planned.floor_id],
+            "hidden_areas": [],
+            "outdoor_areas": [],
+        },
+    )
+    floor(hass, sensor("study", "Study"))
+
+    answer = await _call(client, {"type": AREAS})
+
+    shown = {f["name"]: f for f in answer["result"]["floors"]}["Top floor"]
+    assert shown["has_plan"] is True
+    assert shown["hidden"] is False
 
 
 # -- take_detectors ------------------------------------------------------------------

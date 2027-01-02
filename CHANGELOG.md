@@ -142,6 +142,14 @@ and is not used. Places that existed before keep working.
 
 ### Fixed
 
+- **Hidden floors and areas, repairs and room signals.** A floor that got a
+  plan after it was hidden shows its areas again and can be changed on the
+  areas page; an area switched off with *Show* no longer leaves its drawn room
+  on *Today*; a stuck signal in a room that a drawn room took over is a repair
+  for everybody who may read that floor, and repairs of hidden areas are
+  gone; a signal saved with 0 minutes no longer blocks every later save of
+  its room; a signal removed on the room page is offered under *Add a signal*
+  at once. *Requires restart.*
 - **Places:** someone unseen for more than 3 s no longer counts the time
   before the gap towards a place. Walking past a bed with a short dropout can
   no longer leave it occupied. *Requires restart.*

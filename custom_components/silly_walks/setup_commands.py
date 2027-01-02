@@ -181,7 +181,7 @@ def _valid_signals(hass: HomeAssistant, raw: list[Any]) -> list[dict[str, Any]] 
         entity_id = item.get(KEY_ENTITY_ID)
         role = item.get(KEY_ROLE)
         minutes = item.get(KEY_MINUTES)
-        if not isinstance(entity_id, str) or entity_id in seen:
+        if not isinstance(entity_id, str) or "." not in entity_id or entity_id in seen:
             return None
         seen.add(entity_id)
         if signal_kind(hass, entity_id) is None:
@@ -245,13 +245,14 @@ def ws_room(
         minutes = item.minutes
         if minutes is None:
             minutes = kind.minutes if kind else 0
+        # As `_signal()` does: what counts from a moment counts at least a minute.
+        minutes = max(_min_minutes(kind), minutes)
         signals.append(
             {
                 **_shown(item.entity_id, kind, role, minutes),
                 **signal_class(hass, item.entity_id),
             }
         )
-    taken = {item.entity_id for item in stored}
     candidates = [
         {
             **_shown(entity_id, kind, kind.role, kind.minutes),
@@ -259,7 +260,6 @@ def ws_room(
             "here": entity_area == area.id,
         }
         for entity_id, kind, entity_area in _candidates(hass)
-        if entity_id not in taken
     ]
     connection.send_result(
         msg["id"],
@@ -368,7 +368,8 @@ def ws_areas(
             "name": floor.name,
             "level": floor.level,
             "has_plan": floor.floor_id in planned,
-            "hidden": floor.floor_id in hidden_floors,
+            # A floor with a plan is never hidden; a stale id drops on the next save.
+            "hidden": floor.floor_id in hidden_floors and floor.floor_id not in planned,
             "areas": [area_item(a) for a in areas if a.floor_id == floor.floor_id],
         }
         for floor in ordered_registry_floors(hass)
