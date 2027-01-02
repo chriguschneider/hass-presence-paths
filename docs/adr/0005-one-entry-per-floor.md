@@ -36,3 +36,12 @@ page and applies changes in place, without a reload. Whatever walks over the
 entries for floors leaves it out.
 
 Decided by: ADR-0012.
+
+## Amendment 2027-01-02 (#187)
+
+A third kind of entry, "Household" (ADR-0010): at most one, with one subentry
+per person. It is added with *Add* or by the first save from the page, and
+applies changes in place, without a reload of itself or of a floor. It is not a
+floor: whatever walks over the entries for floors leaves it out.
+
+Decided by: ADR-0010.

@@ -1,11 +1,7 @@
 # ADR-0010: The household is a separate, optional part that knows people
 
-- **Status:** Proposed
-- **Date:** 2027-01-01
-
-Not accepted with the page (ADR-0011). It has to be decided before the first
-code of the household, and is written down now so that the page leaves room for
-it.
+- **Status:** Accepted
+- **Date:** 2027-01-02
 
 ## Context
 
@@ -21,28 +17,24 @@ part, who lives here and whose bed it is, no radar can know.
 
 ## Decision
 
-**A second kind of entry, at most one, never required.** *Add* asks: floor or
-household. An entry is a floor unless it says otherwise, so existing entries do
-not change. Who only wants floors never sees the household, and it works
-without any sensor of this integration. This extends ADR-0005, which gets an
-amendment when this ADR is accepted.
-
-**What belongs to it**
+**A third kind of entry, at most one, never required**, beside the floors and
+"Rooms" (ADR-0012). *Add* asks: floor or household. The page creates it on the
+first save too, as it does "Rooms". An entry is a floor unless it says
+otherwise, so existing entries do not change. Who only wants floors never sees
+the household, and it works without any sensor of this integration. It has one
+subentry per person and no forms of its own: the page sets it up.
 
 | Part | Has |
 |---|---|
-| Person | a `person` entity; optional: a bed, a schedule, signs of sleep |
-| Home | who counts, holidays, the waiting time |
-
-A bed, a schedule and a sign are entities of Home Assistant, from this
-integration or any other.
+| Person | a `person` entity of Home Assistant, a colour, *the signal can stay behind* (a key fob, a tablet), optionally one entity that is on while they sleep |
+| Home | the people, how long until somebody who left is *away*, holidays, visitors |
 
 **The engine does not know people.** The boundary runs in both directions:
 
 - `engine/` gets no name, no person and no result of the household. The floor's
   option *People who live here* stays what it is, a number.
-- The household reads occupied, empty or unknown and how many, like any other
-  entity. It never gets a track, a position or the heat map.
+- The household reads states of entities, like any other reader. It never gets
+  a track, a position or the heat map.
 - No dot on a plan gets a name. Whose bed it is, is what the user entered, not
   what a sensor found out.
 
@@ -54,6 +46,41 @@ tested with invented people. Neither folder imports the other.
 changes nothing that the states do not say. Every result names its reason.
 Without usable data it is *unknown*, never *away* or *empty* (as ADR-0004).
 
+**A person** is *home*, *asleep*, *away* or *unknown*.
+
+- Coming home counts at once. Leaving counts after 5 minutes without a break;
+  the time is an option of the home.
+- *Asleep* means at home and the person's sleep entity is on. It comes from
+  what the user already has (a switch, a schedule). Recognising sleep is a
+  later step (#188).
+
+**The home** takes the first state that fits:
+
+1. **Holidays**: set by hand, until somebody of the household comes home.
+2. **Away** after *We are leaving*.
+3. **Asleep**: everybody of the household who is at home is asleep.
+4. **Home**: somebody of the household or a visitor is there.
+5. **Away**: nobody is there.
+6. **Unknown**: no usable data. Never *away* instead.
+
+When only people whose signal can stay behind are left, the home stays *home*
+with the note *perhaps empty*, because a child may be there alone.
+
+**By hand.** *We are leaving* makes the home *away* at once and asks: away or
+holidays, and whether somebody stays. After 5 minutes it checks who is still
+there; signals that can stay behind do not count then, except for a person
+named as staying. *That is wrong* sets the state of a person or of the home.
+Each has *Undo*. By hand always wins until something really changes.
+
+**Who may press.** Setting up is for admins. *We are leaving* and *That is
+wrong* may be pressed by everybody who may see the page.
+
+**No states of one's own** such as "cinema" or "cleaning": those are
+activities, and a helper of Home Assistant holds them.
+
+**Entities**: a status per person and one for the home, switches for holidays
+and visitors, a button *We are leaving*.
+
 **It reports, it does not act.** No light, lock, alarm or wake-up. No
 calendar, no tracking of its own, no probabilities that learn, no "who is in
 which room".
@@ -63,30 +90,51 @@ and which kinds of signs, no names, no states, no times. Logs say "person 1".
 There is no history of its own: the entities are in Home Assistant's recorder
 like all others, and the setup guide says how to exclude them.
 
-**On the page** the household gets its own key in `silly_walks/overview`, its
-own sections on *Start* and the tab *People*. Without a household they do not
-appear.
+**On the page** the household gets its own key in `silly_walks/overview`, a row
+of tiles on *Today* (below the status and *Needs you*, above the rooms: the
+home, each person, visitors), a page of the home and of each person, the tab
+*People*, and a timeline of the last 24 hours instead of a tab with a history.
+Without a household none of it appears.
 
-## Open, to be decided before this is accepted
+## How the decisions are read
 
-1. **How long until somebody who left is "away"?** Coming home counts at once.
-   Proposal for leaving: 5 minutes without interruption, as an option. At once
-   makes the home flicker when a phone loses the Wi-Fi; longer delays what
-   starts when nobody is home.
-2. **Signals that stay behind** (a key fob, a tablet). Proposal: a check box per
-   person. When only such signals are left, the home stays *home* with the note
-   "perhaps empty", because children may be there alone.
-3. **Who has to sleep** for the home to be asleep: everybody who lives here, or
-   everybody who is here. Proposal: everybody who is here, as an option.
+Details the decisions above leave open. Merging this ADR confirms them.
+
+- The check after *We are leaving* comes after a fixed 5 minutes and looks at
+  the signals of that moment, not at the waiting time of each person. An
+  unusable signal counts as nobody.
+- *Comes home* means: somebody who was gone is there again. A key fob that lay
+  there all along never comes home.
+- Only people whose signal can stay behind are asked about as staying, one
+  switch per person, and only for *away*: with somebody staying it is not
+  holidays.
+- The person's own status stays what their signal says after *We are leaving*;
+  only the home disregards a signal that can stay behind.
+- "Until something really changes": a person set by hand stays so until what
+  their signals say changes. A home set to *home* or *asleep* stays so until a
+  person's state or the visitors change. A home set to *away* or *holidays*
+  ends when somebody comes home; *away* also ends when visitors are switched
+  on. *Unknown* is no change.
+- Visitors are switched by hand, on the page or with their switch, so that an
+  automation can do it. They do not count for *asleep*, do not end holidays,
+  and everybody who may see the page may switch them.
+- There is no option "asleep only when everybody who lives here sleeps".
+- For 90 s after a start an unusable signal keeps the saved state (as
+  ADR-0012).
+
+Decided by: owner (#187).
 
 ## Consequences
 
-- The sentence "not a tracker that knows who somebody is" in `AGENTS.md` becomes
-  too narrow and is replaced when this ADR is accepted.
+- The sentence "not a tracker that knows who somebody is" in `AGENTS.md` was too
+  narrow and is replaced.
 - Every place in the code that walks over the entries and expects floors has to
-  skip the household. The page's code asks one function from the start
-  (ADR-0011); the forms and the services follow.
+  skip the household.
 - Sleep stays uncertain with two people in a bed: no radar says which of them
   got up. So a person needs a sign of their own.
-- The integration gets broader. Against that: optional, its own folder, its own
-  tests, no actions.
+- The integration gets broader, with a `switch` platform. Against that:
+  optional, its own folder, its own tests, no actions.
+- Amends ADR-0005 (a third kind of entry) and ADR-0011 (a tab, names on the
+  page's messages, commands for everybody who sees the page).
+
+Written by Claude for the maintainer.

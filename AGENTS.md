@@ -139,8 +139,11 @@ the plan of each floor (ADR-0011). Admins set up rooms without a
 presence sensor there (ADR-0012); floors, sensors and places are set up in the
 forms.
 
-It is **not** a light controller (it reports, automations act), not a tracker
-that knows who somebody is, not a camera and not a floor plan editor.
+It is **not** a light controller (it reports, automations act), not a camera,
+not a floor plan editor, and not for sensors that only report motion. No
+sensor recognises anybody: the optional household (ADR-0010) knows who is at
+home because Home Assistant says so, and whose sleep switch is whose because
+the user entered it. Nothing says who is in which room.
 
 **No personal data in this repo.** It is public. Examples, tests, fixtures,
 issues and screenshots use invented people and rooms ("Alex", "Study"), never
@@ -232,6 +235,10 @@ an `event` platform and fixture files under `tests/fixtures/`.
   several sensors fails, the others go on; one that hardly ever saw someone in
   a place does not cover it. The outage itself empties nothing, and after a
   start nothing is empty before its sensors have connected or 90 s have passed.
+- **The household and the engine know nothing of each other** (ADR-0010):
+  `household/` has no HA imports and no clock, neither folder imports the
+  other, no dot on a plan gets a name, and diagnostics and logs hold no name,
+  state or time of a person.
 - **`docs/engine.md` is the specification.** Rules and defaults change there
   and in the code together.
 - **No place without an emergency exit time** (ADR-0004).
