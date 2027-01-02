@@ -247,7 +247,7 @@ export class SillyWalksPage extends Base {
       makePanel(this._tab.node, tab.id);
       dom.main.appendChild(this._tab.node);
     }
-    this._tab.update({ hass, overview, data, path, narrow, prefix, press: this._press.node });
+    this._tab.update({ hass, overview, data, path, narrow, prefix, press: this._press.node, presser: this._press });
     // Today places the line itself, below its status field; every other tab gets it first.
     if (!this._press.node.hidden && this._press.node.parentNode !== this._tab.node) {
       this._tab.node.prepend(this._press.node);

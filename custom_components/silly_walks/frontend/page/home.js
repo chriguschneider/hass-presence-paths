@@ -6,7 +6,12 @@
 import { DEFAULT_PREFIX, sinceText } from './house.js';
 import { TEXTS as STATUS_TEXTS, homeReason, householdOf, statusWord } from './household.js';
 import { SYMBOLS, symbol } from './icons.js';
+import { canPress, createChoice, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+
+export const COMMAND_STATUS = 'silly_walks/household/status';
+/** What the home can be set to by hand (household/home.py HomeStatus). */
+export const CHOICES = ['home', 'asleep', 'away', 'holidays'];
 
 export const TEXTS = {
   en: {
@@ -26,6 +31,7 @@ export const TEXTS = {
     rule_home: 'Somebody is there, also a visitor',
     rule_nobody: 'Nobody has been there for {away_minutes} minutes',
     rule_unknown: 'No data to use',
+    change: 'Change status',
   },
   de: {
     back: 'Zurück',
@@ -44,6 +50,7 @@ export const TEXTS = {
     rule_home: 'Jemand ist da, auch Besuch',
     rule_nobody: 'Seit {away_minutes} Minuten ist niemand da',
     rule_unknown: 'Keine brauchbaren Daten',
+    change: 'Status ändern',
   },
 };
 
@@ -147,7 +154,22 @@ export function create() {
   headText.append(word, why, note);
   const setUp = element('a', 'button');
   head.append(round, headText, setUp);
-  status.appendChild(head);
+  // "Change status": a choice of four, only with the right; it wraps when narrow.
+  const correct = element('div', 'correct');
+  const question = element('p', 'small');
+  const choice = createChoice(
+    CHOICES,
+    (value, pressed) => {
+      sendWhile(context.presser, choice.buttons, { type: COMMAND_STATUS, status: value });
+      // The focus stays on the button that was pressed.
+      pressed.focus();
+    },
+    'wraps',
+  );
+  correct.append(question, choice.node);
+  status.append(head, correct);
+  /** The last context, for the press. */
+  let context = {};
 
   const box = element('section', 'box wide');
   const boxHeading = element('h2');
@@ -161,7 +183,8 @@ export function create() {
   let shownSymbol = 'home';
   let unknown = null;
 
-  function update(context) {
+  function update(next) {
+    context = next;
     const { hass, overview } = context;
     const texts = textsOf(TEXTS, hass);
     const prefix = context.prefix || DEFAULT_PREFIX;
@@ -175,7 +198,8 @@ export function create() {
       result.nodes = [back, missing];
       return;
     }
-    result.nodes = [back, status, box];
+    // The line of the press stands below the box that was pressed.
+    result.nodes = withAnswer([back, status, box], context.press, status);
 
     const home = household.home ?? {};
     const known = typeof home.status === 'string' && home.status in SYMBOL_OF ? home.status : null;
@@ -199,6 +223,15 @@ export function create() {
     setUp.setAttribute('href', `${prefix}/setup`);
     // Only an admin sets up (ADR-0011): the page itself is for everybody.
     setUp.hidden = hass?.user?.is_admin !== true;
+
+    const may = canPress(household) && context.presser !== undefined;
+    if (correct.hidden === may) correct.hidden = !may;
+    setText(question, texts.change);
+    choice.update({
+      words: Object.fromEntries(CHOICES.map((value) => [value, statusWord(value, hass)])),
+      current: known,
+      label: texts.change,
+    });
 
     setText(boxHeading, texts.why);
     setText(order, texts.order);

@@ -177,7 +177,68 @@ export function createPress(getHass, onShown = () => {}) {
  * else first. `nodes` are the nodes of the sections, in order.
  */
 export function withAnswer(nodes, answer, after = null) {
-  if (!answer || answer.hidden) return nodes;
+  // A page that places the line itself keeps its place.
+  if (!answer || answer.hidden || nodes.includes(answer)) return nodes;
   const index = after === null ? -1 : nodes.indexOf(after);
   return [...nodes.slice(0, index + 1), answer, ...nodes.slice(index + 1)];
+}
+
+/** What the user may do: the overview says so (`household.can_press`). */
+export function canPress(household) {
+  return household?.can_press === true;
+}
+
+/**
+ * Sends `message` through `press` while `buttons` cannot be pressed again, so a
+ * double tap is one command. Answers what `press.send` answers.
+ */
+export async function sendWhile(press, buttons, message) {
+  for (const button of buttons) {
+    button.setAttribute('data-busy', 'true');
+    button.setAttribute('aria-disabled', 'true');
+  }
+  try {
+    return await press.send(message);
+  } finally {
+    for (const button of buttons) {
+      button.removeAttribute('data-busy');
+      button.removeAttribute('aria-disabled');
+    }
+  }
+}
+
+/**
+ * A `.choice` of buttons with `role="radio"`, one per value. The nodes stay;
+ * `update` changes words and which one is chosen. What is chosen always follows
+ * what holds (the overview), so a press that failed leaves the old one chosen.
+ * `{ node, buttons, update({ words, current, label }) }`; `pick(value, button)`
+ * is called when a button is pressed.
+ */
+export function createChoice(values, pick, extra = '') {
+  const node = element('div', extra === '' ? 'choice' : `choice ${extra}`);
+  node.setAttribute('role', 'radiogroup');
+  const buttons = values.map((value) => {
+    const button = element('button');
+    button.type = 'button';
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-checked', 'false');
+    button.addEventListener('click', () => {
+      if (button.getAttribute('data-busy') === 'true') return;
+      pick(value, button);
+    });
+    return button;
+  });
+  node.append(...buttons);
+  return {
+    node,
+    buttons,
+    update({ words, current, label }) {
+      if (node.getAttribute('aria-label') !== label) node.setAttribute('aria-label', label);
+      values.forEach((value, index) => {
+        setText(buttons[index], words[value]);
+        const checked = value === current ? 'true' : 'false';
+        if (buttons[index].getAttribute('aria-checked') !== checked) buttons[index].setAttribute('aria-checked', checked);
+      });
+    },
+  };
 }

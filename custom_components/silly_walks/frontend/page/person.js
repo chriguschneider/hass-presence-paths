@@ -5,7 +5,12 @@
 import { DEFAULT_PREFIX, sinceText } from './house.js';
 import { personReason, statusWord, householdOf } from './household.js';
 import { SYMBOLS, symbol } from './icons.js';
+import { canPress, createChoice, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+
+export const COMMAND_PERSON = 'silly_walks/household/person';
+/** What a person can be set to by hand (household/person.py Status). */
+export const CHOICES = ['home', 'asleep', 'away'];
 
 export const TEXTS = {
   en: {
@@ -22,6 +27,8 @@ export const TEXTS = {
     sleep_false: 'Sleep signal: off',
     sleep_null: 'Sleep signal: no data',
     asleep: 'Asleep: at home and the sleep signal is on.',
+    wrong: 'That is wrong',
+    right: 'What is right?',
   },
   de: {
     back: 'Zurück',
@@ -37,6 +44,8 @@ export const TEXTS = {
     sleep_false: 'Schlaf-Zeichen: aus',
     sleep_null: 'Schlaf-Zeichen: keine Daten',
     asleep: 'Schläft: zu Hause und das Schlaf-Zeichen ist an.',
+    wrong: 'Stimmt nicht',
+    right: 'Was stimmt?',
   },
 };
 
@@ -148,7 +157,35 @@ export function create(id) {
   markBox.setAttribute('aria-hidden', 'true');
   markBox.appendChild(mark.node);
   head.append(badge.node, headText, markBox);
-  status.appendChild(head);
+  // "That is wrong": a quiet button that opens the question, only with the right.
+  const wrong = element('button', 'button plain');
+  wrong.type = 'button';
+  wrong.setAttribute('aria-expanded', 'false');
+  const correct = element('div', 'correct');
+  correct.hidden = true;
+  const question = element('p', 'small');
+  const choice = createChoice(CHOICES, (value, pressed) => {
+    // Closed at once; the line says what came of it, and the focus stays near.
+    closeQuestion();
+    wrong.focus();
+    sendWhile(context.presser, [pressed, wrong], { type: COMMAND_PERSON, person: id, status: value });
+  });
+  correct.append(question, choice.node);
+  wrong.addEventListener('click', () => {
+    if (wrong.getAttribute('data-busy') === 'true') return;
+    const open = correct.hidden;
+    correct.hidden = !open;
+    wrong.setAttribute('aria-expanded', String(open));
+    if (open) choice.buttons.find((button) => button.getAttribute('aria-checked') === 'true')?.focus();
+  });
+  status.append(head, wrong, correct);
+
+  /** The last context, for the press. */
+  let context = {};
+  function closeQuestion() {
+    correct.hidden = true;
+    wrong.setAttribute('aria-expanded', 'false');
+  }
 
   const counts = element('section', 'box wide');
   const countsHeading = element('h2');
@@ -159,7 +196,8 @@ export function create(id) {
 
   const result = { nodes: [back, missing], heading, back: arrow, update, stop() {} };
 
-  function update(context) {
+  function update(next) {
+    context = next;
     const { hass, overview } = context;
     const texts = textsOf(TEXTS, hass);
     const prefix = context.prefix || DEFAULT_PREFIX;
@@ -175,7 +213,19 @@ export function create(id) {
     }
     heading.hidden = false;
     setText(heading, typeof person.name === 'string' ? person.name : '');
-    result.nodes = [back, status, counts];
+    // The line of the press stands below the box that was pressed.
+    result.nodes = withAnswer([back, status, counts], context.press, status);
+
+    const may = canPress(householdOf(overview)) && context.presser !== undefined;
+    if (wrong.hidden === may) wrong.hidden = !may;
+    if (!may) closeQuestion();
+    setText(wrong, texts.wrong);
+    setText(question, texts.right);
+    choice.update({
+      words: Object.fromEntries(CHOICES.map((value) => [value, statusWord(value, hass)])),
+      current: person.status,
+      label: texts.right,
+    });
 
     badge.set(person);
     mark.set(person.status);

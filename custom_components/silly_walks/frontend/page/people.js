@@ -7,7 +7,10 @@ import { DEFAULT_PREFIX } from './house.js';
 import { TEXTS as STATUS_TEXTS, householdOf, personReason, wordSince } from './household.js';
 import { symbol } from './icons.js';
 import { create as createPerson, createBadge, createStatusSymbol } from './person.js';
+import { canPress, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+
+export const COMMAND_VISITORS = 'silly_walks/household/visitors';
 
 export const TEXTS = {
   en: {
@@ -16,6 +19,8 @@ export const TEXTS = {
     visitors_here: STATUS_TEXTS.en.visitors_here,
     visitors_nobody: STATUS_TEXTS.en.visitors_nobody,
     visitors_note: 'Visitors count as "somebody is there", but do not end holidays.',
+    visitors_come: 'Visitors are here',
+    visitors_go: 'Visitors have left',
   },
   de: {
     heading: 'Personen und Besuch',
@@ -23,6 +28,8 @@ export const TEXTS = {
     visitors_here: STATUS_TEXTS.de.visitors_here,
     visitors_nobody: STATUS_TEXTS.de.visitors_nobody,
     visitors_note: 'Besuch zählt als «jemand ist da», beendet aber keine Ferien.',
+    visitors_come: 'Besuch ist da',
+    visitors_go: 'Besuch ist weg',
   },
 };
 
@@ -90,14 +97,28 @@ function createVisitorsBox() {
   const value = element('span', 'value');
   row.append(round, text, value);
   const note = element('p', 'small');
-  node.append(row, note);
+  const toggle = element('button', 'button');
+  toggle.type = 'button';
+  node.append(row, note, toggle);
+  let here = false;
+  let presser;
+  toggle.addEventListener('click', () => {
+    if (presser === undefined || toggle.getAttribute('data-busy') === 'true') return;
+    sendWhile(presser, [toggle], { type: COMMAND_VISITORS, here: !here });
+  });
   return {
     node,
-    update(household, hass) {
+    update(household, context) {
+      const { hass } = context;
       const texts = textsOf(TEXTS, hass);
+      here = household.visitors === true;
+      presser = context.presser;
       setText(name, texts.visitors);
-      setText(value, household.visitors === true ? texts.visitors_here : texts.visitors_nobody);
+      setText(value, here ? texts.visitors_here : texts.visitors_nobody);
       setText(note, texts.visitors_note);
+      setText(toggle, here ? texts.visitors_go : texts.visitors_come);
+      const may = canPress(household) && presser !== undefined;
+      if (toggle.hidden === may) toggle.hidden = !may;
     },
   };
 }
@@ -178,8 +199,8 @@ export function create() {
       return box.node;
     });
     setText(heading, textsOf(TEXTS, context.hass).heading);
-    visitors.update(household ?? {}, context.hass);
-    setChildren(node, [heading, ...nodes, visitors.node]);
+    visitors.update(household ?? {}, context);
+    setChildren(node, withAnswer([heading, ...nodes, visitors.node], context.press, visitors.node));
     moveFocus(context, null);
   }
 
