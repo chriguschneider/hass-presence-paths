@@ -5,6 +5,7 @@
 // With something behind `today` in the address (`/today/<id>`) it shows the page
 // of that room instead of the sections (room.js, ADR-0011 amendment).
 import { blocker, createBlocker } from './data.js';
+import * as home from './home.js';
 import * as house from './house.js';
 import * as household from './household.js';
 import * as needs from './needs.js';
@@ -14,6 +15,9 @@ import * as status from './status.js';
 import { createEmpty, setChildren } from './texts.js';
 
 export const TEXTS = { en: {}, de: {} };
+
+/** The id in the address of the page of the home; `~` never starts a room id. */
+const HOME = '~home';
 
 /**
  * The sections, in the order they are shown, one below the other over the whole
@@ -47,8 +51,8 @@ export function create() {
 
   /** The card of a room on the list of rooms, by its address. */
   function cardOf(id, prefix) {
-    const href = house.roomHref(prefix, id);
-    return [...node.querySelectorAll('a.room')].find((link) => link.getAttribute('href') === href) ?? null;
+    const href = id === HOME ? `${prefix}/today/${HOME}` : house.roomHref(prefix, id);
+    return [...node.querySelectorAll('a.room, a.box')].find((link) => link.getAttribute('href') === href) ?? null;
   }
 
   function roomId(context) {
@@ -82,10 +86,11 @@ export function create() {
 
   function showRoom(context, id) {
     closeSections();
-    const kind = wantsSetup(context) ? 'setup' : 'room';
+    const kind = id === HOME ? 'home' : wantsSetup(context) ? 'setup' : 'room';
     if (page?.id !== id || page.kind !== kind) {
       closePage();
-      page = { id, kind, part: (kind === 'setup' ? roomSetup : room).create(id) };
+      const made = kind === 'home' ? home.create() : (kind === 'setup' ? roomSetup : room).create(id);
+      page = { id, kind, part: made };
     }
     page.part.update(context);
     setChildren(node, page.part.nodes);
@@ -119,7 +124,7 @@ export function create() {
     }
     let id = roomId(context);
     if (id !== null) {
-      const drawn = room.drawnRoomOf(context.overview, id);
+      const drawn = id === HOME ? null : room.drawnRoomOf(context.overview, id);
       if (drawn !== null) {
         replaceAddress(context, id, drawn);
         id = drawn;

@@ -170,6 +170,17 @@ a.box { display: block; color: inherit; text-decoration: none; }
 .people .round, .people .person { width: 32px; height: 32px; }
 .people .text > * { display: block; overflow-wrap: anywhere; }
 
+/* ---------- The page of the home: the rules in the order they are tried ---------- */
+
+.rules { margin: 0; padding: 0; list-style: none; }
+.rules > .row .text > * { display: block; overflow-wrap: anywhere; }
+.rules > .row > .tag { flex: none; }
+.rule-n { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--soft); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rules > .row[aria-current] .rule-n { background: var(--accent); color: var(--on-accent); }
+.box > .small + .rules { margin-top: var(--s2); }
+.box.wide > .row > .button { flex: none; }
+.box.wide > .row > .text > .tag { margin-top: var(--s1); }
+
 /* ---------- People: the list and the page of a person ---------- */
 
 .people-tab > .box.third > .row .text > * { display: block; overflow-wrap: anywhere; }
