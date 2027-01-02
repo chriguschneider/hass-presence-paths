@@ -360,3 +360,63 @@ describe('detailOf', () => {
     expect(roomsModule.detailOf(null, false, texts)).toBe('No signal');
   });
 });
+
+describe('two quick switches (#346)', () => {
+  function held() {
+    const saves = [];
+    const loads = [];
+    const hass = {
+      callWS: vi.fn((msg) => {
+        let resolve;
+        const promise = new Promise((done) => {
+          resolve = done;
+        });
+        (msg.type === roomsModule.COMMAND_SAVE ? saves : loads).push({ msg, resolve });
+        return promise;
+      }),
+    };
+    const store = roomsModule.createStore();
+    store.use({ hass });
+    store.data = { floors: [], other: [] };
+    store.working = { floors: new Set(), areas: new Set(), outdoors: new Set() };
+    return { store, saves, loads };
+  }
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const hiddenArea = (id) => ({ id, hidden: true, outdoors: false });
+
+  it('keeps both switches when an older list answer comes late', async () => {
+    const { store, saves, loads } = held();
+    store.save((next) => next.areas.add('a'));
+    await flush();
+    saves[0].resolve({});
+    await flush();
+    // The list is being read again; switch B is pressed before it is back.
+    expect(loads).toHaveLength(1);
+    store.save((next) => next.areas.add('b'));
+    await flush();
+    loads[0].resolve({ floors: [], other: [hiddenArea('a')] });
+    await flush();
+    expect(store.working.areas.has('b')).toBe(true);
+    expect(saves).toHaveLength(2);
+    expect([...saves[1].msg.hidden_areas].sort()).toEqual(['a', 'b']);
+    saves[1].resolve({});
+    await flush();
+    loads[1].resolve({ floors: [], other: [hiddenArea('a'), hiddenArea('b')] });
+    await flush();
+    expect([...store.working.areas].sort()).toEqual(['a', 'b']);
+  });
+
+  it('sends a press during a save afterwards, with both', async () => {
+    const { store, saves } = held();
+    store.save((next) => next.areas.add('a'));
+    await flush();
+    store.save((next) => next.outdoors.add('b'));
+    await flush();
+    expect(saves).toHaveLength(1);
+    saves[0].resolve({});
+    await flush();
+    expect(saves).toHaveLength(2);
+    expect(saves[1].msg.hidden_areas).toEqual(['a']);
+    expect(saves[1].msg.outdoor_areas).toEqual(['b']);
+  });
+});

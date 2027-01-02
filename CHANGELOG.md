@@ -142,6 +142,9 @@ and is not used. Places that existed before keep working.
 
 ### Fixed
 
+- **Two quick area switches no longer undo one another.** Pressing a second
+  switch while the first is still being saved or read back keeps both, and the
+  last save holds both; requires restart.
 - **Hidden floors and areas, repairs and room signals.** A floor that got a
   plan after it was hidden shows its areas again and can be changed on the
   areas page; an area switched off with *Show* no longer leaves its drawn room

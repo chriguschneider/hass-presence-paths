@@ -213,6 +213,35 @@ describe('the page of a floor without a plan', () => {
     expect(status.className).toContain('problem');
   });
 
+  it('keeps a second press made before the list is read again (#346)', async () => {
+    const loads = [];
+    const hass = hassOf();
+    const answer = hass.callWS.getMockImplementation();
+    hass.callWS.mockImplementation((msg) => {
+      // The first list read is the page's own; later ones are held back.
+      if (msg.type === 'silly_walks/areas' && loads.armed) return new Promise((resolve) => loads.push(resolve));
+      return answer(msg);
+    });
+    const { host } = open(hass, overviewOf(noPlan('cellar')), ['floors', 'floor_cellar']);
+    await flush();
+    loads.armed = true;
+    const input = host.querySelector('input.switch');
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    expect(loads).toHaveLength(1);
+    input.checked = true;
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // The older list still says "hidden"; it must not put the switch back.
+    loads[0](AREAS);
+    await flush();
+    const saves = hass.callWS.mock.calls.map(([msg]) => msg).filter((msg) => msg.type === 'silly_walks/areas/save');
+    expect(saves.at(-1).hidden_floors).toEqual(['attic']);
+    expect(host.querySelector('input.switch')).toBe(input);
+    expect(input.checked).toBe(true);
+  });
+
   it('shows a hidden floor with the switch off', async () => {
     const { host } = open(hassOf(), overviewOf(withPicture('flat', null)), ['floors', 'floor_attic']);
     await flush();
