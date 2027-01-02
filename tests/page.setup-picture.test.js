@@ -162,6 +162,16 @@ describe('the sub page', () => {
     expect(byText(host, 'Remove picture')).toBeDefined();
   });
 
+  it('shows a small preview that keeps its aspect ratio', () => {
+    const { host } = openSub(hassOf({ sent: { day: URLS.day, night: null, points: null } }));
+    for (const image of host.querySelectorAll('img')) {
+      expect(image.style.maxWidth).toBe('100%');
+      expect(image.style.maxHeight).toBe('240px');
+      expect(image.style.width).toBe('auto');
+      expect(image.style.height).toBe('auto');
+    }
+  });
+
   it('with both pictures offers another for each and no help for the night', () => {
     const { host } = openSub(hassOf({ sent: { day: URLS.day, night: URLS.night, points: null } }));
     const images = [...host.querySelectorAll('img')];
