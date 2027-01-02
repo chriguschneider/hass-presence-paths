@@ -154,6 +154,8 @@ class Place:
         # Last sighting inside, or when counting started (again): the quiet
         # times of rules 3 to 6 run from here.
         self._quiet_from: float | None = None
+        # The emergency exit time does not run before this; None while it is held.
+        self._exit_from: float | None = None
         self._witness_at: float | None = None
         self._exit: tuple[float, int | None] | None = None
         self._empty_at: float | None = None
@@ -262,6 +264,13 @@ class Place:
             # Counting goes on with the old count, the quiet times start again.
             self._offline = False
             self._quiet_from = now
+        if self._count is None and sensors & waiting:
+            # Issue #233: a sensor that has not connected yet may be the one
+            # that sees somebody, so the exit time waits for it.
+            self._exit_from = None
+        elif self._exit_from is None:
+            self._exit_from = now
+            self._new_from = None
 
         box = self.config.box
         inside = self._seen_inside(now, tracks, offline)
@@ -276,7 +285,12 @@ class Place:
         self._elsewhere_rule(now, home, witness)
         if home == 0 and now - self._quiet_from >= NOBODY_HOME_S:
             self._set_count(now, 0, Reason.NOBODY_HOME)
-        if not witness and now - self._quiet_since() >= self.config.exit_after_s:
+        if (
+            not witness
+            and self._exit_from is not None
+            and now - max(self._quiet_since(), self._exit_from)
+            >= self.config.exit_after_s
+        ):
             self._set_count(now, 0, Reason.EMERGENCY_EXIT)
         self._new_place_rule(now, tracks, inside, witness, waiting)
         return self._publish(now, tracks, witness, waiting)

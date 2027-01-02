@@ -3,6 +3,7 @@ sensor."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
@@ -845,3 +846,164 @@ async def test_changing_a_place_on_a_floor_with_rooms_checks_its_room(
     )
     assert result["reason"] == "reconfigure_successful"
     assert entry.subentries["desk"].data[CONF_SENSORS] == ["study"]
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        {
+            CONF_CAPACITY: 1,
+            CONF_EXIT_AFTER_S: 900.0,
+            CONF_ENTER_S: 5,
+            CONF_ENTER_WINDOW_S: 10,
+            CONF_RELEASE_DELAY_S: 0.0,
+        },
+        {
+            CONF_BOX: [3.0, 2.0, 4.0, 3.0],
+            CONF_CAPACITY: 1,
+            CONF_EXIT_AFTER_S: 900.0,
+            CONF_ENTER_S: 5,
+            CONF_ENTER_WINDOW_S: 10,
+            CONF_RELEASE_DELAY_S: 0.0,
+        },
+        {
+            CONF_BOX: {
+                CONF_X_FROM: "bad",
+                CONF_Y_FROM: float("nan"),
+                CONF_X_TO: True,
+                CONF_Y_TO: 3.0,
+            },
+            CONF_CAPACITY: 1,
+            CONF_EXIT_AFTER_S: 900.0,
+            CONF_ENTER_S: 5,
+            CONF_ENTER_WINDOW_S: 10,
+            CONF_RELEASE_DELAY_S: 0.0,
+        },
+        {
+            CONF_BOX: BOX,
+            CONF_CAPACITY: 1,
+            CONF_ENTER_S: 5,
+            CONF_ENTER_WINDOW_S: 10,
+            CONF_RELEASE_DELAY_S: 0.0,
+        },
+        {
+            CONF_BOX: BOX,
+            CONF_CAPACITY: 1,
+            CONF_EXIT_AFTER_S: 0.0,
+            CONF_ENTER_S: 5,
+            CONF_ENTER_WINDOW_S: 10,
+            CONF_RELEASE_DELAY_S: 0.0,
+        },
+        {
+            CONF_BOX: BOX,
+            CONF_CAPACITY: 1,
+            CONF_EXIT_AFTER_S: 900.0,
+        },
+        {
+            CONF_KIND: ["bed"],
+            CONF_BOX: None,
+            CONF_CAPACITY: "two",
+            CONF_WITNESSES: None,
+            CONF_EXIT_AFTER_S: "bad",
+            CONF_ENTER_S: 0,
+            CONF_ENTER_WINDOW_S: "bad",
+            CONF_RELEASE_DELAY_S: -1,
+        },
+        {},
+    ],
+    ids=[
+        "no_box",
+        "box_not_a_mapping",
+        "box_with_bad_fields",
+        "no_exit_after_s",
+        "zero_exit_after_s",
+        "no_advanced_keys",
+        "wrong_types",
+        "empty",
+    ],
+)
+async def test_reconfigure_damaged_place_opens_with_defaults_and_saves(
+    hass: HomeAssistant, mock_upstream, damaged: dict[str, Any]
+) -> None:
+    """Issue #233: invalid_subentry tells the user to change the place."""
+    broken = {
+        "data": damaged,
+        "subentry_id": "desk",
+        "subentry_type": SUBENTRY_PLACE,
+        "title": "Desk",
+        "unique_id": None,
+    }
+    entry = await _setup(hass, floor(hass, STUDY, sensor("study", "Study"), broken))
+    issue_id = f"{entry.entry_id}_desk_invalid"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    result = await _reconfigure(hass, entry, "desk")
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "details"
+    suggested = _suggested(result)
+    assert suggested[CONF_NAME] == "Desk"
+    assert suggested[CONF_CAPACITY] == 1
+    assert suggested[CONF_WITNESSES] == []
+    assert suggested[CONF_EXIT_AFTER] == {"hours": 0, "minutes": 15, "seconds": 0}
+    assert suggested[CONF_ADVANCED] == {
+        CONF_ENTER_S: 5,
+        CONF_ENTER_WINDOW_S: 10,
+        CONF_RELEASE_DELAY_S: 0.0,
+    }
+    # Every readable coordinate of the box is kept, the others stay empty.
+    box = damaged.get(CONF_BOX)
+    readable = {
+        key: value
+        for key, value in (box.items() if isinstance(box, dict) else ())
+        if type(value) in (int, float) and math.isfinite(value)
+    }
+    for key in (CONF_X_FROM, CONF_Y_FROM, CONF_X_TO, CONF_Y_TO):
+        assert suggested[key] == readable.get(key)
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form()
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert build(entry).invalid == ()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_reconfigure_damaged_place_with_valid_kind_uses_kind_defaults(
+    hass: HomeAssistant, mock_upstream
+) -> None:
+    broken = {
+        "data": {
+            CONF_KIND: "bed",
+            CONF_BOX: "not-a-box",
+            CONF_CAPACITY: 99,
+            CONF_WITNESSES: [123, "binary_sensor.pc"],
+            CONF_EXIT_AFTER_S: -5,
+        },
+        "subentry_id": "bed",
+        "subentry_type": SUBENTRY_PLACE,
+        "title": "Bed",
+        "unique_id": None,
+    }
+    entry = await _setup(hass, floor(hass, STUDY, sensor("study", "Study"), broken))
+    result = await _reconfigure(hass, entry, "bed")
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "details"
+    suggested = _suggested(result)
+    assert suggested[CONF_KIND] == "bed"
+    assert suggested[CONF_CAPACITY] == 2
+    assert suggested[CONF_WITNESSES] == ["binary_sensor.pc"]
+    assert suggested[CONF_EXIT_AFTER] == {"hours": 12, "minutes": 0, "seconds": 0}
+    assert suggested[CONF_ADVANCED] == {
+        CONF_ENTER_S: 5,
+        CONF_ENTER_WINDOW_S: 10,
+        CONF_RELEASE_DELAY_S: 30,
+    }
+    assert suggested[CONF_X_FROM] is None
+
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], _form(**{CONF_NAME: "Bed", CONF_KIND: "bed"})
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
