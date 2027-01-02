@@ -27,6 +27,7 @@ from .coordinator import (
     storage_key,
 )
 from .entity import create_devices
+from .household_runtime import HouseholdCoordinator, household_store
 from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
@@ -129,7 +130,10 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry; stop every task and connection."""
     if is_household_entry(entry):
-        # Nothing runs yet; the page stays (see page.async_remove_page).
+        # The page stays (see page.async_remove_page).
+        household = getattr(entry, "runtime_data", None)
+        if isinstance(household, HouseholdCoordinator):
+            await household.async_stop()
         return True
     if is_rooms_entry(entry):
         # The page stays (see page.async_remove_page).
@@ -159,6 +163,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if last:
         page.async_remove_page(hass)
     if is_household_entry(entry):
+        await household_store(hass, entry).async_remove()
         if last:
             await pictures.async_remove_empty_folders(hass)
         return
@@ -192,15 +197,27 @@ async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
 
 async def _async_setup_household_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """The "Household" entry (ADR-0010): the page, no card, no platforms. It
-    does nothing yet; its changes never reload anything."""
+    """The "Household" entry (ADR-0010): the page and the household that
+    follows the states of its people; no card, no platforms yet."""
     await page.async_register_page(hass)
-    entry.async_on_unload(entry.add_update_listener(_async_household_changed))
+    store = household_store(hass, entry)
+    household = HouseholdCoordinator(hass, entry, store, await store.async_load())
+    try:
+        await household.async_start()
+        entry.runtime_data = household
+        entry.async_on_unload(entry.add_update_listener(_async_household_changed))
+    except BaseException:
+        await household.async_stop()
+        raise
     return True
 
 
 async def _async_household_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Never a reload, neither of the entry nor of a floor."""
+    """Changes apply in place: never a reload, neither of the entry nor of a
+    floor."""
+    household = getattr(entry, "runtime_data", None)
+    if isinstance(household, HouseholdCoordinator):
+        await household.async_apply()
 
 
 async def _async_rooms_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
