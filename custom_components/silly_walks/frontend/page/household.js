@@ -121,6 +121,8 @@ export function personReason(person, hass) {
 export function homeReason(household, hass) {
   const texts = textsOf(TEXTS, hass);
   const reason = household?.home?.reason;
+  // The home shares these two with a person (household/home.py HomeReason).
+  if (reason === 'by_hand' || reason === 'no_data') return texts[reason];
   if (!HOME_REASONS.includes(reason)) return '';
   const id = household.home.person;
   const name = (household.people ?? []).find((person) => person.id === id)?.name ?? '';
