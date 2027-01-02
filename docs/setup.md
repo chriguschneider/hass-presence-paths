@@ -515,7 +515,9 @@ points far apart: too close together they are refused, and you tap again.
 both points fit*, and the picture is moved and scaled to fit the plan. With the
 keyboard, each side has a cross: arrow keys move it (Shift for larger steps)
 and Enter sets the point. The floor needs its rooms first: the plan for
-tapping is an outline of them.
+tapping is an outline of them. Once fitted, the plan shows the picture's walls
+around the floor's box, up to 0.75 m on each side; the box itself, and what
+counts as a sighting, do not change.
 
 **Remove it.** *Remove picture* deletes both pictures and the points. The plan
 looks as before; rooms and places stay. A new day picture of another shape also

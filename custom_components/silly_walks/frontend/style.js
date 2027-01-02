@@ -190,6 +190,7 @@ export const STYLE = `
   .legend.pictured .place.occupied .fill { fill: #84d1fd; fill-opacity: 0.5; }
   .legend.pictured svg:has(.room-ground) { background: none; }
   .legend.pictured .room-ground { fill: #eef1f3; }
+  .legend.pictured .room-ground.night { fill: #1b2127; }
   .legend.pictured .room-fill.occupied { fill: #84d1fd; fill-opacity: 0.1; stroke: none; }
   .legend.pictured .room-border.occupied {
     display: inline; fill: none; stroke: #84d1fd; stroke-width: 3px;

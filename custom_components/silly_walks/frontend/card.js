@@ -754,7 +754,8 @@ export class SillyWalksCard extends Base {
 
   /** The DOM of a layout, built once; a state only moves and recolours. */
   _buildPlan(layout, heat = null) {
-    const view = viewBoxFor(layout);
+    const shown = this._shownPicture();
+    const view = viewBoxFor(layout, shown);
     // Pixels per metre: as measured last, or as if the plan were MIN_WIDTH_PX wide.
     const scale = this._scale ?? MIN_WIDTH_PX / view.width;
     this._drawn = { view, scale };
@@ -762,7 +763,6 @@ export class SillyWalksCard extends Base {
     const measure = this._measurer(size) ?? ((text, bold) => estimateWidth(text, size, bold));
     const names = labelLayout(layout, view, size, measure);
     const classes = ['plan'];
-    const shown = this._shownPicture();
     if (shown) classes.push('pictured');
     if (this._view !== 'live') classes.push('quiet');
     if (this._view === 'coverage') classes.push('coverage');
@@ -929,7 +929,7 @@ export class SillyWalksCard extends Base {
     // Back to front: the cells, an unknown floor, rooms, places, walls,
     // sensors, people, the held circles, then the names.
     // The defs draw nothing; they go last.
-    const image = heat ? this._buildHeatImage(view, heat) : null;
+    const image = heat ? this._buildHeatImage(viewBoxFor(layout), heat) : null;
     if (image) {
       // On a floor with rooms nothing is drawn beyond an outer wall.
       const roomBoxes = (layout.rooms ?? []).flatMap((r) => r.boxes ?? []);
@@ -1067,8 +1067,9 @@ export class SillyWalksCard extends Base {
       const room = svg('g');
       const d = 'M1 1h12v12h-12Z';
       if (pictured) {
-        // A light ground like the picture the plan lies on, under the sign.
-        room.appendChild(svg('rect', { class: 'room-ground', x: 0, y: 0, width: 14, height: 14 }));
+        // A ground like the picture the plan lies on (light by day, dark by night), under the sign.
+        const ground = this._shownPicture()?.night ? 'room-ground night' : 'room-ground';
+        room.appendChild(svg('rect', { class: ground, x: 0, y: 0, width: 14, height: 14 }));
         room.appendChild(svg('path', { class: 'casing room-casing occupied', d }));
       }
       room.appendChild(svg('path', { class: 'room-fill occupied', d }));

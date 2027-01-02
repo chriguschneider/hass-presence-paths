@@ -270,6 +270,14 @@ describe('the plan with a picture stays readable (ADR-0013, 4/6)', () => {
     expect($$(card, '.legend .room-border.occupied')).toHaveLength(1);
   });
 
+  it('gives the legend sign a dark ground on the night picture only', async () => {
+    const card = await mount({ themes: { darkMode: true } });
+    pictureCallback(MESSAGE);
+    expect($(card, '.legend .room-ground').classList.contains('night')).toBe(true);
+    pictureCallback({ ...MESSAGE, night: null });
+    expect($(card, '.legend .room-ground').classList.contains('night')).toBe(false);
+  });
+
   it('makes the legend follow', async () => {
     const card = await mount();
     expect($(card, '.legend.live').classList.contains('pictured')).toBe(false);

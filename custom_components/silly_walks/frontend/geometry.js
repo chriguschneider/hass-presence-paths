@@ -43,12 +43,44 @@ export function inBox(box, x, y) {
   );
 }
 
+/** How far the view may reach beyond the floor's box to show a picture, per side. */
+export const PICTURE_REACH_M = 0.75;
+
+/** The SVG bounding box of a picture drawn 1 wide and `ratio` high under `matrix`. */
+function pictureBounds(picture) {
+  const m = picture?.matrix;
+  if (!Array.isArray(m) || m.length !== 6 || !m.every(Number.isFinite)) return null;
+  if (!(picture.ratio > 0)) return null;
+  const [a, b, c, d, e, f] = m;
+  const xs = [];
+  const ys = [];
+  for (const [u, v] of [[0, 0], [1, 0], [0, picture.ratio], [1, picture.ratio]]) {
+    xs.push(a * u + c * v + e);
+    ys.push(b * u + d * v + f);
+  }
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+
 /**
  * What the SVG shows, in SVG coordinates: the floor box, or everything in
- * the layout plus MARGIN_M when the floor has none.
+ * the layout plus MARGIN_M when the floor has none. With a floor box and an
+ * aligned picture (`{ ratio, matrix }` as pictureToShow gives it) the view
+ * reaches as far as the picture beyond the box, by PICTURE_REACH_M per side at
+ * most: a floor plan shows the walls around the box, and the box itself stays.
  */
-export function viewBoxFor(layout) {
-  if (layout?.floor?.box) return boxToSvg(layout.floor.box);
+export function viewBoxFor(layout, picture = null) {
+  if (layout?.floor?.box) {
+    const rect = boxToSvg(layout.floor.box);
+    const bounds = pictureBounds(picture);
+    if (!bounds) return rect;
+    const reach = (from, to, low, high) => [
+      Math.min(from, Math.max(low, from - PICTURE_REACH_M)),
+      Math.max(to, Math.min(high, to + PICTURE_REACH_M)),
+    ];
+    const [x0, x1] = reach(rect.x, rect.x + rect.width, bounds.x0, bounds.x1);
+    const [y0, y1] = reach(rect.y, rect.y + rect.height, bounds.y0, bounds.y1);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
   const xs = [];
   const ys = [];
   // A place is what is drawn of it: a hidden overhang adds no margin.
