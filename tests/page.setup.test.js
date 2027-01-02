@@ -69,7 +69,7 @@ describe('areas', () => {
     );
     expect($(tab, 'h2').textContent).toBe('Areas');
     const [roomsRow, floorsRow] = rows(tab);
-    expect(rows(tab)).toHaveLength(2);
+    expect(rows(tab)).toHaveLength(4);
     expect(roomsRow.getAttribute('href')).toBe('/silly_walks/setup/rooms');
     expect(roomsRow.querySelector('strong').textContent).toBe('Rooms');
     expect(roomsRow.querySelector('svg')).not.toBeNull();
@@ -115,7 +115,7 @@ describe('areas', () => {
   });
 
   it('exports its rows as a list', () => {
-    expect(setup.AREAS.map((area) => area.id)).toEqual(['rooms', 'floors']);
+    expect(setup.AREAS.map((area) => area.id)).toEqual(['rooms', 'floors', 'people', 'house']);
   });
 });
 

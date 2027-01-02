@@ -6,6 +6,7 @@ import { DEFAULT_PREFIX, floorName } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
 import * as floorsSetup from './setup-floors.js';
+import * as household from './setup-household.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
@@ -127,6 +128,20 @@ export const AREAS = [
     title: (texts) => texts.floors,
     detail: (texts, overview) => floorsLine(overview, texts),
   },
+  {
+    id: 'people',
+    path: 'people',
+    icon: 'people',
+    title: (texts, own) => own.people,
+    detail: (texts, overview, own) => household.peopleLine(overview, own),
+  },
+  {
+    id: 'house',
+    path: 'house',
+    icon: 'home',
+    title: (texts, own) => own.house,
+    detail: (texts, overview, own) => household.houseLine(overview, own),
+  },
 ];
 
 /**
@@ -185,6 +200,10 @@ function createAreas() {
   place();
   return {
     node,
+    /** The way back from a page behind a row: the focus returns to that row. */
+    focusRow(id) {
+      rows.find((row) => row.area.id === id)?.link.focus();
+    },
     update(context) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.areas);
@@ -194,8 +213,9 @@ function createAreas() {
           const href = `${context.prefix || DEFAULT_PREFIX}/setup/${row.area.path}`;
           if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
         }
-        setText(row.title, row.area.title(texts));
-        setText(row.detail, row.area.detail(texts, context.overview));
+        const own = textsOf(household.TEXTS, context.hass);
+        setText(row.title, row.area.title(texts, own));
+        setText(row.detail, row.area.detail(texts, context.overview, own));
       }
     },
   };
@@ -375,6 +395,8 @@ export function create() {
   // rules of the shared design reach them; the sub page says when they change.
   const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
+  const people = household.create(place);
+  let inHousehold = null;
   const floors = floorsSetup.create(place);
   const viewers = viewersSetup.create(place);
   // What Home Assistant saved may turn the tab into the steps: draw again.
@@ -383,7 +405,7 @@ export function create() {
     const overview = steps.ways.hidden ? [column, page.node] : [steps.ways, column, page.node];
     setChildren(
       node,
-      inAreas ? sub.nodes : inFloors ? floors.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inSteps ? steps.nodes : overview,
+      inAreas ? sub.nodes : inFloors ? floors.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inHousehold ? people.nodes : inSteps ? steps.nodes : overview,
     );
   }
   place();
@@ -395,13 +417,17 @@ export function create() {
     inFloors = context.path?.[0] === 'floors' || context.path?.[0] === 'areas';
     const wasViewers = inViewers;
     inViewers = context.path?.[0] === 'viewers';
+    const before = inHousehold;
+    inHousehold = ['people', 'house'].includes(context.path?.[0]) ? context.path[0] : null;
+    const elsewhere = inAreas || inFloors || inPicture || inViewers || inHousehold !== null;
     const admin = context.hass?.user?.is_admin !== false;
     if (admin) steps.prepare(context);
-    inSteps = admin && !inAreas && !inFloors && !inPicture && !inViewers && steps.wants(context);
+    inSteps = admin && !elsewhere && steps.wants(context);
     // The choice is the first child of the overview, for admins.
     steps.ways.hidden = !admin;
-    if (admin && !inSteps && !inAreas && !inFloors && !inPicture && !inViewers) steps.updateWays(context, 'overview');
+    if (admin && !inSteps && !elsewhere) steps.updateWays(context, 'overview');
     place();
+    if (!inHousehold) people.idle();
     if (inSteps) {
       steps.update(context);
       return;
@@ -416,6 +442,11 @@ export function create() {
       viewersRow.reload(context);
       viewersRow.focus();
     }
+    if (inHousehold) {
+      people.update(context);
+      return;
+    }
+    if (before) areas.focusRow(before);
     if (inAreas) {
       sub.update(context);
       return;
@@ -505,6 +536,7 @@ export function create() {
       stopped = true;
       sub.stop();
       picture.stop();
+      people.stop();
       floors.stop();
       viewers.stop();
       viewersRow.stop();
