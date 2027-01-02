@@ -131,6 +131,25 @@ async def test_first_save_creates_the_entry_once(
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
 
 
+async def test_a_person_swapped_out_can_be_added_again(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    assert await async_setup(hass)
+    client = await hass_ws_client(hass)
+
+    res = await _send(client, "person/save", person=ALEX)
+    alex_id = res["result"]["id"]
+    res = await _send(client, "person/save", person_id=alex_id, person=SAM)
+    assert res["success"]
+    entry = _entry(hass)
+    assert entry.subentries[alex_id].unique_id == SAM
+
+    res = await _send(client, "person/save", person=ALEX)
+    assert res["success"]
+    assert len(entry.subentries) == 2
+
+
 async def test_a_change_reaches_the_entities_without_a_reload(
     hass: HomeAssistant, hass_ws_client
 ) -> None:

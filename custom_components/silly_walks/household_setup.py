@@ -227,7 +227,7 @@ async def ws_person_save(
     name = _name(hass, person)
     if existing is not None:
         hass.config_entries.async_update_subentry(
-            entry, existing, data=data, title=name
+            entry, existing, data=data, title=name, unique_id=person
         )
         connection.send_result(msg["id"], {"id": existing.subentry_id})
         return
