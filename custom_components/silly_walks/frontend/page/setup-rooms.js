@@ -249,7 +249,7 @@ function message(status, texts, allowTaken) {
 }
 
 /** The answer line below a box: texts and classes change, the nodes stay. */
-function createAnswer(className = 'answer') {
+export function createAnswer(className = 'answer') {
   const line = element('p', className);
   line.setAttribute('role', 'status');
   const mark = element('span');

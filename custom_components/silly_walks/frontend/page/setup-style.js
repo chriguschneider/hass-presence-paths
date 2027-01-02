@@ -9,4 +9,11 @@ export const SETUP_STYLE = `
 .setup-col .row .text { min-width: 0; overflow-wrap: anywhere; }
 /* The buttons that lead to Home Assistant's own pages carry long texts. */
 .content a.button:not(.round-only) { white-space: normal; text-align: start; }
+/* Step by step: a step that was not open yet is no link, and nothing sticks out at 320 px. */
+.steps a:not([href]) { cursor: default; }
+.ways { min-width: 0; }
+.ways .choice a { white-space: normal; text-align: center; }
+.row.setting > .mark { flex: none; }
+.row.setting .text, .status > div { min-width: 0; overflow-wrap: anywhere; }
+.status .quip { display: block; }
 `;
