@@ -232,6 +232,20 @@ describe('beside the plan', () => {
     ]);
   });
 
+  it('says Asleep for a room where somebody sleeps, never Unknown', () => {
+    for (const [language, word] of [
+      ['en', 'Asleep'],
+      ['de', 'Schläft'],
+    ]) {
+      const { tab, hass } = open(['flat'], [], { language });
+      const list = [floor('flat', { rooms: [room('study', true, { asleep: true }), room('hall', null, { asleep: true })] })];
+      tab.update({ hass, overview: message({ floors: list }), path: [], narrow: false, prefix: '/silly_walks' });
+      const words = [...tab.node.querySelectorAll('section[slot="rooms"] .small')].map((n) => n.textContent);
+      expect(words).toEqual([word, word]);
+      document.body.replaceChildren();
+    }
+  });
+
   it('says it in German', () => {
     const { tab, state } = open(['flat'], [], { language: 'de' });
     state.list = [floor('flat', { rooms: [room('study', true), room('hall', false), room('loft', null)] })];
