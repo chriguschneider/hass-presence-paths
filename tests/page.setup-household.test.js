@@ -564,11 +564,63 @@ describe('the sleep times', () => {
     start.focus();
     start.value = '21:15';
     start.dispatchEvent(new Event('change'));
+    start.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     await flush();
     expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_SAVE, night_start: '21:15' });
     expect(fields(host)[0]).toBe(start);
     expect(document.activeElement).toBe(start);
     expect(host.querySelector('p.answer').textContent).toBe('Saved');
+  });
+
+  it('saves once with the last value of several changes while typing', async () => {
+    const hass = hassOf({ state: sleepAnswer([]) });
+    const { host } = open(hass, ['house']);
+    await flush();
+    const [start] = fields(host);
+    start.focus();
+    const before = hass.sent.length;
+    for (const typed of ['02:00', '21:00', '21:30']) {
+      start.value = typed;
+      start.dispatchEvent(new Event('change'));
+    }
+    await flush();
+    expect(hass.sent).toHaveLength(before);
+    start.blur();
+    await flush();
+    expect(hass.sent.slice(before)).toEqual([{ type: mod.COMMAND_SAVE, night_start: '21:30' }]);
+  });
+
+  it('saves after a pause without blur, as a picker needs', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = hassOf({ state: sleepAnswer([]) });
+      const { host } = open(hass, ['house']);
+      await vi.advanceTimersByTimeAsync(0);
+      const [start] = fields(host);
+      start.focus();
+      const before = hass.sent.length;
+      start.value = '22:00';
+      start.dispatchEvent(new Event('change'));
+      await vi.advanceTimersByTimeAsync(mod.TIME_PAUSE_MS + 10);
+      expect(hass.sent.slice(before)).toEqual([{ type: mod.COMMAND_SAVE, night_start: '22:00' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the typed value when a redraw comes during typing', async () => {
+    const hass = hassOf({ state: sleepAnswer([]) });
+    const { host, sub, show, context } = open(hass, ['house']);
+    await flush();
+    const [start] = fields(host);
+    start.focus();
+    start.value = '21:00';
+    start.dispatchEvent(new Event('change'));
+    sub.update({ ...context, hass: { ...hass, language: 'de', locale: { language: 'de' } } });
+    show();
+    await flush();
+    expect(host.querySelector('h3').textContent).toBe('Schlafzeiten');
+    expect(fields(host)[0].value).toBe('21:00');
   });
 
   it.each([
