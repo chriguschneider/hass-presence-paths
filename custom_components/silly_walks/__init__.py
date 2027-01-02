@@ -35,6 +35,7 @@ from .overview import async_setup_overview
 from .services import async_setup_services
 from .setup_commands import async_setup_setup_commands
 from .signal_rooms import SignalRooms, async_take_over, rooms_of, rooms_store
+from .timeline import async_setup_timeline
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_setup_commands(hass)
     async_setup_household_commands(hass)
     async_setup_household_setup(hass)
+    async_setup_timeline(hass)
     pictures.async_setup_pictures(hass)
     return True
 
