@@ -335,7 +335,8 @@ you need in an issue.
 once. It shows every floor and area of Home Assistant, also rooms without a
 presence sensor (step 12). Floors, sensors and places are set up in the forms
 of the integration; a room without a presence sensor is set up on the page. It
-has the tabs *Today*, *Plan* and, for admins, *Setup*. Once you have added
+has the tabs *Today*, *Plan* and, for admins, *Setup*. Who sees the page is
+chosen per person (below). Once you have added
 people (step 14), the tab *People* joins them, and the header has the button
 *We are leaving* (*We are here* while the home is away or on holidays).
 
@@ -388,18 +389,57 @@ page allows. Floor and view are chosen on one line above it. In *Live* it also
 lists the rooms of the floor with their state (occupied, empty or unknown);
 tap a room to open its page.
 
-**Setup**, for admins only, has a link to the forms for floors, rooms and
-sensors, the list "Floors and rooms on the page" (step 12) and two settings:
+**Setup**, for admins only, has two ways at the top: *Overview* and *Step by
+step*.
 
-- *Show in the sidebar*. Off, the page stays at `/silly_walks`, for example for
-  a link on a dashboard.
-- *Who sees this page*: *Admins* (the start) or *Everybody*. Changing anything
-  stays with admins.
+*Overview* has three boxes:
 
-**"Admins" keeps the page tidy; it does not protect anything.** In Home
-Assistant every user can read the entities. *Everybody* shows a user the floors
-they may read anyway. Everybody can hide the page for themselves by editing
-their own sidebar.
+- *Areas*: *Rooms* (which areas of Home Assistant are rooms on the page, step
+  12), *Floors and plan*, *People* and *House* (step 14). Each row opens its own
+  page, with an arrow back.
+- *Connections*: *Presence sensors*, how many answer and which floors have a
+  silent one.
+- *This page*: *Show in the sidebar* (off, the page stays at `/silly_walks`, for
+  example for a link on a dashboard), *Who sees the page*, and *I have no sense of
+  humour* (plain words only).
+
+Every switch is saved at once; nothing restarts.
+
+*Step by step* asks the same things one after the other, with a list of the
+steps and "Step n of 5": *Rooms* ("Take over n rooms"), *People*, *House*,
+*Picture* and *Who sees*. *People*, *Picture* and *Who sees* can be left out
+(*Leave out*) and caught up later (*Catch up*); *Back* goes one step back. Every
+step is saved at once, and where you stopped is kept in the "Rooms" entry, so
+you can go on later, also on another device. At the end the summary says what
+is set; *Change* opens a step again and *Go to Today* leaves.
+
+**Floors and plan** lists the floors. A floor with a plan is always shown; one
+without a plan has the switch *Show floor*. The page of a floor shows its
+picture (step 13), its sensors and places, and links to Home Assistant's forms.
+**Floors with a plan, their sensors and places are still changed in Home
+Assistant's forms** (*Settings → Devices & services → Silly Walks*); *Setup* only
+leads there.
+
+**Who sees the page** is chosen per person and replaces the former choice
+*Admins / Everybody*. Under *Setup* → *This page* → *Who sees the page* (or the
+last step) every user has a switch, and everybody is on at the start. Admins are
+always on and have no switch. A new user is on.
+
+- Who is switched off has no entry in the sidebar and cannot open the page by
+  its address. Silly Walks gives them nothing at all: no overview, live
+  positions, heat map, picture or timeline, and they cannot press anything of
+  the household. That includes the card on a dashboard: a user who is switched
+  off sees the card's error, not the floor.
+- A wall tablet that shows the page or the card stays switched on, as its user
+  must be on.
+- Anybody else is on, and sees what their rights allow. Changing anything stays
+  with admins.
+- The lock is on the server, but **it is not a lock on Home Assistant**: the
+  entities stay as readable as Home Assistant makes them. Hiding the sidebar
+  entry is comfort only.
+- If you had chosen *Admins* before, only admins have the page until your first
+  change in the list; then the list counts. **Switch off every user who should
+  not see the page.**
 
 **The order of the floors** follows Home Assistant's floors (*Settings →
 Areas*): the one with the highest *Level* comes first. Silly Walks finds the
@@ -470,14 +510,15 @@ room shows the signal as *Stuck*.
 says so and everything else works. An entity that the recorder excludes has no
 past in the trial.
 
-**Hiding and outdoors.** Under *Setup* → *Floors and rooms on the page* an
-admin can switch *Show* off for an area, or for a floor that has no plan. A
+**Hiding and outdoors.** Under *Setup* → *Rooms* an
+admin can switch *Show* off for an area; under *Floors and plan*, *Show floor*
+off for a floor that has no plan. A
 hidden room is not on *Today* and does not count; its entity goes on. An area
 marked *Outdoors* comes last, and outdoor areas and rooms without signals do not
 count in the status. A floor without a *Level* stands after those with one; the
 list links to Home Assistant's areas to set it.
 
-**Take over detectors.** The button *Take over detectors* under *Setup* sets up
+**Take over detectors.** The button *Take over detectors* under *Setup* → *Rooms* sets up
 every area that was never saved, counting its motion and presence detectors.
 Nothing is made without a tap.
 
