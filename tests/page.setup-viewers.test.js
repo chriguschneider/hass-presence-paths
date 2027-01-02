@@ -41,7 +41,7 @@ function hassOf({ language = 'en', users = USERS, panel = { require_admin: false
   };
 }
 
-const saves = (hass) => hass.callWS.mock.calls.map(([message]) => message).filter((message) => message.type !== viewers.COMMAND_VIEWERS);
+const saves = (hass) => hass.callWS.mock.calls.map(([message]) => message).filter((message) => message.type !== viewers.COMMAND_VIEWERS && message.type !== 'silly_walks/setup/progress');
 
 async function openTab(hass, path = []) {
   const tab = setup.create();

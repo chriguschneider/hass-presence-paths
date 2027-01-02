@@ -47,7 +47,7 @@ function open(hass, overview = FLAT) {
 const $ = (tab, selector) => tab.node.querySelector(selector);
 const status = (tab) => $(tab, '[role="status"]');
 /** The commands that change something: the row in This page only asks who is switched off. */
-const saves = (hass) => hass.callWS.mock.calls.filter(([message]) => message.type !== 'silly_walks/viewers');
+const saves = (hass) => hass.callWS.mock.calls.filter(([message]) => !['silly_walks/viewers', 'silly_walks/setup/progress'].includes(message.type));
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
@@ -178,7 +178,7 @@ describe('connections', () => {
     const tab = setup.create();
     document.body.appendChild(tab.node);
     tab.update({ hass: hassOf(), overview: FLAT, data: null, path: ['overview'], narrow: false });
-    expect([...tab.node.children].map((one) => one.className)).toEqual(['two-thirds setup-col', 'box third']);
+    expect([...tab.node.children].map((one) => one.className)).toEqual(['ways wide', 'two-thirds setup-col', 'box third']);
   });
 });
 

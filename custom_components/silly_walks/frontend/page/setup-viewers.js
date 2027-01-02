@@ -149,7 +149,7 @@ export function createRow() {
  * The sub page. Same interface as `setup-areas.js`: `nodes` are the boxes
  * directly in the tab's .content, `onNodes` tells when they change.
  */
-export function create(onNodes = () => {}) {
+export function create(onNodes = () => {}, { bare = false } = {}) {
   const head = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
@@ -158,7 +158,9 @@ export function create(onNodes = () => {}) {
   head.append(arrow, heading);
 
   const oldNote = element('p', 'small wide');
-  const box = element('section', 'box wide');
+  // Bare, for a step of Step by step: no way back, and the list stands in the
+  // step's own box, so `nodes` are the notes and the list, and `line` is the answer.
+  const box = bare ? element('div') : element('section', 'box wide');
   const loadingText = element('p', 'small');
   const errorBox = element('div', 'box problem');
   const errorLine = element('strong');
@@ -176,9 +178,10 @@ export function create(onNodes = () => {}) {
   const lineText = element('span');
 
   let hidden = false;
-  const result = { nodes: [], leave, stop, update };
+  const result = { nodes: [], line, leave, stop, update };
   function publish() {
-    result.nodes = hidden ? [] : [head, ...(showOld() ? [oldNote] : []), box, helpBlock, line];
+    const notes = [...(showOld() ? [oldNote] : []), box, helpBlock];
+    result.nodes = hidden ? [] : bare ? notes : [head, ...notes, line];
     onNodes();
   }
   const helpBlock = element('div', 'wide stack');

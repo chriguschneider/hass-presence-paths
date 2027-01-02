@@ -8,6 +8,7 @@ import { LAUGH_MS, createJoke } from './quips.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
+import * as stepsSetup from './setup-steps.js';
 import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
@@ -369,13 +370,20 @@ export function create() {
   let inAreas = false;
   let inPicture = false;
   let inViewers = false;
+  let inSteps = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
   const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
   const viewers = viewersSetup.create(place);
+  // What Home Assistant saved may turn the tab into the steps: draw again.
+  const steps = stepsSetup.create(place, () => render());
   function place() {
-    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : [column, page.node]);
+    const overview = steps.ways.hidden ? [column, page.node] : [steps.ways, column, page.node];
+    setChildren(
+      node,
+      inAreas ? sub.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inSteps ? steps.nodes : overview,
+    );
   }
   place();
 
@@ -385,7 +393,17 @@ export function create() {
     inPicture = context.path?.[0] === 'picture';
     const wasViewers = inViewers;
     inViewers = context.path?.[0] === 'viewers';
+    const admin = context.hass?.user?.is_admin !== false;
+    if (admin) steps.prepare(context);
+    inSteps = admin && !inAreas && !inPicture && !inViewers && steps.wants(context);
+    // The choice is the first child of the overview, for admins.
+    steps.ways.hidden = !admin;
+    if (admin && !inSteps && !inAreas && !inPicture && !inViewers) steps.updateWays(context, 'overview');
     place();
+    if (inSteps) {
+      steps.update(context);
+      return;
+    }
     if (inViewers) {
       viewers.update(context);
       return;
@@ -483,6 +501,7 @@ export function create() {
       picture.stop();
       viewers.stop();
       viewersRow.stop();
+      steps.stop();
     },
   };
 }

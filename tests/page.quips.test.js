@@ -180,7 +180,7 @@ describe('the switch in Setup', () => {
     const { tab } = open(hass, false);
     humour(tab).checked = true;
     humour(tab).dispatchEvent(new Event('change'));
-    const saves = hass.callWS.mock.calls.filter(([message]) => message.type !== 'silly_walks/viewers');
+    const saves = hass.callWS.mock.calls.filter(([message]) => !['silly_walks/viewers', 'silly_walks/setup/progress'].includes(message.type));
     expect(saves).toEqual([[{ type: 'silly_walks/page/save', plain: true }]]);
     expect(sheet(tab).getAttribute('data-state')).toBe('laughing');
     await flush();
