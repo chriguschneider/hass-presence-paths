@@ -528,6 +528,7 @@ def _repairs(
     entry_ids: list[str],
     user: User | None = None,
     ctx: _Context | None = None,
+    claimed: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The active, not ignored issues of the floors and, for rooms the user may
     read, of the "Rooms" entry (`floor` None, `room` the area id); Home
@@ -563,13 +564,17 @@ def _repairs(
             ),
             None,
         )
-        if (
-            subentry_id is None
-            or subentry_id not in areas
-            or not may_read(hass, user, subentry_id)
-        ):
+        if subentry_id is None or subentry_id not in areas:
             continue
-        found.append((issue_id, None, areas[subentry_id], issue))
+        area_id = areas[subentry_id]
+        if ctx is not None and area_id in ctx.hidden_areas:
+            continue
+        # A drawn room took the area over: its floor's right counts, as the
+        # *Occupied* of the signals no longer moves.
+        owner = (claimed or {}).get(area_id)
+        if not may_read(hass, user, owner if owner is not None else subentry_id):
+            continue
+        found.append((issue_id, None, area_id, issue))
     found.sort(key=lambda item: (_SEVERITY_ORDER.get(item[3].severity, 9), item[0]))
     return [
         {
@@ -721,8 +726,13 @@ def overview_message(
         if _loaded(entry)
     }
     claimed = {
-        item.area_id for found in drawn.values() for item in found if item.area_id
+        item.area_id: entry_id
+        for entry_id, found in drawn.items()
+        for item in found
+        if item.area_id
     }
+    # A floor with a plan is never hidden (ADR-0012).
+    planned = {floor.floor_id for floor in registry_floors.values() if floor}
     entries = [
         entry
         for entry in all_entries
@@ -740,7 +750,11 @@ def overview_message(
 
     def area_rooms(floor_id: str | None) -> list[_Found]:
         """The rooms of the floor's areas; outdoor ones are put aside."""
-        if floor_id is not None and floor_id in ctx.hidden_floors:
+        if (
+            floor_id is not None
+            and floor_id in ctx.hidden_floors
+            and floor_id not in planned
+        ):
             return []
         inside = []
         for area in areas_of_floor.get(floor_id, []):
@@ -761,11 +775,13 @@ def overview_message(
             item
             for item in drawn.get(entry.entry_id, [])
             if item.area_id not in ctx.outdoor_areas
+            and item.area_id not in ctx.hidden_areas
         ]
         outdoors.extend(
             item
             for item in drawn.get(entry.entry_id, [])
             if item.area_id in ctx.outdoor_areas
+            and item.area_id not in ctx.hidden_areas
         )
         if registry_floor is not None and registry_floor.floor_id not in taken:
             taken.add(registry_floor.floor_id)
@@ -828,7 +844,11 @@ def overview_message(
         "floors": floors,
         "household": _household(hass, connection),
         "repairs": _repairs(
-            hass, [entry.entry_id for entry in entries], connection.user, ctx
+            hass,
+            [entry.entry_id for entry in entries],
+            connection.user,
+            ctx,
+            claimed,
         ),
     }
 

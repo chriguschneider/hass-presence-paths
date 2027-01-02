@@ -24,6 +24,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import DATA_DISPATCHER
@@ -1262,7 +1263,7 @@ async def test_hidden_areas_and_floors(
     assert _summary(events[-1]) == [("Up", ["Bedroom"]), ("Plan", [])]
 
 
-async def test_a_floor_with_a_plan_and_a_hidden_floor_gives_no_area_rooms(
+async def test_a_floor_with_a_plan_is_never_hidden(
     hass: HomeAssistant,
     hass_ws_client,
     floors: fr.FloorRegistry,
@@ -1270,11 +1271,86 @@ async def test_a_floor_with_a_plan_and_a_hidden_floor_gives_no_area_rooms(
 ) -> None:
     up = floors.async_create("Up", level=1)
     ar.async_get(hass).async_create("Bedroom", floor_id=up.floor_id)
+    # A stale id: the floor had no plan when it was hidden (ADR-0012).
     _rooms_entry(hass, **{CONF_HIDDEN_FLOORS: [up.floor_id]})
     await _setup(hass, _entry(hass, "Up"))
     client = await hass_ws_client(hass)
     msg_id = await _subscribe(client)
-    assert _summary(await _event(client, msg_id)) == [("Up", [])]
+    assert _summary(await _event(client, msg_id)) == [("Up", ["Bedroom"])]
+
+
+async def test_a_hidden_area_with_a_drawn_room_is_in_no_element(
+    hass: HomeAssistant,
+    hass_ws_client,
+    floors: fr.FloorRegistry,
+    mock_upstream: FakeUpstream,
+) -> None:
+    areas = ar.async_get(hass)
+    study = areas.async_create("Study")
+    attic = areas.async_create("Attic")
+    _rooms_entry(
+        hass,
+        **{CONF_HIDDEN_AREAS: [study.id], CONF_OUTDOOR_AREAS: [attic.id]},
+    )
+    await _setup(hass, _top(hass))
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    message = await _event(client, msg_id)
+    names = [r["name"] for f in message["floors"] for r in f["rooms"]]
+    # Study is hidden, Attic is outdoors; no room of signals takes the place of
+    # a claimed area.
+    assert "Study" not in names
+    assert "Attic" in names
+    assert "Hall" in names
+
+
+async def test_a_repair_of_a_claimed_area_follows_the_floor_and_a_hidden_one_goes(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    mock_upstream: FakeUpstream,
+) -> None:
+    study = ar.async_get(hass).async_create("Study")
+    _motion(hass, MOTION, "off", "Study motion")
+    rooms = _rooms_entry(hass, signal_room(study.id, "Study", _signal(MOTION)))
+    await _start(hass, rooms)
+    top = _top(hass)
+    await _setup(hass, top)
+    sub = next(iter(rooms.subentries))
+    _issue(
+        hass,
+        DOMAIN,
+        f"{rooms.entry_id}_{sub}_{MOTION}_stuck",
+        "detector_stuck",
+        detector="Study motion",
+        room="Study",
+    )
+    # Only the floor's *Occupied* may be read, not that of the signals' room.
+    occupied = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{top.entry_id}_occupied"
+    )
+    assert occupied is not None
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {occupied: True}}})
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    repairs = (await _event(client, msg_id))["repairs"]
+    assert [r["key"] for r in repairs if r.get("room")] == ["detector_stuck"]
+
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {}}})
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    repairs = (await _event(client, msg_id))["repairs"]
+    assert [r for r in repairs if r.get("room")] == []
+
+    # Hidden: no repair, for somebody who may read everything either.
+    hass_admin_user.mock_policy({"entities": {"all": True}})
+    hass.config_entries.async_update_entry(
+        rooms, data={**rooms.data, CONF_HIDDEN_AREAS: [study.id]}
+    )
+    client = await hass_ws_client(hass)
+    msg_id = await _subscribe(client)
+    repairs = (await _event(client, msg_id))["repairs"]
+    assert [r for r in repairs if r.get("room")] == []
 
 
 async def test_a_signal_sends_one_message_and_a_quiet_minute_none(
