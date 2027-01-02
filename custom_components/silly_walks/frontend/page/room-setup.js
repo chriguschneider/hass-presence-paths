@@ -260,8 +260,19 @@ function createRow(onChange, onRemove) {
 /**
  * The setup page of the room `id`. Same interface as the page of a room:
  * `nodes`, `heading`, `back`, `update(context)`, `stop()`.
+ *
+ * `options` let a caller that is not the page of a room use it:
+ * - `area`: the area's id; `id` is then no room, and no overview is asked.
+ * - `info(context)`: with `area`, `{ name }` of the area, null when there is
+ *   none, undefined while that is not known yet.
+ * - `backHref(context)`: where the way back leads (default: the room's page).
+ * - `onNodes()`: called when `nodes` change.
+ * - `around`: `{ before, after, update(context, area), stop() }`, nodes that
+ *   stand above and below the boxes, made by the caller.
  */
-export function create(id) {
+export function create(id, options = {}) {
+  const around = options.around ?? null;
+  const areaOf = (context) => options.area ?? findRoom(context.overview, id)?.area ?? null;
   const back = element('div', 'wide way-back');
   const arrow = element('a', 'button round-only');
   arrow.appendChild(symbol('back'));
@@ -317,8 +328,10 @@ export function create(id) {
   // The boxes are direct children of the tab's .content, so the width rules of
   // the shared design reach them; the part sets them itself when an answer comes.
   const result = { nodes: [back], heading, back: arrow, update, stop };
-  function show(boxes) {
-    result.nodes = [back, ...boxes];
+  function show(boxes, whole = false) {
+    // The caller's boxes belong to a room that exists, not to the notes that it does not.
+    result.nodes = whole ? [back, ...(around?.before ?? []), ...boxes, ...(around?.after ?? [])] : [back, ...boxes];
+    options.onNodes?.();
     if (back.parentNode) setChildren(back.parentNode, result.nodes);
   }
   let context = null;
@@ -366,8 +379,8 @@ export function create(id) {
     trialTimer = null;
     trialAsked += 1;
     const mine = trialAsked;
-    const found = context ? findRoom(context.overview, id) : null;
-    if (!found?.area || !wantsTrial()) {
+    const area = context ? areaOf(context) : null;
+    if (!area || !wantsTrial()) {
       trial = null;
       render();
       return;
@@ -376,7 +389,7 @@ export function create(id) {
     try {
       const answer = await context.hass.callWS({
         type: COMMAND_PREVIEW,
-        area_id: found.area,
+        area_id: area,
         signals: toSave(data.signals),
       });
       const strip = stripOf(answer);
@@ -484,15 +497,15 @@ export function create(id) {
 
   function addSignal(candidate) {
     if (!data || !context || data.signals.some((one) => one.entity_id === candidate.entity_id)) return;
-    const found = findRoom(context.overview, id);
-    if (!found?.area || data.signals.length >= SIGNALS_MAX) return;
+    const area = areaOf(context);
+    if (!area || data.signals.length >= SIGNALS_MAX) return;
     const { entity_id, role, minutes, min_minutes, detector, domain, device_class } = candidate;
     data.signals = [...data.signals, { entity_id, role, minutes, min_minutes, detector, domain, device_class }];
     render();
     // The focus goes to the new row.
     rows.get(entity_id)?.node.focus();
     scheduleTrial();
-    flush(found.area);
+    flush(area);
   }
 
   function message(texts) {
@@ -506,16 +519,32 @@ export function create(id) {
     if (!context || stopped) return;
     const { hass } = context;
     const texts = textsOf(TEXTS, hass);
-    arrow.setAttribute('href', roomHref(context.prefix || DEFAULT_PREFIX, id));
+    arrow.setAttribute('href', options.backHref?.(context) ?? roomHref(context.prefix || DEFAULT_PREFIX, id));
     arrow.setAttribute('aria-label', texts.back);
-    const found = findRoom(context.overview, id);
-    if (!found?.card || !found.area) {
+    let name;
+    let area;
+    if (options.area) {
+      const info = options.info?.(context);
+      if (info === undefined) {
+        setText(waitingText, texts.loading);
+        show([waiting]);
+        setText(heading, '');
+        return;
+      }
+      area = info === null ? null : options.area;
+      name = info?.name ?? '';
+    } else {
+      const found = findRoom(context.overview, id);
+      area = found?.card ? found.area : null;
+      name = found?.card?.name ?? '';
+    }
+    if (!area) {
       setText(missingText, texts.not_found);
       show([missing]);
       setText(heading, '');
       return;
     }
-    setText(heading, found.card.name);
+    setText(heading, name);
     if (!data) {
       setText(waitingText, texts.loading);
       show([waiting]);
@@ -523,9 +552,8 @@ export function create(id) {
     }
     // No box for a drawn room, for no signals, or before the first answer.
     const showTrial = wantsTrial() && trial !== null;
-    show(showTrial ? [box, trialBox] : [box]);
+    show(showTrial ? [box, trialBox] : [box], true);
     setText(title, texts.title);
-    const area = found.area;
     const signals = data.signals;
     const seen = new Set();
     for (const signal of signals) {
@@ -576,16 +604,17 @@ export function create(id) {
 
   function update(next) {
     context = next;
-    const found = findRoom(next.overview, id);
+    const area = areaOf(next);
+    around?.update(next, area);
     // Read the list once per area, not on every overview message.
-    if (found?.area && asked !== found.area) {
-      asked = found.area;
+    if (area && asked !== area) {
+      asked = area;
       data = null;
       status = null;
       trial = null;
       trialAsked += 1;
       clearTimeout(trialTimer);
-      load(found.area);
+      load(area);
     }
     render();
   }
@@ -593,6 +622,7 @@ export function create(id) {
   function stop() {
     stopped = true;
     clearTimeout(trialTimer);
+    around?.stop();
   }
 
   return result;

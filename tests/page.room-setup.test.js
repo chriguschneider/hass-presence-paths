@@ -97,23 +97,23 @@ describe('the address', () => {
     const hass = hassOf({ answers: loaded([signal('binary_sensor.desk')]) });
     const part = await open(hass);
     expect($(part, 'h2').textContent).toBe('Study');
-    expect($(part, 'h3').textContent).toBe('How do you know somebody is here?');
+    expect($(part, '.two-thirds h3').textContent).toBe('How do you know somebody is here?');
     expect($(part, 'a.round-only').getAttribute('href')).toBe('/silly_walks/today/study');
-    expect(hass.calls[0]).toEqual({ type: 'silly_walks/room', area_id: 'study_area' });
+    expect(hass.calls).toContainEqual({ type: 'silly_walks/room', area_id: 'study_area' });
   });
 
   it('shows the page of the room to a user who is no admin, and reads nothing', async () => {
     const hass = hassOf({ admin: false, answers: loaded([]) });
     const part = await open(hass);
     expect($(part, 'section.status')).not.toBeNull();
-    expect($(part, 'h3')).toBeNull();
+    expect($(part, '.two-thirds h3')).toBeNull();
     expect(hass.calls).toEqual([]);
   });
 
   it('shows the room page for a room without an area', async () => {
     const hass = hassOf({ answers: loaded([]) });
     const part = await open(hass, ['nook', 'setup']);
-    expect($(part, 'h3')).toBeNull();
+    expect($(part, '.two-thirds h3')).toBeNull();
     expect(hass.calls).toEqual([]);
   });
 
@@ -152,7 +152,7 @@ describe('a row', () => {
     expect(row.querySelector('.small').textContent).toBe('Jetzt: on');
     expect([...row.querySelectorAll('label')].map((l) => l.textContent)).toEqual(['Jemand da', 'Hält nur']);
     expect(row.querySelector('.actions > button.button').textContent).toBe('Entfernen');
-    expect($(german, 'h3').textContent).toBe('Woran erkennt man, dass jemand da ist?');
+    expect($(german, '.two-thirds h3').textContent).toBe('Woran erkennt man, dass jemand da ist?');
   });
 
   it('says so when the entity has no state', async () => {
@@ -225,7 +225,7 @@ describe('saving', () => {
         ],
       },
     ]);
-    expect($(part, '.answer').textContent).toBe('Saved');
+    expect($(part, '.two-thirds .answer').textContent).toBe('Saved');
   });
 
   it('steps the minutes and stops at min_minutes', async () => {
@@ -263,7 +263,7 @@ describe('saving', () => {
     click(more);
     await flush();
     expect(saves(hass).length).toBe(1);
-    expect($(part, '.answer').textContent).toBe('Saving');
+    expect($(part, '.two-thirds .answer').textContent).toBe('Saving');
     pending.shift()({});
     await flush();
     expect(saves(hass).length).toBe(2);
@@ -271,7 +271,7 @@ describe('saving', () => {
     pending.shift()({});
     await flush();
     expect(saves(hass).length).toBe(2);
-    expect($(part, '.answer').textContent).toBe('Saved');
+    expect($(part, '.two-thirds .answer').textContent).toBe('Saved');
     expect($(part, '.row.signal .value').textContent).toBe('8 min');
   });
 
@@ -287,8 +287,8 @@ describe('saving', () => {
     click(more);
     await flush();
     expect($(part, '.row.signal .value').textContent).toBe('5 min');
-    expect($(part, '.answer').textContent).toBe('Not saved. Invalid signals');
-    expect($(part, '.answer').className).toBe('answer problem');
+    expect($(part, '.two-thirds .answer').textContent).toBe('Not saved. Invalid signals');
+    expect($(part, '.two-thirds .answer').className).toBe('answer problem');
   });
 
   it('removes a signal and sends the rest, an empty list as well', async () => {
@@ -341,7 +341,8 @@ describe('the trial of the last 24 hours', () => {
   it('puts signals and trial straight into the .content of the page, two thirds and one third', async () => {
     const part = await open(hassOf({ answers: withTrial() }));
     const kids = [...part.node.children].map((one) => one.className);
-    expect(kids).toEqual(['wide way-back', 'box two-thirds', 'box third']);
+    // "On the page" above, the link to Home Assistant at the very end.
+    expect(kids).toEqual(['wide way-back', 'box wide', 'answer wide', 'box two-thirds', 'box third', 'button plain']);
     expect(part.node.querySelector('.stage')).toBeNull();
     expect(part.node.querySelector('.content')).toBeNull();
   });

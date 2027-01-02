@@ -5,8 +5,9 @@
 import { DEFAULT_PREFIX, floorName } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
-import * as areaSetup from './setup-areas.js';
 import * as pictureSetup from './setup-picture.js';
+import * as roomsSetup from './setup-rooms.js';
+import { isDetector } from './setup-rooms.js';
 import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
@@ -78,15 +79,7 @@ export const TEXTS = {
   },
 };
 
-const DETECTOR_CLASSES = ['motion', 'occupancy', 'presence', 'moving'];
-
-/**
- * Whether a signal of the overview is a detector: the same rule as the engine's
- * `kind_of` (engine/signals.py), from its domain and device class.
- */
-export function isDetector(signal) {
-  return signal?.detector === true || (signal?.domain === 'binary_sensor' && DETECTOR_CLASSES.includes(signal?.device_class));
-}
+export { isDetector };
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
 const many = (texts, name, count) => fill(count === 1 ? (texts[`${name}_one`] ?? texts[name]) : texts[name], { count });
@@ -120,7 +113,7 @@ export function floorsLine(overview, texts) {
 export const AREAS = [
   {
     id: 'rooms',
-    path: 'areas',
+    path: 'rooms',
     icon: 'sofa',
     title: (texts) => texts.rooms,
     detail: (texts, overview) => roomsLine(overview, texts),
@@ -378,7 +371,7 @@ export function create() {
   let inViewers = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
-  const sub = areaSetup.create(place);
+  const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
   const viewers = viewersSetup.create(place);
   function place() {
@@ -388,7 +381,7 @@ export function create() {
 
   function render() {
     if (!context) return;
-    inAreas = context.path?.[0] === 'areas';
+    inAreas = context.path?.[0] === 'rooms';
     inPicture = context.path?.[0] === 'picture';
     const wasViewers = inViewers;
     inViewers = context.path?.[0] === 'viewers';
