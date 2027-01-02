@@ -279,3 +279,263 @@ async def test_remove_unknown_is_not_found(hass: HomeAssistant, hass_ws_client) 
     res = await _send(client, "person/remove", person_id="unknown")
     assert not res["success"]
     assert res["error"]["code"] == "not_found"
+
+
+BED = "binary_sensor.alex_bed"
+PHONE = "switch.alex_phone_charging"
+DESK = "binary_sensor.alex_desk"
+LAMP = "light.alex_lamp"
+
+
+def _sleep_states(hass: HomeAssistant) -> None:
+    _states(hass)
+    for entity_id in (BED, PHONE, DESK, LAMP):
+        hass.states.async_set(entity_id, "off")
+
+
+async def test_an_old_subentry_reads_as_before(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _sleep_states(hass)
+    alex = _person(ALEX, "Alex")
+    robin = _person(ROBIN, "Robin")
+    alex["data"][CONF_SLEEP_ENTITY] = SLEEP
+    await _start(hass, alex, robin)
+    client = await hass_ws_client(hass)
+    res = await _send(client, "setup")
+    by_name = {p["name"]: p for p in res["result"]["people"]}
+    assert by_name["Alex"]["sleep_mode"] == "entity"
+    assert by_name["Robin"]["sleep_mode"] == "none"
+    assert by_name["Robin"]["sleep_signs"] == []
+    assert by_name["Robin"]["bed_entity"] is None
+    assert res["result"]["night_start"] == "20:00"
+    assert res["result"]["night_end"] == "08:00"
+    assert res["result"]["earliest_wake"] == "05:30"
+    assert res["result"]["latest_wake"] == "12:00"
+    assert [c["entity_id"] for c in res["result"]["bed_candidates"]] == [
+        BED,
+        DESK,
+        SLEEP,
+    ]
+    assert LAMP in [c["entity_id"] for c in res["result"]["against_candidates"]]
+    assert LAMP not in [c["entity_id"] for c in res["result"]["sign_candidates"]]
+
+
+async def test_signs_are_saved_and_each_key_keeps_the_others(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _sleep_states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    alex_id = next(iter(entry.subentries))
+    client = await hass_ws_client(hass)
+    res = await _send(
+        client,
+        "person/save",
+        person_id=alex_id,
+        person=ALEX,
+        sleep_entity=SLEEP,
+        sleep_mode="signs",
+        bed_entity=BED,
+        sleep_signs=[PHONE, PHONE],
+        sleep_against=[DESK, LAMP],
+    )
+    assert res["success"], res
+    data = entry.subentries[alex_id].data
+    assert data["sleep_mode"] == "signs"
+    assert data["bed_entity"] == BED
+    assert data["sleep_signs"] == [PHONE]
+    assert data["sleep_against"] == [DESK, LAMP]
+
+    # One key alone changes only itself.
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, color=PERSON_COLORS[3]
+    )
+    assert res["success"]
+    data = entry.subentries[alex_id].data
+    assert data["sleep_mode"] == "signs"
+    assert data["sleep_signs"] == [PHONE]
+    assert data["sleep_against"] == [DESK, LAMP]
+
+    # Changing the mode keeps the entries, so going back is one step.
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_mode="entity"
+    )
+    assert res["success"]
+    data = entry.subentries[alex_id].data
+    assert data["sleep_mode"] == "entity"
+    assert data["bed_entity"] == BED
+    assert data["sleep_signs"] == [PHONE]
+    assert data[CONF_SLEEP_ENTITY] == SLEEP
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_mode="none"
+    )
+    assert res["success"]
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_mode="signs"
+    )
+    assert res["success"]
+    res = await _send(client, "setup")
+    person = res["result"]["people"][0]
+    assert person["sleep_mode"] == "signs"
+    assert person["sleep_against"] == [DESK, LAMP]
+
+
+@pytest.mark.parametrize(
+    ("fields", "code"),
+    [
+        ({"sleep_mode": "signs"}, "invalid_format"),  # no bed, no sign
+        ({"sleep_mode": "signs", "bed_entity": BED}, "invalid_format"),
+        ({"sleep_mode": "signs", "sleep_signs": [PHONE]}, "invalid_format"),
+        ({"sleep_mode": "dreaming"}, "invalid_format"),
+        ({"bed_entity": PHONE}, "invalid_format"),  # a switch is no bed
+        ({"bed_entity": "binary_sensor.nothing"}, "not_found"),
+        ({"bed_entity": "nodot"}, "invalid_format"),
+        ({"sleep_signs": [LAMP]}, "invalid_format"),  # a light is no sign
+        (
+            {"sleep_signs": [f"switch.s{i}" for i in range(6)]},
+            "invalid_format",
+        ),
+        (
+            {"sleep_against": [f"light.l{i}" for i in range(6)]},
+            "invalid_format",
+        ),
+        ({"sleep_against": ["sensor.hall_lux"]}, "invalid_format"),
+        ({"sleep_against": ["light.nothing"]}, "not_found"),
+        ({"sleep_room": "no-such-room"}, "not_found"),
+        ({"sleep_signs": "switch.a"}, "invalid_format"),
+    ],
+)
+async def test_sleep_rejections_store_nothing(
+    hass: HomeAssistant, hass_ws_client, fields: dict[str, Any], code: str
+) -> None:
+    _sleep_states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+    before = {k: dict(v.data) for k, v in entry.subentries.items()}
+    res = await _send(client, "person/save", person=ROBIN, **fields)
+    assert not res["success"]
+    alex_id = next(iter(entry.subentries))
+    res = await _send(client, "person/save", person_id=alex_id, person=ALEX, **fields)
+    assert not res["success"]
+    assert res["error"]["code"] == code
+    assert {k: dict(v.data) for k, v in entry.subentries.items()} == before
+    assert len(entry.subentries) == 1
+
+
+async def test_entities_of_the_household_and_disabled_ones_are_refused(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    _sleep_states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    registry = er.async_get(hass)
+    ours = registry.async_get_or_create(
+        "switch", DOMAIN, "home_holidays", config_entry=entry
+    )
+    place = registry.async_get_or_create(
+        "binary_sensor", DOMAIN, "some_place", suggested_object_id="desk_place"
+    )
+    off = registry.async_get_or_create(
+        "binary_sensor",
+        "other",
+        "off",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    for entity_id in (ours.entity_id, place.entity_id):
+        hass.states.async_set(entity_id, "off")
+    client = await hass_ws_client(hass)
+    alex_id = next(iter(entry.subentries))
+    for entity_id in (ours.entity_id, off.entity_id):
+        res = await _send(
+            client,
+            "person/save",
+            person_id=alex_id,
+            person=ALEX,
+            sleep_against=[entity_id],
+        )
+        assert res["error"]["code"] == "invalid_format"
+    # A place of Silly Walks (of a floor) is read like any entity.
+    res = await _send(
+        client,
+        "person/save",
+        person_id=alex_id,
+        person=ALEX,
+        bed_entity=place.entity_id,
+    )
+    assert res["success"], res
+    res = await _send(client, "setup")
+    ids = [c["entity_id"] for c in res["result"]["bed_candidates"]]
+    assert place.entity_id in ids
+    assert off.entity_id not in ids
+    assert ours.entity_id not in [
+        c["entity_id"] for c in res["result"]["against_candidates"]
+    ]
+
+
+async def test_the_room_of_the_moon_is_an_area_or_a_drawn_room(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    from homeassistant.helpers import area_registry as ar
+
+    _sleep_states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    area = ar.async_get(hass).async_create("Study")
+    alex_id = next(iter(entry.subentries))
+    client = await hass_ws_client(hass)
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_room=area.id
+    )
+    assert res["success"], res
+    assert entry.subentries[alex_id].data["sleep_room"] == area.id
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_room=None
+    )
+    assert res["success"]
+    assert entry.subentries[alex_id].data["sleep_room"] is None
+
+
+async def test_the_times_are_saved_in_the_right_order_only(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+
+    res = await _send(client, "save", night_start="21:30")
+    assert res["success"]
+    assert entry.data["night_start"] == "21:30"
+    assert entry.data[CONF_AWAY_MINUTES] == 5
+    res = await _send(client, "save", away_minutes=7)
+    assert res["success"]
+    assert entry.data["night_start"] == "21:30"
+    res = await _send(
+        client, "save", earliest_wake="04:00", night_end="07:00", latest_wake="10:15"
+    )
+    assert res["success"]
+    res = await _send(client, "setup")
+    out = res["result"]
+    assert (out["night_start"], out["night_end"]) == ("21:30", "07:00")
+    assert (out["earliest_wake"], out["latest_wake"]) == ("04:00", "10:15")
+    assert out["away_minutes"] == 7
+
+    before = dict(entry.data)
+    for fields in (
+        {"earliest_wake": "07:00"},  # not before night_end
+        {"latest_wake": "06:59"},  # before night_end
+        {"latest_wake": "21:30"},  # not before night_start
+        {"night_start": "10:15"},
+        {"night_end": "04:00"},
+        {"night_start": "25:00"},
+        {"night_start": "8:00"},
+        {"night_start": "20:60"},
+        {"night_start": 2000},
+        {"night_end": "10:15", "latest_wake": "10:15", "earliest_wake": "10:15"},
+    ):
+        res = await _send(client, "save", **fields)
+        assert not res["success"], fields
+        assert res["error"]["code"] == "invalid_format"
+        assert dict(entry.data) == before
+    # night_end equal to latest_wake is allowed.
+    res = await _send(client, "save", latest_wake="07:00")
+    assert res["success"]

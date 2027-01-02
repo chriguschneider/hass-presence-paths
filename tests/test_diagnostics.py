@@ -400,3 +400,77 @@ def test_every_subentry_type_has_rules() -> None:
         SUBENTRY_ROOM,
     }
     assert CONF_HOST in diagnostics.SENSOR_RULES
+
+
+async def test_household_diagnostics_count_sleep_and_tell_no_name(
+    hass: HomeAssistant,
+) -> None:
+    """Per mode how many people, and only domains of bed, signs and against."""
+    from custom_components.silly_walks.const import (
+        CONF_AWAY_MINUTES,
+        CONF_ENTRY_TYPE,
+        ENTRY_HOUSEHOLD,
+        HOUSEHOLD_TITLE,
+        HOUSEHOLD_UNIQUE_ID,
+        SUBENTRY_PERSON,
+    )
+
+    def person(entity_id: str, title: str, **data: object) -> dict:
+        return {
+            "data": {"person": entity_id, "color": "#c2185b", **data},
+            "subentry_type": SUBENTRY_PERSON,
+            "title": title,
+            "unique_id": entity_id,
+        }
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=HOUSEHOLD_TITLE,
+        unique_id=HOUSEHOLD_UNIQUE_ID,
+        data={
+            CONF_ENTRY_TYPE: ENTRY_HOUSEHOLD,
+            CONF_AWAY_MINUTES: 5,
+            "night_start": "21:17",
+            "night_end": "07:43",
+            "earliest_wake": "04:51",
+            "latest_wake": "11:29",
+        },
+        subentries_data=[
+            person(
+                "person.alex",
+                "Alex",
+                sleep_mode="signs",
+                bed_entity="binary_sensor.alex_bed_zone",
+                sleep_signs=["switch.alex_phone_charging", "binary_sensor.alex_watch"],
+                sleep_against=["light.alex_lamp"],
+                sleep_room="study_area",
+            ),
+            person("person.robin", "Robin"),
+            person("person.sam", "Sam", sleep_entity="schedule.sam_bedtime"),
+        ],
+    )
+    entry.add_to_hass(hass)
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert result["sleep"] == {
+        "modes": {"none": 1, "entity": 1, "signs": 1},
+        "bed_domains": ["binary_sensor"],
+        "sign_domains": ["binary_sensor", "switch"],
+        "against_domains": ["light"],
+    }
+    assert result["unlisted_keys"] == []
+    dumped = _text(result)
+    for word in (
+        "alex",
+        "robin",
+        "sam",
+        "study",
+        "person.",
+        "_zone",
+        "charging",
+        "lamp",
+        "21:17",
+        "07:43",
+        "04:51",
+        "11:29",
+    ):
+        assert word not in dumped
