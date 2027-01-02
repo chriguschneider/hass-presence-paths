@@ -57,6 +57,7 @@ from .const import (
     CONF_HEAT_MAP,
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
+    CONF_HIDDEN_USERS,
     CONF_IGNORE,
     CONF_KIND,
     CONF_LATEST_WAKE,
@@ -226,6 +227,8 @@ ROOMS_RULES: Rules = {
     CONF_HIDDEN_AREAS: _count,
     CONF_OUTDOOR_AREAS: _count,
     CONF_PLAIN: _keep,
+    # How many users are switched off, never who (ADR-0015).
+    CONF_HIDDEN_USERS: _count,
 }
 # The data of a room from signals is never shown as stored: only how many rooms
 # there are and, under "rooms", what `SignalRooms.diagnostics` tells.

@@ -11,6 +11,7 @@ off.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
@@ -21,10 +22,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import CONF_KIND, DOMAIN, VERSION, is_floor_entry
 from .coordinator import IntegrationConfigEntry, LiveState
 from .engine.geometry import Box
+from .viewers import SIGNAL_VIEWERS, is_switched_off
 
 COMMAND_LIVE = f"{DOMAIN}/live"
 COMMAND_HEAT_MAP = f"{DOMAIN}/heat_map"
@@ -162,6 +165,10 @@ def _readable_floor(
     msg: dict[str, Any],
 ) -> IntegrationConfigEntry | None:
     """The loaded floor the user may read, or None after sending the error."""
+    if is_switched_off(hass, connection.user):
+        # First: not even whether the floor exists (ADR-0015).
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return None
     entry: IntegrationConfigEntry | None = hass.config_entries.async_get_entry(
         msg["entry_id"]
     )
@@ -225,22 +232,42 @@ def ws_live(
         return
 
     coordinator = entry.runtime_data.coordinator
+    unsubs: list[Callable[[], None]] = []
+
+    @callback
+    def unsubscribe() -> None:
+        while unsubs:
+            unsubs.pop()()
+
+    @callback
+    def gone() -> None:
+        connection.subscriptions.pop(msg_id, None)
+        connection.send_message(websocket_api.event_message(msg_id, {"type": "gone"}))
 
     @callback
     def forward(live: LiveState | None) -> None:
         if live is None:
             # The coordinator has ended the subscription itself.
-            connection.subscriptions.pop(msg_id, None)
-            connection.send_message(
-                websocket_api.event_message(msg_id, {"type": "gone"})
-            )
+            unsubscribe()
+            gone()
+            return
+        if is_switched_off(hass, connection.user):
             return
         connection.send_message(
             websocket_api.event_message(msg_id, state_message(live))
         )
 
+    @callback
+    def viewers_changed() -> None:
+        # Switched off: the subscription ends once, with `gone` (ADR-0015).
+        if is_switched_off(hass, connection.user) and unsubs:
+            unsubscribe()
+            gone()
+
+    unsubs.append(async_dispatcher_connect(hass, SIGNAL_VIEWERS, viewers_changed))
+    unsubs.append(coordinator.async_subscribe_live(forward))
     # Closing the connection calls every unsubscribe in `subscriptions`.
-    connection.subscriptions[msg_id] = coordinator.async_subscribe_live(forward)
+    connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
     connection.send_message(websocket_api.event_message(msg_id, layout_message(entry)))
     live = coordinator.live_state
