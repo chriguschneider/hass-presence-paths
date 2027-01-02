@@ -54,5 +54,6 @@ becomes `Superseded by ADR-NNNN`.
 - [0012 — Rooms from signals](0012-rooms-from-signals.md)
 - [0013 — A picture of the home behind the plan](0013-picture-behind-the-plan.md)
 - [0014 — Whether somebody sleeps follows from states, per person](0014-sleep.md)
+- [0015 — Who sees the page is chosen per person, and the server keeps to it](0015-who-sees-the-page-per-person.md)
 
 0009 is reserved for a floor plan learned from everyday use.

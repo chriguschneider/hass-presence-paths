@@ -412,3 +412,12 @@ The server checks this itself, from the panel setting Home Assistant stores;
 hiding the button is not enough.
 
 Decided by: ADR-0010.
+
+## Amendment 2027-01-02 (#187: who sees the page, setup)
+
+Who sees the page is chosen per person, the panel is registered with
+`require_admin=False`, and `silly_walks/overview` gives a switched-off user
+nothing. *Setup* is built as areas, lists and one thing each, and *Step by
+step*.
+
+Decided by: ADR-0015.
