@@ -116,6 +116,63 @@ it.each([undefined, 'home-assistant', 'home-assistant-main', 'ha-sidebar', 'entr
   },
 );
 
+// --- the browser's own list of hidden pages (ADR-0015) ---------------------
+
+/** A home-assistant element that holds a connection. */
+function connected(send) {
+  const app = document.createElement('home-assistant');
+  app.hass = { connection: { sendMessagePromise: send } };
+  document.body.append(app);
+}
+
+function storageWith(value) {
+  return { getItem: (key) => (key === 'sidebarHiddenPanels' ? value : null) };
+}
+
+it('reads the own list only when it is an array of strings', async () => {
+  const { ownHiddenPanels } = await load();
+  expect(ownHiddenPanels(storageWith('["lovelace","map"]'))).toEqual(['lovelace', 'map']);
+  expect(ownHiddenPanels(storageWith(null))).toEqual([]);
+  expect(ownHiddenPanels(storageWith('not json'))).toEqual([]);
+  expect(ownHiddenPanels(storageWith('{"a":1}'))).toEqual([]);
+  expect(ownHiddenPanels(storageWith('["a",3]'))).toEqual([]);
+  expect(ownHiddenPanels(null)).toEqual([]);
+});
+
+it('sends the stored list once', async () => {
+  const { sendHiddenPanels } = await load();
+  const send = vi.fn().mockResolvedValue({});
+  connected(send);
+  expect(await sendHiddenPanels({ storage: storageWith('["map"]'), delay: 1 })).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({ type: 'silly_walks/sidebar', known: ['map'] });
+});
+
+it('sends an empty list when none is stored', async () => {
+  const { sendHiddenPanels } = await load();
+  const send = vi.fn().mockResolvedValue({});
+  connected(send);
+  await sendHiddenPanels({ storage: storageWith(null), delay: 1 });
+  expect(send).toHaveBeenCalledWith({ type: 'silly_walks/sidebar', known: [] });
+});
+
+it('waits for hass a few times and gives up silently without it', async () => {
+  const { sendHiddenPanels } = await load();
+  expect(await sendHiddenPanels({ tries: 3, delay: 1 })).toBe(false);
+  // It appears late: the message still goes out.
+  const send = vi.fn().mockResolvedValue({});
+  const pending = sendHiddenPanels({ storage: storageWith(null), tries: 50, delay: 1 });
+  setTimeout(() => connected(send), 5);
+  expect(await pending).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('swallows a refused message', async () => {
+  const { sendHiddenPanels } = await load();
+  connected(vi.fn().mockRejectedValue(new Error('unknown command')));
+  expect(await sendHiddenPanels({ storage: storageWith(null), delay: 1 })).toBe(false);
+});
+
 it('throws nothing without a document or shadow roots', async () => {
   const module = await load();
   await expect(module.redrawSidebarIcon(null)).resolves.toBeUndefined();

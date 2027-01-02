@@ -55,7 +55,7 @@ async def test_the_panel_as_registered(
     assert response["url_path"] == "silly_walks"
     assert response["title"] == "Silly Walks"
     assert response["icon"] == "silly-walks:walk"
-    assert response["require_admin"] is True
+    assert response["require_admin"] is False
     assert response["config_panel_domain"] == DOMAIN
     custom = response["config"]["_panel_custom"]
     assert custom["name"] == "silly-walks-page"
@@ -158,7 +158,7 @@ async def test_the_panel_is_there_when_the_setup_fails(
     assert _icon_url(hass) in _module_urls(hass)
 
 
-async def test_only_admins_see_it_unless_an_admin_says_otherwise(
+async def test_everybody_gets_the_panel_unless_an_admin_says_otherwise(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     hass_ws_client,
@@ -177,17 +177,18 @@ async def test_only_admins_see_it_unless_an_admin_says_otherwise(
         return message["result"]
 
     assert DOMAIN in await panels(admin)
-    assert DOMAIN not in await panels(other)
+    assert DOMAIN in await panels(other)
 
+    # A value Home Assistant holds from the former choice wins.
     await admin.send_json_auto_id(
-        {"type": "frontend/update_panel", "url_path": DOMAIN, "require_admin": False}
+        {"type": "frontend/update_panel", "url_path": DOMAIN, "require_admin": True}
     )
     assert (await admin.receive_json())["success"]
-    assert DOMAIN in await panels(other)
+    assert DOMAIN not in await panels(other)
 
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert DOMAIN in await panels(other)
+    assert DOMAIN not in await panels(other)
 
 
 async def test_the_address_and_the_files_are_served(
@@ -236,7 +237,7 @@ async def test_the_messages_of_the_setup_tab_change_get_panels(
         return await admin.receive_json()
 
     before = await stored()
-    assert before["require_admin"] is True
+    assert before["require_admin"] is False
     assert before["show_in_sidebar"] is True
 
     assert (
@@ -250,19 +251,19 @@ async def test_the_messages_of_the_setup_tab_change_get_panels(
     )["success"]
     after = await stored()
     assert after["show_in_sidebar"] is False
-    assert after["require_admin"] is True
+    assert after["require_admin"] is False
 
     assert (
         await send(
             {
                 "type": "frontend/update_panel",
                 "url_path": "silly_walks",
-                "require_admin": False,
+                "require_admin": True,
             }
         )
     )["success"]
     after = await stored()
-    assert after["require_admin"] is False
+    assert after["require_admin"] is True
     assert after["show_in_sidebar"] is False
 
     # Somebody who is no admin may not change it.
@@ -270,7 +271,7 @@ async def test_the_messages_of_the_setup_tab_change_get_panels(
         {
             "type": "frontend/update_panel",
             "url_path": "silly_walks",
-            "require_admin": True,
+            "require_admin": False,
         }
     )
     refused = await other.receive_json()

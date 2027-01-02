@@ -34,6 +34,7 @@ from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
 from .setup_commands import async_setup_setup_commands
+from .sidebar import async_setup_sidebar, async_sync, async_unhide_all
 from .signal_rooms import SignalRooms, async_take_over, rooms_of, rooms_store
 from .timeline import async_setup_timeline
 from .viewers import async_setup_viewers
@@ -72,6 +73,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_household_setup(hass)
     async_setup_timeline(hass)
     async_setup_viewers(hass)
+    async_setup_sidebar(hass)
     pictures.async_setup_pictures(hass)
     return True
 
@@ -88,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     await _async_register_card(hass, entry)
     entry.async_on_unload(lambda: _async_release_card(hass, entry))
     await page.async_register_page(hass)
+    await async_sync(hass)
     # The overview tells at once whether the floor has a picture.
     await pictures.async_load(hass, entry.entry_id)
 
@@ -178,6 +181,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     last = not hass.config_entries.async_entries(DOMAIN)
     if last:
         page.async_remove_page(hass)
+        await async_unhide_all(hass)
     if is_household_entry(entry):
         await household_store(hass, entry).async_remove()
         if last:
@@ -199,6 +203,7 @@ async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
     """The "Rooms" entry (ADR-0012): the page and the rooms from signals, with
     one *Occupied* each; no card."""
     await page.async_register_page(hass)
+    await async_sync(hass)
     store = rooms_store(hass, entry)
     rooms = SignalRooms(hass, entry, store, await store.async_load())
     try:
@@ -216,6 +221,7 @@ async def _async_setup_household_entry(hass: HomeAssistant, entry: ConfigEntry) 
     """The "Household" entry (ADR-0010): the page and the household that
     follows the states of its people; no card."""
     await page.async_register_page(hass)
+    await async_sync(hass)
     store = household_store(hass, entry)
     household = HouseholdCoordinator(hass, entry, store, await store.async_load())
     try:

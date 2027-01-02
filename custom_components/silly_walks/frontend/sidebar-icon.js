@@ -39,4 +39,46 @@ export async function redrawSidebarIcon(root = document) {
   }
 }
 
+/** The pages this browser hides, as *Edit sidebar* stores them; `[]` when the
+ * list is missing or not an array of strings. */
+export function ownHiddenPanels(storage = globalThis.localStorage) {
+  try {
+    const list = JSON.parse(storage.getItem('sidebarHiddenPanels'));
+    return Array.isArray(list) && list.every((item) => typeof item === 'string') ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Tell the server, once per load, which pages this browser hides: while it has
+ * no list for the user, it waits for this one (ADR-0015). The connection is
+ * not there before Home Assistant has started, so it is waited for a few times
+ * and then given up, silently. The server answers `{}` whatever happens.
+ */
+export async function sendHiddenPanels({
+  root = document,
+  storage,
+  tries = 20,
+  delay = 500,
+} = {}) {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    try {
+      const connection = root?.querySelector?.('home-assistant')?.hass?.connection;
+      if (connection?.sendMessagePromise) {
+        await connection.sendMessagePromise({
+          type: 'silly_walks/sidebar',
+          known: ownHiddenPanels(storage),
+        });
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  return false;
+}
+
 redrawSidebarIcon();
+sendHiddenPanels();
