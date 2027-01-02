@@ -160,13 +160,11 @@ export function statusOf(overview, hass, since = null) {
   return { state: today.state, ...lines };
 }
 
-/** The expression beside the second line: `away` and `holidays` of the home, else `fine` when all is well. */
+/** The expression beside the second line: `away`, `holidays` and `asleep` of the home, else `fine` when all is well. */
 export function quipKind(overview, status, since = null) {
   if (since !== null && since !== undefined) return null;
   const home = homeStatus(overview);
-  if (home === 'away' || home === 'holidays') return home;
-  // Asleep has none (issue 188).
-  if (home === 'asleep') return null;
+  if (home === 'away' || home === 'holidays' || home === 'asleep') return home;
   return status.state === 'fine' && status.text !== null ? 'fine' : null;
 }
 

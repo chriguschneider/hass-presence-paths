@@ -50,10 +50,11 @@ function element(tag, className) {
 
 /**
  * The word of a room in the list: only what is known. Everything but a known
- * occupied or empty is unknown, never empty (ADR-0004); no number of people
+ * asleep, occupied or empty is unknown, never empty (ADR-0004); no number of people
  * (ADR-0008). Returns a key of the texts of `house.js`.
  */
 export function roomWord(state) {
+  if (state === 'asleep') return 'asleep';
   if (state === 'occupied') return 'occupied';
   if (state === 'empty') return 'empty';
   return 'unknown';

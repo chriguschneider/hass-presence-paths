@@ -71,6 +71,21 @@ describe('the status field of a room', () => {
     expect(status.querySelector('p').textContent).toBe(de2);
   });
 
+  it('says who sleeps in a room, with the moon, in both languages', () => {
+    const sleeping = room('study', false, { asleep: true, since: at(9, 30), reason: 'timeout' });
+    const part = open(contextOf([flat([sleeping])], ['study']));
+    const status = $(part, 'section.status');
+    expect(status.className).toBe('status wide ok');
+    expect(status.querySelector('strong > span:first-child').textContent).toBe('Asleep');
+    expect(status.querySelector('p').textContent).toBe('Somebody whose room this is is asleep.');
+    expect(status.querySelector('.mark path').getAttribute('d')).toBe(SYMBOLS.night);
+    part.update(contextOf([flat([sleeping])], ['study'], { hass: DE }));
+    expect(status.querySelector('strong > span:first-child').textContent).toBe('Schläft');
+    expect(status.querySelector('p').textContent).toBe('Jemand, dessen Zimmer das ist, schläft.');
+    part.update(contextOf([flat([{ ...sleeping, asleep: false }])], ['study']));
+    expect(status.querySelector('p').textContent).toBe('Nobody has been seen since');
+  });
+
   it('marks an occupied room with the person and a silent one with the notice', () => {
     const occupied = open(contextOf([flat([room('study', true, { reason: 'seen' })])], ['study']));
     expect($(occupied, 'section.status .mark').className).toBe('mark little ok');
