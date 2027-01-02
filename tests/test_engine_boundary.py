@@ -21,6 +21,9 @@ def _imports(tree: ast.AST) -> set[str]:
     return found
 
 
+HOUSEHOLD = ENGINE.parent / "household"
+
+
 def test_engine_does_not_import_home_assistant() -> None:
     files = sorted(ENGINE.rglob("*.py"))
     assert files, "engine/ is missing"
@@ -28,3 +31,21 @@ def test_engine_does_not_import_home_assistant() -> None:
         for name in _imports(ast.parse(path.read_text(encoding="utf-8"))):
             assert name.split(".")[0] != "homeassistant", f"{path.name}: {name}"
             assert not name.startswith(".."), f"{path.name}: {name}"
+
+
+def test_household_imports_only_itself() -> None:
+    """ADR-0010: no Home Assistant, nothing above itself, not engine/."""
+    files = sorted(HOUSEHOLD.rglob("*.py"))
+    assert files, "household/ is missing"
+    for path in files:
+        for name in _imports(ast.parse(path.read_text(encoding="utf-8"))):
+            assert name.split(".")[0] != "homeassistant", f"{path.name}: {name}"
+            assert not name.startswith(".."), f"{path.name}: {name}"
+            assert "engine" not in name.split("."), f"{path.name}: {name}"
+            assert not name.startswith("custom_components"), f"{path.name}: {name}"
+
+
+def test_engine_does_not_import_household() -> None:
+    for path in sorted(ENGINE.rglob("*.py")):
+        for name in _imports(ast.parse(path.read_text(encoding="utf-8"))):
+            assert "household" not in name.split("."), f"{path.name}: {name}"
