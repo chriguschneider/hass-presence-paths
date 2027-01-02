@@ -30,7 +30,11 @@ reason.
    last usable status before an unknown stretch was *home*, rule 2 applies.
 4. `None`: unknown (`no_data`). Until `started + START_WAIT_S` a saved status is
    kept while the signal is `None` or was not set yet.
-5. `sleeping` `True` and *home* (not while `leaving`): *asleep*.
+5. `sleeping` `True` and *home* (not while `leaving`): *asleep*. Until
+   `started + START_WAIT_S` a saved *asleep* also stays while `at_home` is
+   `True` and the person has a sleep signal that is `None` or was not set yet;
+   a person without a sleep signal (`set_sleep(..., has_signal=False)`) is not
+   kept.
 6. `since` changes only when the status changes.
 
 `next_change()` is the end of a running `away_after_s`, or of the start wait.
@@ -179,7 +183,10 @@ holidays are set.
   person and the visitors.
 - The state of the people, and the `since` of the home, are used only when the
   snapshot was saved less than `SAVED_PEOPLE_MAX_AGE_S` before `started`. The
-  time of saving is the time of the last step.
+  time of saving is passed in by the caller, `saved(t)`; without it the time of
+  the last step stands in.
+- Before its first step, the household is given the saved result of every sleep
+  rule (ADR-0014), so that no step after a start sees a sleeper awake.
 - The home's `since` is read back when the first step shows the same status and
   `perhaps_empty`.
 - Tokens are not saved: after a restart nothing can be undone.
