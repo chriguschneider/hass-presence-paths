@@ -117,6 +117,13 @@ export function sinceText(seconds, hass, now = Date.now()) {
   }
 }
 
+function cardSince(state, occupied, since, sensors) {
+  if (state === 'silent') {
+    return Math.min(...sensors.filter(isSilent).map((sensor) => sensor.offline_since));
+  }
+  return known(occupied) ? since : null;
+}
+
 /** The cards of a loaded floor: its rooms in the order of the message, or one for the whole floor. */
 export function cardsOf(floor) {
   const all = floor.sensors ?? [];
@@ -124,6 +131,7 @@ export function cardsOf(floor) {
   if (!floor.rooms?.length) {
     if (!hasPlan(floor)) return [];
     const sensors = all;
+    const state = cardState(floor.occupied, sensors);
     return [
       {
         id: floor.id,
@@ -131,15 +139,14 @@ export function cardsOf(floor) {
         name: null,
         icon: floor.icon,
         level: floor.level,
-        state: cardState(floor.occupied, sensors),
-        since: floor.occupied === true || floor.occupied === false ? floor.since : null,
+        state,
+        since: cardSince(state, floor.occupied, floor.since, sensors),
       },
     ];
   }
   return floor.rooms.map((room) => {
     const sensors = seeing(room.sensors ?? []);
     const state = cardState(room.occupied, sensors, room.signals ?? []);
-    const offline = sensors.filter(isSilent).map((sensor) => sensor.offline_since);
     return {
       id: room.id,
       whole: false,
@@ -148,7 +155,7 @@ export function cardsOf(floor) {
       level: null,
       signals: room.signals ?? [],
       state,
-      since: state === 'silent' ? Math.min(...offline) : known(room.occupied) ? room.since : null,
+      since: cardSince(state, room.occupied, room.since, sensors),
     };
   });
 }

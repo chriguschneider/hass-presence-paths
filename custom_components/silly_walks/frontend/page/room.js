@@ -7,6 +7,7 @@ import { TEXTS as HOUSE_TEXTS, cardWord, cardsOf, createRound, floorName, hasPla
 import { createSignalSymbol, symbol } from './icons.js';
 import { planHref } from './plan.js';
 import { createQuip, quipOf } from './quips.js';
+import { create as createStatus } from './status.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 export const TEXTS = {
@@ -280,6 +281,9 @@ export function create(id) {
   heading.tabIndex = -1;
   back.append(arrow, heading);
 
+  // Old data stays visible and says since when (ADR-0011): the status field of Today.
+  const stale = createStatus();
+
   const status = element('section', 'status wide');
   status.setAttribute('role', 'status');
   const lead = { round: null };
@@ -318,6 +322,8 @@ export function create(id) {
     const prefix = context.prefix;
     const texts = textsOf(TEXTS, hass);
     const found = findRoom(overview, id);
+    const old = (context.data?.since ?? null) !== null;
+    if (old) stale.update(context);
     arrow.setAttribute('href', todayHref(prefix));
     arrow.setAttribute('aria-label', texts.back);
     if (found === null || !found.card) {
@@ -325,14 +331,14 @@ export function create(id) {
       setText(heading, missing ? '' : found.floor.name);
       heading.hidden = missing;
       setText(sentenceText, missing ? texts.not_found : texts.not_available);
-      result.nodes = [back, sentence];
+      result.nodes = old ? [back, stale.node, sentence] : [back, sentence];
       return;
     }
     const { card } = found;
     const name = card.whole ? floorName(found.floor, hass) : card.name;
     setText(heading, name);
     heading.hidden = false;
-    result.nodes = [back, status, box];
+    result.nodes = old ? [back, stale.node, status, box] : [back, status, box];
 
     // The round symbol depends on the symbol chosen: made again only when it changes.
     const key = JSON.stringify([card.whole, card.icon ?? null, card.level ?? null]);

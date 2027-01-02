@@ -237,6 +237,35 @@ describe('the cards of a floor', () => {
     expect(whole(null, { sensors: [sensor('x', 5)] }).state).toBe('silent');
     expect(cardsOf(floor('f')).length).toBe(1);
   });
+
+  it('gives a floor without rooms the oldest offline_since when silent', () => {
+    const oldest = at(2027, 0, 1, 15, 40);
+    const newer = at(2027, 0, 1, 15, 50);
+    const silent = floor('f', {
+      occupied: null,
+      sensors: [sensor('a'), sensor('b', newer), sensor('c', oldest)],
+    });
+    const [card] = cardsOf(silent);
+    expect(card.state).toBe('silent');
+    expect(card.since).toBe(oldest);
+    expect(cardWord(card, EN, NOW)).toBe('Unknown since 15:40');
+    expect(cardWord(card, DE, NOW)).toBe('Unbekannt seit 15:40');
+
+    // A known state keeps the floor's own since even while a sensor is silent.
+    const knownFloor = floor('f', {
+      occupied: false,
+      since,
+      sensors: [sensor('a'), sensor('b', oldest)],
+    });
+    const [empty] = cardsOf(knownFloor);
+    expect(empty.state).toBe('empty');
+    expect(empty.since).toBe(since);
+
+    // Without a silent sensor an unknown floor has no since.
+    const [unknown] = cardsOf(floor('f', { occupied: null, sensors: [sensor('a')] }));
+    expect(unknown.state).toBe('unknown');
+    expect(unknown.since).toBeNull();
+  });
 });
 
 function draw(part, overview, hass = EN, extra = {}) {

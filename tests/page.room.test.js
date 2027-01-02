@@ -23,8 +23,8 @@ const place = (id, roomId, extra = {}) => ({
   ...extra,
 });
 
-function contextOf(floors, path, { hass = EN, prefix = '/silly_walks' } = {}) {
-  return { hass, overview: message({ floors }), data: { waiting: false }, path, prefix, narrow: false };
+function contextOf(floors, path, { hass = EN, prefix = '/silly_walks', data = { waiting: false } } = {}) {
+  return { hass, overview: message({ floors }), data, path, prefix, narrow: false };
 }
 
 const flat = (rooms, extra = {}) =>
@@ -429,5 +429,76 @@ describe('the address of an area whose room is drawn', () => {
     expect(part.node.textContent).toContain('This room does not exist');
     expect(drawnRoomOf(message({ floors: after }), '01drawn')).toBeNull();
     expect(drawnRoomOf(message({ floors: before }), 'study_area')).toBeNull();
+  });
+});
+
+// The note is a status field like the room's own; only its first line tells them apart.
+const noteOf = (part) =>
+  $$(part, 'section.status').find((n) => /No data since|Keine Daten seit/.test(n.querySelector('strong').textContent));
+
+describe('old data on the room page', () => {
+  const lostAt = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate(), 14, 3).getTime();
+
+  function studyFloor() {
+    const study = room('study', true, { since: at(14, 5), reason: 'seen', sensors: ['s1'] });
+    const current = flat([study]);
+    current.places = [place('desk', 'study', { occupied: true, since: at(14, 5), reason: 'seen' })];
+    return current;
+  }
+
+  it('shows the old-data note in both languages and keeps the last values', () => {
+    const floors = [studyFloor()];
+    const part = open(contextOf(floors, ['study'], { data: { waiting: false, since: lostAt } }));
+    const note = noteOf(part);
+    expect(note).not.toBeNull();
+    expect(note.className).toBe('status wide');
+    expect(note.getAttribute('role')).toBe('status');
+    expect(note.querySelector('.mark').className).toBe('mark unknown');
+    expect(note.querySelector('.mark span').textContent).toBe('?');
+    expect(note.querySelector('strong').textContent).toBe('No data since 14:03');
+    expect(note.querySelector('p').textContent).toBe('What you see is from then.');
+
+    // Last room values stay visible.
+    expect($(part, 'section.status strong > span:first-child').textContent).toBe('Occupied since 14:05');
+    expect($(part, 'section.status.ok p').textContent).toBe('Somebody is seen');
+    expect($$(part, 'section.box .row').map((r) => r.querySelector('.value').textContent)).toEqual([
+      'Reports',
+      'Occupied since 14:05',
+    ]);
+
+    // Switching language updates the note in place without recreating nodes.
+    part.update(contextOf(floors, ['study'], { hass: DE, data: { waiting: false, since: lostAt } }));
+    expect(noteOf(part)).toBe(note);
+    expect(note.querySelector('strong').textContent).toBe('Keine Daten seit 14:03');
+    expect(note.querySelector('p').textContent).toBe('Was du siehst, ist von dann.');
+    expect($(part, 'section.status strong > span:first-child').textContent).toBe('Belegt seit 14:05');
+  });
+
+  it('has no note without data.since and removes it when fresh data arrives', () => {
+    const floors = [studyFloor()];
+    const part = open(contextOf(floors, ['study'], { data: { waiting: false, since: null } }));
+    expect(noteOf(part)).toBeUndefined();
+    expect(part.node.textContent).not.toContain('No data since');
+
+    // Missing data object is treated as fresh too.
+    part.update(contextOf(floors, ['study'], { data: null }));
+    expect(noteOf(part)).toBeUndefined();
+
+    // Connection lost -> note appears; connection back -> note disappears.
+    part.update(contextOf(floors, ['study'], { data: { waiting: false, since: lostAt } }));
+    expect(noteOf(part).querySelector('strong').textContent).toBe('No data since 14:03');
+    part.update(contextOf(floors, ['study'], { data: { waiting: false, since: null } }));
+    expect(noteOf(part)).toBeUndefined();
+    expect($(part, 'section.status strong > span:first-child').textContent).toBe('Occupied since 14:05');
+  });
+
+  it('shows the note also when the floor is not loaded or the room is missing', () => {
+    const part = open(contextOf([floor('flat', { loaded: false })], ['flat'], { data: { waiting: false, since: lostAt } }));
+    expect(noteOf(part).querySelector('strong').textContent).toBe('No data since 14:03');
+    expect($(part, '.box p').textContent).toBe('Not available');
+
+    part.update(contextOf([floor('flat', { loaded: false })], ['flat'], { data: { waiting: false, since: null } }));
+    expect(noteOf(part)).toBeUndefined();
+    expect($(part, '.box p').textContent).toBe('Not available');
   });
 });
