@@ -160,4 +160,18 @@ ul.rooms { margin: 0; padding: 0; list-style: none; }
 .room .small { text-wrap: balance; }
 /* The symbol chosen in Home Assistant: the one element of it the page uses. */
 ha-icon.symbol { display: block; flex: none; width: 20px; height: 20px; --mdc-icon-size: 20px; }
+
+/* ---------- Picture of the floor: the two points you know ---------- */
+
+/* Side by side, below each other where one side would be narrower than 240 px. */
+.align-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--s3); margin: var(--s3) 0; }
+.align > .small { margin-bottom: var(--s2); }
+.align-next { font-weight: 600; margin: var(--s3) 0 0; }
+.align-frame { position: relative; width: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--divider-color); border-radius: var(--box); cursor: crosshair; touch-action: manipulation; }
+.align-image { display: block; width: 100%; height: 100%; object-fit: fill; }
+.align-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.align-walls { fill: none; stroke: var(--secondary-text-color); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.align-cross { fill: none; stroke: var(--accent-text); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.align-mark { fill: var(--accent); stroke: var(--card-background-color); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.align-mark-text { fill: var(--on-accent); font-weight: 600; pointer-events: none; }
 `;
