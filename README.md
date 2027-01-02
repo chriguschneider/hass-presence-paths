@@ -49,6 +49,12 @@ With the people who live on the floor named, a place also empties when nobody
 is home, or everybody at home is seen elsewhere. Guests or children without a
 phone: switch on the guest switch.
 
+Sleep is recognised too: from a switch or schedule you already have, or from
+a bed and signs such as a charging phone. A switch *Asleep* per person and a
+moon in the person's room show it. How to set it up, run it beside what you
+have and switch over and back: [`docs/setup.md`](docs/setup.md#15-sleep); the
+rules: [`docs/sleep.md`](docs/sleep.md).
+
 > **Status: beta, for testers.** Settings and names can still
 > change. Tell us what works or not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
 > How it works and why: [`docs/adr/`](docs/adr/) and
