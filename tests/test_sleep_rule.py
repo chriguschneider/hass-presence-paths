@@ -525,6 +525,10 @@ def test_by_hand_asleep_survives_an_against_already_on() -> None:
     assert rule.step(at(11, 10)).asleep
     again = fresh(at(11, 10), rule.saved())
     assert again.step(at(11, 10, 1)).asleep
+    # After a restart the same against comes in again: still not a change.
+    again.set(at(11, 10, 1), inputs(bed=False, signs=(False,), against=(True,)))
+    assert again.step(at(11, 10, 2)).asleep
+    assert again.step(at(11, 11, 59)).asleep
 
 
 def test_by_hand_asleep_ends_at_the_latest_and_on_leaving() -> None:

@@ -158,7 +158,8 @@ class SleepRule:
         if any(a is True for a in inputs.against):
             if self._against_since is None:
                 self._against_since = now
-                if self._asleep:
+                # The first input after a start says nothing about a change.
+                if self._asleep and self._inputs is not None:
                     self._against_seen = True
         else:
             self._against_since = None
