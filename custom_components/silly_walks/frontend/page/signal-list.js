@@ -66,7 +66,7 @@ function element(tag, className) {
  * the tapped candidate; the box closes and the focus is the host's to place.
  * Interface: `button`, `box`, `update({ hass, candidates, taken })`, `close()`.
  */
-export function createSignalList({ onPick }) {
+export function createSignalList({ onPick, max = SIGNALS_MAX, flat = false, named = false, texts: own = null }) {
   const button = element('button', 'button');
   button.type = 'button';
   const box = element('div', 'signal-list');
@@ -126,8 +126,9 @@ export function createSignalList({ onPick }) {
 
   function render() {
     const { hass, candidates, taken } = context;
-    const texts = textsOf(TEXTS, hass);
-    const full = taken.length >= SIGNALS_MAX;
+    // `own` (one text set per language) replaces single texts, e.g. for a list of another kind.
+    const texts = { ...textsOf(TEXTS, hass), ...(own ? textsOf(own, hass) : {}) };
+    const full = taken.length >= max;
     setText(button, full ? texts.limit : texts.add);
     button.setAttribute('aria-disabled', full ? 'true' : 'false');
     button.setAttribute('aria-expanded', open && !full ? 'true' : 'false');
@@ -138,8 +139,11 @@ export function createSignalList({ onPick }) {
     search.setAttribute('aria-label', texts.search);
     search.placeholder = texts.search;
     setText(heading, everything ? texts.all : texts.here);
-    const nameFor = (id) => nameOf(hass, id);
-    const found = filterCandidates(candidates, { taken, everything, query: search.value, nameOf: nameFor });
+    // `named`: the candidates bring their names (the sleep lists of a person).
+    const given = named ? new Map(candidates.filter((one) => one.name).map((one) => [one.entity_id, one.name])) : null;
+    const nameFor = (id) => given?.get(id) ?? nameOf(hass, id);
+    // `flat`: one group, no "in this room" and no "everything".
+    const found = filterCandidates(candidates, { taken, everything: everything || flat, query: search.value, nameOf: nameFor });
     const visible = found.slice(0, ROWS_MAX);
     for (const candidate of visible) {
       const row = rowOf(candidate);
@@ -157,10 +161,10 @@ export function createSignalList({ onPick }) {
     // An empty group says nothing: "Nothing found" is the answer to a search only.
     const searching = search.value.trim() !== '';
     nothing.hidden = found.length !== 0 || !searching;
-    heading.hidden = found.length === 0 && !searching;
+    heading.hidden = flat || (found.length === 0 && !searching);
     rows.hidden = found.length === 0;
     setText(everythingButton, texts.everything);
-    everythingButton.hidden = everything;
+    everythingButton.hidden = everything || flat;
     setText(closeButton, texts.close);
   }
 
