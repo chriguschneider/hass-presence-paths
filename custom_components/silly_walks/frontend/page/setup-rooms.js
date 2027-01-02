@@ -141,6 +141,8 @@ export function createStore() {
   const listeners = new Set();
   let context = null;
   let stopped = false;
+  let revision = 0;
+  let pending = false;
   const store = {
     data: null,
     failed: false,
@@ -161,24 +163,29 @@ export function createStore() {
     },
     async load() {
       if (!context) return;
+      // An answer older than the newest change would put that change back.
+      const asked = revision;
       try {
         const found = await context.hass.callWS({ type: COMMAND_AREAS });
         if (stopped) return;
+        if (asked !== revision || store.saving) return;
         store.data = { floors: found?.floors ?? [], other: found?.other ?? [] };
         store.working = fromData(store.data);
         store.failed = false;
       } catch (error) {
         if (stopped) return;
+        if (asked !== revision || store.saving) return;
         store.failed = store.data === null;
         store.status = { kind: 'error', reason: reasonOf(error) };
       }
       tell();
     },
     async save(change) {
-      if (store.saving || !context) {
+      if (!context) {
         tell();
         return;
       }
+      // The change shows at once; while a save is on its way it is sent after it.
       const next = {
         floors: new Set(store.working.floors),
         areas: new Set(store.working.areas),
@@ -186,21 +193,32 @@ export function createStore() {
       };
       change(next);
       store.working = next;
+      revision += 1;
+      if (store.saving) {
+        pending = true;
+        tell();
+        return;
+      }
       store.saving = true;
       store.status = { kind: 'saving' };
       tell();
       try {
-        await context.hass.callWS({
-          type: COMMAND_SAVE,
-          hidden_floors: [...next.floors],
-          hidden_areas: [...next.areas],
-          outdoor_areas: [...next.outdoors],
-        });
+        do {
+          pending = false;
+          const sent = store.working;
+          await context.hass.callWS({
+            type: COMMAND_SAVE,
+            hidden_floors: [...sent.floors],
+            hidden_areas: [...sent.areas],
+            outdoor_areas: [...sent.outdoors],
+          });
+        } while (pending && !stopped);
         store.status = { kind: 'saved' };
         store.saving = false;
         await store.load();
         return;
       } catch (error) {
+        pending = false;
         // Back to what Home Assistant has.
         if (store.data) store.working = fromData(store.data);
         store.status = { kind: 'error', reason: reasonOf(error) };
@@ -217,6 +235,7 @@ export function createStore() {
         const answer = await context.hass.callWS({ type: COMMAND_TAKE });
         store.status = { kind: 'taken', count: Number(answer?.rooms ?? 0) };
         store.saving = false;
+        revision += 1;
         await store.load();
         return;
       } catch (error) {
