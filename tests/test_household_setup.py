@@ -539,3 +539,90 @@ async def test_the_times_are_saved_in_the_right_order_only(
     # night_end equal to latest_wake is allowed.
     res = await _send(client, "save", latest_wake="07:00")
     assert res["success"]
+
+
+async def _stored_person(hass: HomeAssistant, **data: Any):
+    _sleep_states(hass)
+    alex = _person(ALEX, "Alex")
+    alex["data"].update(data)
+    entry = await _start(hass, alex)
+    return entry, next(iter(entry.subentries))
+
+
+async def test_signs_in_use_a_deleted_sleep_entity_blocks_nothing(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    entry, alex_id = await _stored_person(
+        hass,
+        sleep_mode="signs",
+        bed_entity=BED,
+        sleep_signs=[PHONE],
+        **{CONF_SLEEP_ENTITY: "input_boolean.gone"},
+    )
+    client = await hass_ws_client(hass)
+    for fields in (
+        {"color": PERSON_COLORS[2]},
+        {"can_stay_behind": True},
+        {"sleep_signs": [PHONE, DESK]},
+        {"sleep_mode": "none"},
+        {"sleep_mode": "signs"},
+    ):
+        res = await _send(
+            client, "person/save", person_id=alex_id, person=ALEX, **fields
+        )
+        assert res["success"], (fields, res)
+    assert entry.subentries[alex_id].data[CONF_SLEEP_ENTITY] == "input_boolean.gone"
+    # Choosing the way and the new entity in one command works.
+    res = await _send(
+        client,
+        "person/save",
+        person_id=alex_id,
+        person=ALEX,
+        sleep_mode="entity",
+        sleep_entity=SLEEP,
+    )
+    assert res["success"], res
+    assert entry.subentries[alex_id].data[CONF_SLEEP_ENTITY] == SLEEP
+
+
+async def test_entity_in_use_a_deleted_bed_or_sign_blocks_nothing(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _entry_, alex_id = await _stored_person(
+        hass,
+        sleep_mode="entity",
+        bed_entity="binary_sensor.gone_bed",
+        sleep_signs=["switch.gone_sign"],
+        **{CONF_SLEEP_ENTITY: SLEEP},
+    )
+    client = await hass_ws_client(hass)
+    for fields in ({"color": PERSON_COLORS[2]}, {"sleep_entity": SLEEP}):
+        res = await _send(
+            client, "person/save", person_id=alex_id, person=ALEX, **fields
+        )
+        assert res["success"], (fields, res)
+    # A newly sent entity that does not exist is still refused.
+    res = await _send(
+        client,
+        "person/save",
+        person_id=alex_id,
+        person=ALEX,
+        sleep_entity="input_boolean.nothing",
+    )
+    assert res["error"]["code"] == "not_found"
+
+
+async def test_a_deleted_room_does_not_block_a_colour(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    entry, alex_id = await _stored_person(hass, sleep_room="gone-room")
+    client = await hass_ws_client(hass)
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, color=PERSON_COLORS[2]
+    )
+    assert res["success"], res
+    assert entry.subentries[alex_id].data["sleep_room"] == "gone-room"
+    res = await _send(
+        client, "person/save", person_id=alex_id, person=ALEX, sleep_room="other"
+    )
+    assert res["error"]["code"] == "not_found"
