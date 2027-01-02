@@ -14,6 +14,8 @@ export const TYPES = ['image/png', 'image/jpeg', 'image/svg+xml'];
 /** The most the browser takes, the longest side it draws and what the server takes (ADR-0013). */
 export const MAX_FILE = 20 * 1024 * 1024;
 export const MAX_SIDE = 4096;
+/** How long after a refused subscription the page waits before it asks again. */
+export const RETRY_MS = 5000;
 export const MAX_SEND = 5 * 1024 * 1024;
 
 export const TEXTS = {
@@ -283,6 +285,7 @@ export function create(onNodes = () => {}, options = {}) {
   let busy = false;
   let asking = false;
   let lost = false;
+  let retryAfter = 0;
   let stopped = false;
   let hidden = false;
   let markKind = null;
@@ -321,15 +324,17 @@ export function create(onNodes = () => {}, options = {}) {
   function subscribe() {
     const hass = context?.hass;
     if (!hass?.connection || subscribed?.id === floorId) return;
+    // After a refusal the next update tries again, but not at every update of `hass`.
+    if (Date.now() < retryAfter) return;
     unsubscribe();
     pictures = null;
-    lost = false;
     const token = { id: floorId, unsub: null };
     subscribed = token;
     hass.connection
       .subscribeMessage(
         (received) => {
           if (subscribed !== token) return;
+          lost = false;
           pictures = received ?? { day: null, night: null, points: null };
           render();
         },
@@ -342,6 +347,9 @@ export function create(onNodes = () => {}, options = {}) {
         },
         () => {
           if (subscribed !== token) return;
+          // Forget the token, or the same floor could never be asked again.
+          subscribed = null;
+          retryAfter = Date.now() + RETRY_MS;
           lost = true;
           render();
         },
@@ -539,6 +547,8 @@ export function create(onNodes = () => {}, options = {}) {
       status = null;
       asking = false;
       pictures = null;
+      lost = false;
+      retryAfter = 0;
       unsubscribe();
     }
     if (floorId) subscribe();
