@@ -91,6 +91,11 @@ fieldset.row:first-child, h2 + fieldset.row { border-top-width: 0; }
 .choice > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice > label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
+/* A correction under a status: a question and a choice that wraps on a narrow screen. */
+.correct { display: grid; justify-items: start; gap: var(--s2); margin-top: var(--s2); min-width: 0; }
+.correct[hidden] { display: none; }
+.choice.wraps { flex-wrap: wrap; border-radius: 22px; }
+
 /* The floors above a plan: a choice of links that wraps, or a select when there are many. */
 .floors { grid-column: 1 / -1; min-width: 0; }
 .floors .choice { flex-wrap: wrap; }
