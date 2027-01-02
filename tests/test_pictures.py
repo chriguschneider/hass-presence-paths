@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import struct
 import zlib
 from collections.abc import AsyncIterator
@@ -543,14 +544,22 @@ async def test_nothing_of_a_picture_in_diagnostics_or_logs(
     dumped = json.dumps(
         await get_diagnostics_for_config_entry(hass, hass_client, entry)
     ).lower()
-    for leaked in ("picture", "1234", "617", "day.png"):
+    # Timestamps ("since": 8888944.801234) can contain the digits by chance, so
+    # the size is only looked for as a whole number, not inside a longer one.
+    for leaked in ("picture", "day.png"):
         assert leaked not in dumped
+    for size in ("1234", "617"):
+        assert not re.search(rf"(?<![\d.]){size}(?![\d.])", dumped)
     ours = [
         record.getMessage().lower()
         for record in caplog.records
         if record.name.startswith("custom_components.silly_walks")
     ]
-    assert not [line for line in ours if "picture" in line or "1234" in line]
+    assert not [
+        line
+        for line in ours
+        if "picture" in line or re.search(r"(?<![\d.])1234(?![\d.])", line)
+    ]
 
 
 # --- the commands of card and page (ADR-0013, 2/6) -----------------------------
