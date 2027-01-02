@@ -608,6 +608,29 @@ describe('the sleep times', () => {
     }
   });
 
+  it('holds the typed value inside a shadow root, as on the page', async () => {
+    const hass = hassOf({ state: sleepAnswer([]) });
+    const outer = document.createElement('div');
+    document.body.appendChild(outer);
+    const host = outer.attachShadow({ mode: 'open' });
+    const sub = mod.create(() => setChildren(host, sub.nodes));
+    sub.update({ hass, overview: FLAT, path: ['house'], prefix: '/silly-walks' });
+    setChildren(host, sub.nodes);
+    await flush();
+    const start = host.querySelector('input[type="time"]');
+    start.focus();
+    const before = hass.sent.length;
+    start.value = '02:00';
+    start.dispatchEvent(new Event('change'));
+    await flush();
+    expect(hass.sent).toHaveLength(before);
+    start.value = '21:30';
+    start.dispatchEvent(new Event('change'));
+    start.blur();
+    await flush();
+    expect(hass.sent.slice(before)).toEqual([{ type: mod.COMMAND_SAVE, night_start: '21:30' }]);
+  });
+
   it('keeps the typed value when a redraw comes during typing', async () => {
     const hass = hassOf({ state: sleepAnswer([]) });
     const { host, sub, show, context } = open(hass, ['house']);

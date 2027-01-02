@@ -722,7 +722,8 @@ export function create(onNodes = () => {}) {
   const typedTimers = new Map();
 
   function typedTime(key, input) {
-    if (input.ownerDocument.activeElement !== input) {
+    // The page lives in a shadow root: the document only sees its host as focused.
+    if (input.getRootNode().activeElement !== input) {
       changeTime(key, input.value);
       return;
     }
