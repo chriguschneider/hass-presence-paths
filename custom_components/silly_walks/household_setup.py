@@ -40,6 +40,7 @@ from .const import (
     DOMAIN,
     HOUSEHOLD_UNIQUE_ID,
     PERSON_COLORS,
+    SLEEP_ENTITY,
     SLEEP_LIST_MAX,
     SLEEP_MODES,
     SLEEP_SIGNS,
@@ -325,14 +326,7 @@ async def ws_person_save(
         connection.send_error(msg["id"], ERR_INVALID, "Too many people")
         return
     previous = existing.data if existing is not None else {}
-    sleep = msg.get("sleep_entity", previous.get(CONF_SLEEP_ENTITY))
-    if sleep is not None:
-        if "." not in sleep or not _sleep_usable(hass, sleep):
-            connection.send_error(msg["id"], ERR_INVALID, "Unusable sleep entity")
-            return
-        if not _exists(hass, sleep):
-            connection.send_error(msg["id"], ERR_NOT_FOUND, "Sleep entity not found")
-            return
+    sleep = msg.get(CONF_SLEEP_ENTITY, previous.get(CONF_SLEEP_ENTITY))
     mode = msg.get(CONF_SLEEP_MODE) or sleep_mode(previous)
     bed = msg.get(CONF_BED_ENTITY, previous.get(CONF_BED_ENTITY))
     signs = list(
@@ -346,11 +340,39 @@ async def ws_person_save(
         )
     )
     room = msg.get(CONF_SLEEP_ROOM, previous.get(CONF_SLEEP_ROOM))
-    for entity_ids, domains in (
-        ([bed] if bed is not None else [], BED_DOMAINS),
-        (signs, SIGN_DOMAINS),
-        (against, AGAINST_DOMAINS),
+    # What the command sends is always checked. A stored value that is not sent
+    # is checked only when it is needed by the resulting way of knowing sleep,
+    # and only when the command touches that way: a colour never fails because
+    # of an entity or room that was deleted since (ADR-0014).
+    touches_way = any(
+        key in msg
+        for key in (
+            CONF_SLEEP_MODE,
+            CONF_SLEEP_ENTITY,
+            CONF_BED_ENTITY,
+            CONF_SLEEP_SIGNS,
+            CONF_SLEEP_AGAINST,
+        )
+    )
+
+    def _checked(key: str, used: bool) -> bool:
+        return key in msg or (touches_way and used)
+
+    if sleep is not None and _checked(CONF_SLEEP_ENTITY, mode == SLEEP_ENTITY):
+        if "." not in sleep or not _sleep_usable(hass, sleep):
+            connection.send_error(msg["id"], ERR_INVALID, "Unusable sleep entity")
+            return
+        if not _exists(hass, sleep):
+            connection.send_error(msg["id"], ERR_NOT_FOUND, "Sleep entity not found")
+            return
+    in_signs = mode == SLEEP_SIGNS
+    for key, entity_ids, domains in (
+        (CONF_BED_ENTITY, [bed] if bed is not None else [], BED_DOMAINS),
+        (CONF_SLEEP_SIGNS, signs, SIGN_DOMAINS),
+        (CONF_SLEEP_AGAINST, against, AGAINST_DOMAINS),
     ):
+        if not _checked(key, in_signs and key != CONF_SLEEP_AGAINST):
+            continue
         for entity_id in entity_ids:
             if not _usable(hass, entity_id, domains):
                 connection.send_error(msg["id"], ERR_INVALID, "Unusable sleep entity")
@@ -360,12 +382,12 @@ async def ws_person_save(
                     msg["id"], ERR_NOT_FOUND, "Sleep entity not found"
                 )
                 return
-    if mode == SLEEP_SIGNS and (bed is None or not signs):
+    if touches_way and in_signs and (bed is None or not signs):
         connection.send_error(
             msg["id"], ERR_INVALID, "Signs need a bed and at least one sign"
         )
         return
-    if room is not None and room not in _room_ids(hass):
+    if CONF_SLEEP_ROOM in msg and room is not None and room not in _room_ids(hass):
         connection.send_error(msg["id"], ERR_NOT_FOUND, "Room not found")
         return
     data = {
