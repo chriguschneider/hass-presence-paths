@@ -51,5 +51,5 @@ export function pictureToShow(message, dark) {
   const width = Number(day.width);
   const height = Number(day.height);
   if (!(width > 0 && height > 0)) return null;
-  return { url: shown.url, ratio: height / width, matrix };
+  return { url: shown.url, ratio: height / width, matrix, night: shown === night };
 }
