@@ -199,7 +199,9 @@ a phone are in the house. Then 4 and 5 do not apply.
 - After a start without a saved state a place is unknown until someone is seen
   inside, a rule above empties it, or `exit_after_s` has passed. A person lying
   still must not be reported as an empty bed after a restart. This holds when
-  the state was lost or is older than 12 h.
+  the state was lost or is older than 12 h. While the count is unknown, the
+  emergency exit time does not run as long as a sensor is waiting: it counts
+  from the connect, also when `exit_after_s` is shorter than the start wait.
 - A **new place**, one that never had a state, is empty after
   `NEW_PLACE_EMPTY_S = 600` s in which at least one of its sensors was
   available and none was waiting, nobody but a passer-by (below) was seen

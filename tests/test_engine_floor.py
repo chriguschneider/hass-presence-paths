@@ -247,6 +247,73 @@ def test_nobody_home_ends_a_hold_while_all_sensors_are_offline() -> None:
     assert floor[1001].reason is FloorReason.NOBODY_HOME
 
 
+def test_a_door_hold_that_runs_out_while_all_sensors_are_offline_starts_again() -> None:
+    config = FloorConfig(
+        box=CONFIG.box, sensors=CONFIG.sensors, places=(), exit_after_s=3600
+    )
+
+    def offline(t: int) -> set[str]:
+        if 100 <= t <= 4000:
+            return {"a", "b"}
+        return {"b"} if t > 4000 else set()
+
+    states = run_engine(
+        Engine(config),
+        steps(
+            Scene(_seen_once()),
+            7700,
+            POSES,
+            door_closed=lambda _t: True,
+            offline=offline,
+        ),
+    )
+    floor = {t: s.floor for t, s in states.items()}
+    assert floor[3619].occupied
+    assert floor[3619].reason is FloorReason.DOOR
+    assert floor[3620].occupied is None
+    assert floor[3620].reason is FloorReason.UNKNOWN
+    assert floor[4000].occupied is None
+    # One sensor is back: the door hold starts again, not just the 5 min.
+    assert floor[4001].occupied
+    assert floor[4001].reason is FloorReason.DOOR
+    assert floor[4500].occupied
+    assert floor[4500].reason is FloorReason.DOOR
+    assert floor[7600].occupied
+    assert floor[7600].reason is FloorReason.DOOR
+    assert floor[7601].occupied is False
+    assert floor[7601].reason is FloorReason.EMERGENCY_EXIT
+
+
+@pytest.mark.parametrize("home_from", [0, 3800], ids=["from_start", "after_exit_time"])
+def test_nobody_home_ends_a_door_hold_longer_than_exit_time_while_offline(
+    home_from: int,
+) -> None:
+    config = FloorConfig(
+        box=CONFIG.box, sensors=CONFIG.sensors, places=(), exit_after_s=3600
+    )
+
+    def offline(t: int) -> set[str]:
+        if 100 <= t <= 4000:
+            return {"a", "b"}
+        return {"b"} if t > 4000 else set()
+
+    states = run_engine(
+        Engine(config),
+        steps(
+            Scene(_seen_once()),
+            4100,
+            POSES,
+            home=lambda t: 0 if t >= home_from else None,
+            door_closed=lambda _t: True,
+            offline=offline,
+        ),
+    )
+    floor = {t: s.floor for t, s in states.items()}
+    assert floor[4000].occupied is None
+    assert floor[4001].occupied is False
+    assert floor[4001].reason is FloorReason.NOBODY_HOME
+
+
 def test_a_sensor_not_connected_yet_makes_an_empty_floor_unknown() -> None:
     # Restored empty floor and places, sensor "b" answers at 30 s.
     states = _run(Scene(), 40, waiting=lambda t: {"b"} if t < 30 else ())

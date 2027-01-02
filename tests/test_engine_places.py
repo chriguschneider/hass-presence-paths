@@ -706,6 +706,49 @@ def test_a_new_place_needs_one_sensor_and_none_waiting() -> None:
     assert states[NEW].occupied is False
 
 
+@pytest.mark.parametrize("new", [True, False], ids=["new", "lost_state"])
+def test_a_short_exit_time_counts_from_first_connect_while_unknown(new: bool) -> None:
+    """Issue #233: exit_after_s <= 90 must not empty a place at first connect."""
+    states = run(
+        Place(_desk(exit_after_s=60, sensors=A), new=new),
+        Scene(),
+        135,
+        waiting=lambda t: A if t < 70 else (),
+    )
+    assert all(states[t].occupied is None for t in range(130))
+    assert states[70].reason is Reason.UNKNOWN
+    assert states[130].occupied is False
+    assert states[130].reason is Reason.EMERGENCY_EXIT
+
+
+def test_seen_while_waiting_does_not_restart_exit_time_at_connect() -> None:
+    alex = person(stand((0.5, 0.5), 10, 20), sensors=("b",))
+    states = run(
+        Place(_desk(exit_after_s=60, sensors=BOTH), new=True),
+        Scene(alex),
+        90,
+        waiting=lambda t: {"a"} if t < 70 else (),
+    )
+    assert states[15].occupied is True
+    assert states[70].occupied is True
+    assert states[79].occupied is True
+    assert states[80].occupied is False
+    assert states[80].reason is Reason.EMERGENCY_EXIT
+
+
+def test_waiting_sensor_that_goes_offline_counts_from_return() -> None:
+    states = run(
+        Place(_desk(exit_after_s=60, sensors=A), new=True),
+        Scene(),
+        185,
+        waiting=lambda t: A if t < 90 else (),
+        offline=lambda t: A if 90 <= t < 120 else (),
+    )
+    assert all(states[t].occupied is None for t in range(180))
+    assert states[180].occupied is False
+    assert states[180].reason is Reason.EMERGENCY_EXIT
+
+
 # Issue #131: a place moved to another spot is new, a small correction keeps
 # its state. The saved box is the desk of 1 x 1 m (or the bed of 2 x 2 m).
 

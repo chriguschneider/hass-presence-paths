@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -499,7 +500,27 @@ class SensorSubentryFlow(ConfigSubentryFlow):
         )
 
 
-_ADVANCED = (CONF_ENTER_S, CONF_ENTER_WINDOW_S, CONF_RELEASE_DELAY_S)
+_ADVANCED_MIN: dict[str, int] = {
+    CONF_ENTER_S: 1,
+    CONF_ENTER_WINDOW_S: 1,
+    CONF_RELEASE_DELAY_S: 0,
+}
+
+
+def _finite_number(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
+
+
+def _place_kind(value: Any) -> str | None:
+    if isinstance(value, str) and value in PLACE_KIND_DEFAULTS:
+        return value
+    return None
+
+
 _KIND_SELECTOR = SelectSelector(
     SelectSelectorConfig(
         options=list(PLACE_KIND_DEFAULTS),
@@ -646,25 +667,60 @@ class PlaceSubentryFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
-        values = place_values(subentry.data)
-        self._values = self._form_values({**values, **values[CONF_BOX]}, subentry.title)
+        self._values = self._form_values(subentry.data, subentry.title)
         return await self.async_step_details()
 
     def _form_values(
         self, values: Mapping[str, Any], name: str | None = None
     ) -> dict[str, Any]:
-        """Stored values (or a kind's defaults) as the form shows them."""
-        form: dict[str, Any] = {
-            key: values[key] for key in (*BOX_FIELDS, CONF_CAPACITY) if key in values
-        }
+        """Stored values (or a kind's defaults) as the form shows them.
+
+        Missing or wrong fields fall back to defaults so a damaged place can
+        still be opened and saved.
+        """
+        kind = _place_kind(values.get(CONF_KIND))
+        if kind is not None:
+            values = place_values(values)
+        defaults = kind_defaults(kind or "other")
+        form: dict[str, Any] = {}
+        box = values.get(CONF_BOX)
+        if isinstance(box, Mapping):
+            for key in BOX_FIELDS:
+                num = _finite_number(box.get(key))
+                if num is not None:
+                    form[key] = num
+        capacity = _finite_number(values.get(CONF_CAPACITY))
+        form[CONF_CAPACITY] = (
+            int(capacity)
+            if capacity is not None and 1 <= capacity <= CAPACITY_MAX
+            else defaults[CONF_CAPACITY]
+        )
         if name is not None:
             form[CONF_NAME] = name
         # A place stored before kinds were stored has none: the user picks one.
-        if values.get(CONF_KIND) in PLACE_KIND_DEFAULTS:
-            form[CONF_KIND] = values[CONF_KIND]
-        form[CONF_WITNESSES] = list(values.get(CONF_WITNESSES, []))
-        form[CONF_EXIT_AFTER] = _duration(values[CONF_EXIT_AFTER_S])
-        form[CONF_ADVANCED] = {key: values[key] for key in _ADVANCED}
+        if kind is not None:
+            form[CONF_KIND] = kind
+        witnesses = values.get(CONF_WITNESSES)
+        form[CONF_WITNESSES] = (
+            [w for w in witnesses if isinstance(w, str)]
+            if isinstance(witnesses, list | tuple)
+            else []
+        )
+        exit_after_s = _finite_number(values.get(CONF_EXIT_AFTER_S))
+        form[CONF_EXIT_AFTER] = _duration(
+            exit_after_s
+            if exit_after_s is not None and exit_after_s > 0
+            else defaults[CONF_EXIT_AFTER_S]
+        )
+        form[CONF_ADVANCED] = {
+            key: (
+                num
+                if (num := _finite_number(values.get(key))) is not None
+                and num >= minimum
+                else defaults[key]
+            )
+            for key, minimum in _ADVANCED_MIN.items()
+        }
         return form
 
     def _schema(self) -> vol.Schema:

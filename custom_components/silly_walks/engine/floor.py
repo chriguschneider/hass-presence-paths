@@ -170,7 +170,9 @@ class Floor:
                 ended = FloorReason.NOBODY_HOME
             elif quiet >= cfg.exit_after_s:
                 ended = FloorReason.EMERGENCY_EXIT
-            if ended is not None:
+            if ended is not None and (
+                not all_offline or ended is FloorReason.NOBODY_HOME
+            ):
                 self._door_hold = False
 
         recent = (
@@ -180,7 +182,7 @@ class Floor:
             reason = FloorReason.SEEN
         elif any(p.occupied for p in places):
             reason = FloorReason.PLACE
-        elif self._door_hold:
+        elif self._door_hold and ended is None:
             reason = FloorReason.DOOR
         elif recent:
             reason = FloorReason.RECENT

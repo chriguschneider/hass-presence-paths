@@ -156,6 +156,12 @@ and is not used. Places that existed before keep working.
   restart.
 - **A floor whose setup fails no longer keeps its sensors connected**, and
   every retry no longer adds another connection per sensor; requires restart.
+- **A new place with a short emergency exit time is no longer empty at the
+  first connect:** the exit time now counts only once its sensors have
+  connected, not while they are still starting up; requires restart.
+- **Changing a damaged place no longer crashes the form:** when a repair asks
+  you to fix a place with missing or broken settings, the form now opens with
+  defaults for those fields so you can save it; requires restart.
 
 ### Under the hood
 
