@@ -2,9 +2,10 @@
 // colour of the state (ADR-0011, amendment). Both lines come from functions
 // without a DOM. Unknown is never called empty (ADR-0004), and the people of
 // rooms are neither shown nor added up (ADR-0008).
+import { homeLines, homeStatus } from './household.js';
 import { SYMBOLS, symbol } from './icons.js';
 import { createQuip, quipOf } from './quips.js';
-import { setText, textsOf } from './texts.js';
+import { setText, textsOf, timeText } from './texts.js';
 
 export const TEXTS = {
   en: {
@@ -140,19 +141,7 @@ export function detail(overview, hass) {
   return { state: headlineKind(overview) === 'nothing' ? 'unknown' : 'fine', text };
 }
 
-/** A time of day in the user's format of Home Assistant. */
-export function timeText(ms, hass) {
-  const locale = hass?.locale ?? {};
-  const options = { hour: '2-digit', minute: '2-digit' };
-  if (locale.time_format === '12') options.hour12 = true;
-  if (locale.time_format === '24') options.hour12 = false;
-  const language = locale.time_format === 'system' ? undefined : locale.language || hass?.language || undefined;
-  try {
-    return new Date(ms).toLocaleTimeString(language, options);
-  } catch {
-    return new Date(ms).toLocaleTimeString(undefined, options);
-  }
-}
+export { timeText };
 
 /** Both lines and the state, with old data (`since`) taking over. */
 export function statusOf(overview, hass, since = null) {
@@ -164,7 +153,21 @@ export function statusOf(overview, hass, since = null) {
       text: texts.from_then,
     };
   }
-  return { headline: headline(overview, hass), ...detail(overview, hass) };
+  const today = { headline: headline(overview, hass), ...detail(overview, hass) };
+  // With a known status of the home its word comes first; state and sign stay.
+  const lines = homeLines(overview, hass, today, needs(overview).count > 0);
+  if (lines === null) return today;
+  return { state: today.state, ...lines };
+}
+
+/** The expression beside the second line: `away` and `holidays` of the home, else `fine` when all is well. */
+export function quipKind(overview, status, since = null) {
+  if (since !== null && since !== undefined) return null;
+  const home = homeStatus(overview);
+  if (home === 'away' || home === 'holidays') return home;
+  // Asleep has none (issue 188).
+  if (home === 'asleep') return null;
+  return status.state === 'fine' && status.text !== null ? 'fine' : null;
 }
 
 /** The sign of each state; unknown is a `?` in a dashed ring. */
@@ -211,9 +214,9 @@ export function create() {
     setText(first, status.headline);
     // Without a second line the old text stays hidden, so no node goes.
     if (status.text !== null) setText(secondText, status.text);
-    // Only "fine" with its second line, and not for old data.
-    const happy = status.state === 'fine' && status.text !== null && (context.data?.since ?? null) === null;
-    quip.set(happy ? quipOf('fine', context.hass, context.overview?.plain) : '');
+    // Only "fine" with its second line, or away and holidays; never for old data.
+    const kind = quipKind(context.overview, status, context.data?.since);
+    quip.set(kind ? quipOf(kind, context.hass, context.overview?.plain) : '');
     if (second.hidden !== (status.text === null)) second.hidden = status.text === null;
   }
 

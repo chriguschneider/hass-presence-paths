@@ -422,8 +422,8 @@ describe('the layout of Today', () => {
     restores.push(() => Object.assign(section, { visible, create }));
   }
 
-  it('has the status, needs and the rooms in this order, with no column', () => {
-    expect(SECTIONS.map((section) => section.id)).toEqual(['status', 'needs', 'house']);
+  it('has the status, needs, the household and the rooms in this order, with no column', () => {
+    expect(SECTIONS.map((section) => section.id)).toEqual(['status', 'needs', 'household', 'house']);
     for (const section of SECTIONS) expect(section.place).toBeUndefined();
   });
 
