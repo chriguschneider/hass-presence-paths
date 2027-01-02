@@ -5,6 +5,7 @@
 import { DEFAULT_PREFIX, floorName } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
+import * as floorsSetup from './setup-floors.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
@@ -17,7 +18,7 @@ export const PANEL = 'silly_walks';
 /** The command that saves whether the page keeps to plain words (admins only). */
 export const COMMAND_PAGE_SAVE = 'silly_walks/page/save';
 /** The integration's page, where floors, rooms and sensors are set up. */
-export const FORMS_PATH = '/config/integrations/integration/silly_walks';
+export const FORMS_PATH = floorsSetup.FORMS_PATH;
 /** A new element made this long after a save shows "Saved" again. */
 export const SAVED_HOLD_MS = 10000;
 
@@ -121,7 +122,7 @@ export const AREAS = [
   },
   {
     id: 'floors',
-    href: FORMS_PATH,
+    path: 'floors',
     icon: 'plan',
     title: (texts) => texts.floors,
     detail: (texts, overview) => floorsLine(overview, texts),
@@ -165,7 +166,6 @@ function reasonOf(error) {
 
 function createAreas() {
   const node = element('section', 'box');
-  const pictureRows = pictureSetup.createRows();
   const heading = element('h2');
   const rows = AREAS.map((area) => {
     const link = element('a', 'row');
@@ -181,14 +181,13 @@ function createAreas() {
     link.append(round, text, arrow);
     return { area, link, title, detail };
   });
-  const place = () => setChildren(node, [heading, ...rows.map((row) => row.link), ...pictureRows.nodes]);
+  const place = () => setChildren(node, [heading, ...rows.map((row) => row.link)]);
   place();
   return {
     node,
     update(context) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.areas);
-      pictureRows.update(context);
       place();
       for (const row of rows) {
         if (row.area.path) {
@@ -369,12 +368,14 @@ export function create() {
   const page = createPage(() => ({ change }), viewersRow.node);
   let inAreas = false;
   let inPicture = false;
+  let inFloors = false;
   let inViewers = false;
   let inSteps = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
   const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
+  const floors = floorsSetup.create(place);
   const viewers = viewersSetup.create(place);
   // What Home Assistant saved may turn the tab into the steps: draw again.
   const steps = stepsSetup.create(place, () => render());
@@ -382,7 +383,7 @@ export function create() {
     const overview = steps.ways.hidden ? [column, page.node] : [steps.ways, column, page.node];
     setChildren(
       node,
-      inAreas ? sub.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inSteps ? steps.nodes : overview,
+      inAreas ? sub.nodes : inFloors ? floors.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : inSteps ? steps.nodes : overview,
     );
   }
   place();
@@ -391,14 +392,15 @@ export function create() {
     if (!context) return;
     inAreas = context.path?.[0] === 'rooms';
     inPicture = context.path?.[0] === 'picture';
+    inFloors = context.path?.[0] === 'floors' || context.path?.[0] === 'areas';
     const wasViewers = inViewers;
     inViewers = context.path?.[0] === 'viewers';
     const admin = context.hass?.user?.is_admin !== false;
     if (admin) steps.prepare(context);
-    inSteps = admin && !inAreas && !inPicture && !inViewers && steps.wants(context);
+    inSteps = admin && !inAreas && !inFloors && !inPicture && !inViewers && steps.wants(context);
     // The choice is the first child of the overview, for admins.
     steps.ways.hidden = !admin;
-    if (admin && !inSteps && !inAreas && !inPicture && !inViewers) steps.updateWays(context, 'overview');
+    if (admin && !inSteps && !inAreas && !inFloors && !inPicture && !inViewers) steps.updateWays(context, 'overview');
     place();
     if (inSteps) {
       steps.update(context);
@@ -416,6 +418,10 @@ export function create() {
     }
     if (inAreas) {
       sub.update(context);
+      return;
+    }
+    if (inFloors) {
+      floors.update(context);
       return;
     }
     if (inPicture) {
@@ -499,6 +505,7 @@ export function create() {
       stopped = true;
       sub.stop();
       picture.stop();
+      floors.stop();
       viewers.stop();
       viewersRow.stop();
       steps.stop();
