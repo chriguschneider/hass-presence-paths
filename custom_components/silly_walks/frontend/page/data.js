@@ -94,13 +94,15 @@ export function createOverview(onChange) {
   }
 
   function lost(now) {
-    if (message === null || lostAt !== null) return;
-    lostAt = now;
-    lostTimer = clear(lostTimer);
+    if (message === null) return;
+    lostAt = lostAt ?? now;
+    // Also after stop(): the loss goes on, and its line may not be drawn yet.
+    const left = lostAt + RELOAD_HOLD_MS - now;
+    if (lostTimer !== null || left <= 0) return;
     lostTimer = setTimeout(() => {
       lostTimer = null;
       changed();
-    }, RELOAD_HOLD_MS);
+    }, left);
   }
 
   function apply(now) {
@@ -183,6 +185,7 @@ export function createOverview(onChange) {
       retryTimer = clear(retryTimer);
       loadingTimer = clear(loadingTimer);
       holdTimer = clear(holdTimer);
+      lostTimer = clear(lostTimer);
       started = null;
     },
     /** Try again at once, after an error. */

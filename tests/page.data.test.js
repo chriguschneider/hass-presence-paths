@@ -330,6 +330,82 @@ describe('a lost connection', () => {
     await vi.advanceTimersByTimeAsync(data.RETRY_MS);
     expect(headline(page)).toBe('No room occupied');
   });
+
+  it('shows the old-data note on a room page after 10 s and clears it on the next message', async () => {
+    const { page, connection } = mount({ path: '/today/study' });
+    await vi.advanceTimersByTimeAsync(60000); // lost at 14:03
+    page.hass = hassOf({ connection, connected: false });
+    await vi.advanceTimersByTimeAsync(9999);
+    expect($$(page, 'section.status')).toHaveLength(1);
+    expect([...$$(page, 'section.status strong')].at(-1).textContent).toBe('Empty');
+    await vi.advanceTimersByTimeAsync(1);
+    expect($(page, 'section.status strong').textContent).toBe('No data since 14:03');
+    expect($(page, 'section.status p').textContent).toBe('What you see is from then.');
+    expect([...$$(page, 'section.status strong')].at(-1).textContent).toBe('Empty');
+    connection.send(FLAT);
+    expect($$(page, 'section.status')).toHaveLength(1);
+    expect([...$$(page, 'section.status strong')].at(-1).textContent).toBe('Empty');
+  });
+
+  it('still announces the loss after stop() and a new connect()', async () => {
+    const onChange = vi.fn();
+    const overview = data.createOverview(onChange);
+    const connection = fakeConnection(FLAT);
+    overview.connect(hassOf({ connection }));
+    await flush();
+    const offline = hassOf({ connection, connected: false });
+    overview.connect(offline);
+    await vi.advanceTimersByTimeAsync(4000);
+    overview.stop();
+    connection.answer = 'wait';
+    overview.connect(offline);
+    await flush();
+    onChange.mockClear();
+    await vi.advanceTimersByTimeAsync(data.RELOAD_HOLD_MS - 4000);
+    expect(onChange).toHaveBeenCalled();
+    expect(overview.snapshot().since).not.toBeNull();
+    overview.stop();
+  });
+
+  it('clears the lost timer on stop() and does not call onChange', async () => {
+    const onChange = vi.fn();
+    const overview = data.createOverview(onChange);
+    const connection = fakeConnection(FLAT);
+    overview.connect(hassOf({ connection }));
+    await flush();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    onChange.mockClear();
+
+    overview.connect(hassOf({ connection, connected: false }));
+    expect(vi.getTimerCount()).toBe(1);
+
+    overview.stop();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(data.RELOAD_HOLD_MS * 2);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('clears both retry and lost timers on stop() after a failed resubscription', async () => {
+    const onChange = vi.fn();
+    const overview = data.createOverview(onChange);
+    const connection = fakeConnection(FLAT);
+    overview.connect(hassOf({ connection }));
+    await flush();
+    overview.stop();
+
+    connection.answer = 'fail';
+    overview.connect(hassOf({ connection }));
+    await flush();
+    onChange.mockClear();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    overview.stop();
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(Math.max(data.RELOAD_HOLD_MS, data.RETRY_MS) * 2);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe('the layout of Today', () => {
