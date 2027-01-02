@@ -26,6 +26,7 @@ export const TEXTS = {
     no_floor_admin: 'There is no floor yet.',
     add_floor: 'Add a floor',
     no_floor: 'There is no floor you may see.',
+    denied: 'You may not see this page.',
   },
   de: {
     loading: 'Wird geladen',
@@ -35,6 +36,7 @@ export const TEXTS = {
     no_floor_admin: 'Es gibt noch kein Stockwerk.',
     add_floor: 'Stockwerk hinzufügen',
     no_floor: 'Es gibt kein Stockwerk, das du sehen darfst.',
+    denied: 'Diese Seite darfst du nicht sehen.',
   },
 };
 
@@ -207,13 +209,15 @@ export function createOverview(onChange) {
 
 /**
  * What the tabs show instead of their content, or null when there is data:
- * `waiting` (nothing yet), `loading`, `error`, `empty` (no floor).
+ * `waiting` (nothing yet), `loading`, `error`, `denied` (switched off, ADR-0015),
+ * `empty` (no floor).
  */
 export function blocker(context) {
   const data = context.data;
   if (!data) return null;
   if (data.failed) return 'error';
   if (data.waiting) return data.slow ? 'loading' : 'waiting';
+  if (context.overview?.denied === true) return 'denied';
   if ((context.overview?.floors?.length ?? 0) === 0) return 'empty';
   return null;
 }
@@ -256,6 +260,9 @@ export function createBlocker() {
   const addFloor = element('a', 'button main');
   addFloor.setAttribute('href', ADD_FLOOR_PATH);
   empty.append(logo(), emptyText, addFloor);
+  const denied = element('div', 'empty');
+  const deniedText = element('p');
+  denied.append(logo(), deniedText);
 
   function update(context) {
     const texts = textsOf(TEXTS, context.hass);
@@ -264,7 +271,7 @@ export function createBlocker() {
     const isAdmin = context.hass?.user?.is_admin === true;
     if (next !== kind) {
       kind = next;
-      const parts = { loading: [loading], error: [error], empty: [empty] };
+      const parts = { loading: [loading], error: [error], empty: [empty], denied: [denied] };
       setChildren(node, parts[kind] ?? []);
     }
     if (kind === 'loading') setText(loadingText, texts.loading);
@@ -273,6 +280,7 @@ export function createBlocker() {
       setText(errorWhy, texts.error_why);
       setText(retryButton, texts.retry);
     }
+    if (kind === 'denied') setText(deniedText, texts.denied);
     if (kind === 'empty') {
       setText(emptyText, isAdmin ? texts.no_floor_admin : texts.no_floor);
       setText(addFloor, texts.add_floor);

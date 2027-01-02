@@ -243,6 +243,41 @@ describe('no floor', () => {
   });
 });
 
+describe('a user who is switched off (ADR-0015)', () => {
+  const DENIED = { ...message(), denied: true };
+
+  it('gets the logo and one sentence instead of Today, and no other tab', () => {
+    const { page } = mount({ connection: fakeConnection(DENIED), admin: false });
+    expect($(page, '.empty svg.logo')).not.toBeNull();
+    expect($(page, '.empty p').textContent).toBe('You may not see this page.');
+    expect($(page, '.empty a')).toBeNull();
+    expect(tabIds(page)).toEqual(['today']);
+  });
+
+  it('speaks German', () => {
+    const { page } = mount({ connection: fakeConnection(DENIED), admin: false, language: 'de' });
+    expect($(page, '.empty p').textContent).toBe('Diese Seite darfst du nicht sehen.');
+  });
+
+  it('shows no Plan, People or Setup, whatever else the message holds', () => {
+    const { page } = mount({ connection: fakeConnection({ ...FLAT, denied: true }) });
+    expect($(page, '.empty p').textContent).toBe('You may not see this page.');
+    expect(tabIds(page)).toEqual(['today']);
+  });
+
+  it('is the page as before, without a reload, when the user is switched on again', () => {
+    const { page, connection } = mount({ connection: fakeConnection(DENIED), admin: false });
+    const tabNode = $(page, '#panel');
+    connection.send({ ...FLAT, denied: false });
+    expect($(page, '.empty')).toBeNull();
+    expect(tabIds(page)).toEqual(['today', 'plan']);
+    expect($(page, '#panel')).toBe(tabNode);
+    connection.send({ ...FLAT, denied: true });
+    expect($(page, '.empty p').textContent).toBe('You may not see this page.');
+    expect(tabIds(page)).toEqual(['today']);
+  });
+});
+
 describe('another version', () => {
   it('shows the sentences of the card and nothing else below the header', () => {
     const { page, connection } = mount({ connection: fakeConnection(message({ ...FLAT, version: '0.0.1' })) });
