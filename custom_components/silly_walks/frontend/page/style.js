@@ -149,6 +149,16 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 .legend i.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, var(--soft) 2px 8px); }
 .trial-times { display: flex; justify-content: space-between; gap: var(--s1); margin-top: var(--s1); font-variant-numeric: tabular-nums; }
 .trial-times > span { min-width: 0; }
+/* The last 24 hours of the home, a person or a room (ADR-0010): the bar of design.css, 16 px high. */
+.timeline .bar { height: 16px; }
+.timeline .bar i { flex: none; }
+.timeline .loading { height: 16px; }
+.timeline .trial-times { font-size: 12px; }
+.timeline .legend { margin-top: var(--s2); }
+.timeline .timeline-failed { margin-top: var(--s2); }
+.legend i.present { background: var(--present); }
+.legend i.asleep { background: var(--asleep); }
+.legend i.away { background: var(--soft); }
 .button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 
 /* What came of a change in Setup: it belongs to the row above it, what follows stands apart. */

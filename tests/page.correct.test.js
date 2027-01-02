@@ -155,7 +155,8 @@ describe('the page of a person', () => {
     radio.click();
     radio.click();
     await settle();
-    expect(callWS).toHaveBeenCalledTimes(1);
+    // The timeline of the page asks for itself (issue #293); only the press counts here.
+    expect(callWS.mock.calls.filter(([message]) => message.type !== 'silly_walks/timeline')).toHaveLength(1);
   });
 });
 

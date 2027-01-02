@@ -8,6 +8,7 @@ import { TEXTS as STATUS_TEXTS, homeReason, householdOf, statusWord } from './ho
 import { SYMBOLS, symbol } from './icons.js';
 import { canPress, createChoice, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+import { createTimeline } from './timeline.js';
 
 export const COMMAND_STATUS = 'silly_walks/household/status';
 /** What the home can be set to by hand (household/home.py HomeStatus). */
@@ -179,7 +180,16 @@ export function create() {
   list.append(...rules.map((rule) => rule.node));
   box.append(boxHeading, order, list);
 
-  const result = { nodes: [back, missing], heading, back: arrow, update, stop() {} };
+  const timeline = createTimeline({ kind: 'home' });
+  const result = {
+    nodes: [back, missing],
+    heading,
+    back: arrow,
+    update,
+    stop() {
+      timeline.stop();
+    },
+  };
   let shownSymbol = 'home';
   let unknown = null;
 
@@ -199,10 +209,11 @@ export function create() {
       return;
     }
     // The line of the press stands below the box that was pressed.
-    result.nodes = withAnswer([back, status, box], context.press, status);
+    result.nodes = withAnswer([back, status, timeline.node, box], context.press, status);
 
     const home = household.home ?? {};
     const known = typeof home.status === 'string' && home.status in SYMBOL_OF ? home.status : null;
+    timeline.update(context, undefined, known);
     const wantedSymbol = SYMBOL_OF[known ?? 'home'];
     if (wantedSymbol !== shownSymbol) {
       shownSymbol = wantedSymbol;
