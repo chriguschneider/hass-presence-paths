@@ -144,6 +144,8 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 .sleep-mode .small:empty { display: none; }
 /* The lists of entities of a person: the rows wrap their names, nothing scrolls sideways. */
 .sleep-list { display: grid; gap: var(--s2); margin-top: var(--s3); }
+.sleep-list > .text { display: grid; gap: var(--s1); }
+.sleep-current { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .sleep-items { display: grid; gap: var(--s1); }
 .sleep-items > .row { overflow-wrap: anywhere; }
 /* The sleep times: a time field is as tall as what one taps. */

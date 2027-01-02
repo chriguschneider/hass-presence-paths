@@ -191,9 +191,10 @@ describe('the page of a person', () => {
     expect(rowOf(host, t.colour)).toBeTruthy();
     expect(rowOf(host, t.stays).querySelector('.small').textContent).toBe(t.stays_help);
     expect(rowOf(host, t.stays).querySelector('input.switch').checked).toBe(true);
-    const select = rowOf(host, t.sleep).querySelector('select');
-    expect([...select.options].map((one) => one.textContent)).toEqual([t.sleep_none, 'Alex asleep', 'Robin asleep']);
-    expect(select.value).toBe('input_boolean.alex_asleep');
+    const choice = rowOf(host, t.sleep);
+    expect(choice.querySelector('select')).toBeNull();
+    expect(choice.querySelector('.sleep-current strong').textContent).toBe('Alex asleep');
+    expect(choice.querySelector('.sleep-current .small').textContent).toBe('input_boolean.alex_asleep');
     expect(host.querySelector('button.danger').textContent).toBe(t.remove);
   });
 
@@ -208,13 +209,13 @@ describe('the page of a person', () => {
     toggle.click();
     await flush();
     expect(hass.sent.at(-1)).toMatchObject({ person_id: 'p2', can_stay_behind: true });
-    const select = host.querySelector('.row.setting .select select');
-    select.value = 'input_boolean.robin_asleep';
-    select.dispatchEvent(new Event('change'));
+    const choice = host.querySelector('.sleep-list');
+    choice.querySelector('button.button').click();
+    [...choice.querySelectorAll('.candidates .row')].find((one) => one.textContent.includes('input_boolean.robin_asleep')).click();
     await flush();
     expect(hass.sent.at(-1)).toMatchObject({ person_id: 'p2', sleep_entity: 'input_boolean.robin_asleep' });
-    select.value = '';
-    select.dispatchEvent(new Event('change'));
+    const clear = [...choice.querySelectorAll('button.button')].find((one) => one.textContent === 'None');
+    clear.click();
     await flush();
     expect(hass.sent.at(-1).sleep_entity).toBeNull();
     expect(host.querySelector('p.answer').textContent).toBe('Saved');
@@ -404,8 +405,12 @@ describe('how sleep is known', () => {
     await flush();
     const bed = titleOf(host, t.bed);
     expect(bed.querySelector('.small').textContent).toBe(t.bed_help);
-    expect(bed.querySelector('select').value).toBe('binary_sensor.bed_alex');
-    expect([...bed.querySelector('select').options].map((one) => one.textContent)).toEqual([t.choose, 'Bed of Alex', 'Bed of Robin']);
+    expect(bed.querySelector('select')).toBeNull();
+    expect(bed.querySelector('.sleep-current strong').textContent).toBe('Bed of Alex');
+    expect(bed.querySelector('.sleep-current .small').textContent).toBe('binary_sensor.bed_alex');
+    bed.querySelector('button.button').click();
+    expect(bed.querySelector('input[type="search"]')).toBeTruthy();
+    expect([...bed.querySelectorAll('.candidates .row strong')].map((one) => one.textContent)).toEqual(['Bed of Robin']);
     const signs = titleOf(host, t.signs);
     expect(signs.querySelector('.small').textContent).toBe(t.signs_help);
     expect(signs.querySelector('.sleep-items strong').textContent).toBe('Phone charging');
@@ -418,6 +423,14 @@ describe('how sleep is known', () => {
     expect([...room.options].map((one) => one.textContent)).toEqual([t.sleep_none, 'Study', 'Bedroom']);
     expect(room.value).toBe('bedroom');
     expect(host.querySelector('.sleep-mode ~ p.small')).toBeNull();
+  });
+
+  it('stacks the title and the help of the lists, and names the switch apart from "Signs"', async () => {
+    const { STYLE } = await import('../custom_components/silly_walks/frontend/page/style.js');
+    expect(STYLE).toMatch(/\.sleep-list > \.text \{ display: grid;/);
+    expect(mod.TEXTS.en.sleep).not.toBe(mod.TEXTS.en.mode_signs);
+    expect(mod.TEXTS.de.sleep).toBe('Schalter oder Plan');
+    expect(mod.TEXTS.de.sleep).not.toContain('Zeichen');
   });
 
   it('keeps what was entered for the others when switching', async () => {
@@ -441,10 +454,7 @@ describe('how sleep is known', () => {
     expect(hass.sent).toHaveLength(before);
     expect(modeRows(host)[2].getAttribute('aria-checked')).toBe('true');
     expect(host.querySelector('.sleep-mode ~ .small[role="status"]').textContent).toBe('Choose a bed and at least one sign');
-    const bed = titleOf(host, 'Bed').querySelector('select');
-    bed.value = 'binary_sensor.bed_robin';
-    bed.dispatchEvent(new Event('change'));
-    await flush();
+    await addEntity(host, 'Bed', 'binary_sensor.bed_robin');
     expect(hass.sent.at(-1)).toMatchObject({ bed_entity: 'binary_sensor.bed_robin' });
     expect(hass.sent.at(-1).sleep_mode).toBeUndefined();
     await addEntity(host, 'Signs of their own', 'Watch asleep');
@@ -532,12 +542,12 @@ describe('how sleep is known', () => {
     modeRows(host)[2].click();
     await flush();
     const bed = titleOf(host, 'Bed');
-    const select = bed.querySelector('select');
-    select.focus();
-    select.value = 'binary_sensor.bed_robin';
-    select.dispatchEvent(new Event('change'));
+    const opener = bed.querySelector('button.button');
+    opener.click();
+    [...bed.querySelectorAll('.candidates .row')].find((one) => one.textContent.includes('binary_sensor.bed_robin')).click();
     await flush();
-    expect(document.activeElement).toBe(select);
+    expect(titleOf(host, 'Bed').querySelector('button.button')).toBe(opener);
+    expect(document.activeElement).toBe(opener);
   });
 });
 
