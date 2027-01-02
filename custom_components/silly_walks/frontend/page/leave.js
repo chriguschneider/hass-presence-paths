@@ -106,10 +106,22 @@ export function createLeave(press) {
     for (const option of options) option.input.checked = option.mode === mode;
   }
 
+  /** While a press of this button is sent, it cannot be pressed again. */
+  async function sendBusy(message) {
+    button.setAttribute('data-busy', 'true');
+    button.setAttribute('aria-disabled', 'true');
+    try {
+      await press.send(message);
+    } finally {
+      button.removeAttribute('data-busy');
+      button.removeAttribute('aria-disabled');
+    }
+  }
+
   button.addEventListener('click', () => {
-    if (context === null) return;
+    if (context === null || button.getAttribute('data-busy') === 'true') return;
     if (gone) {
-      press.send({ type: COMMAND_HERE });
+      sendBusy({ type: COMMAND_HERE });
       return;
     }
     choose('away');
@@ -124,7 +136,7 @@ export function createLeave(press) {
   go.addEventListener('click', () => {
     const mode = options.find((option) => option.input.checked)?.mode ?? 'away';
     hide();
-    press.send({ type: COMMAND_LEAVE, mode });
+    sendBusy({ type: COMMAND_LEAVE, mode });
   });
 
   return {
