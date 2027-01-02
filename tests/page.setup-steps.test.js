@@ -232,6 +232,18 @@ describe('the steps', () => {
     expect($(tab, 'a.button.main').getAttribute('href')).toBe('/silly_walks/today');
   });
 
+  it.each([
+    ['en', 'Admins only'],
+    ['de', 'Nur Admins'],
+  ])('%s: the summary says who sees the page while only admins do', async (language, words) => {
+    const hass = hassOf({ language, progress: { step: 6, left_out: [], done: true, started: true, fresh: false } });
+    hass.panels = { silly_walks: { require_admin: true } };
+    const { tab, context } = await open(hass);
+    await goTo(tab, context, ['start', '6']);
+    const rows = $$(tab, 'section.box.wide .row.setting');
+    expect(rows.at(-1).querySelector('.small').textContent).toBe(words);
+  });
+
   it('comes back at the saved step', async () => {
     const hass = hassOf({ progress: { step: 5, left_out: [], done: false, started: true, fresh: false } });
     const { tab } = await open(hass);
@@ -404,6 +416,21 @@ describe('the step people', () => {
     expect($(tab, 'section.box.wide h2').textContent).toBe('Who lives here?');
   });
 
+  it('keeps the way back when the step is drawn again between the click and the new address', async () => {
+    const hass = hassOf({ progress: progressAt(2) });
+    hass.state.persons = [];
+    hass.state.people = [{ id: 'p1', person: 'person.alex', name: 'Alex', color: '#c2185b', can_stay_behind: false, sleep_entity: null }];
+    const { tab, context } = await open(hass);
+    const row = $(tab, 'section.box.wide a.row');
+    row.addEventListener('click', (event) => event.preventDefault());
+    await click(row);
+    // Home Assistant pushes a new state before the address has changed.
+    tab.update(context);
+    await flush();
+    await goTo(tab, context, ['people', 'p1']);
+    expect($(tab, '.way-back a').getAttribute('href')).toBe('/silly_walks/setup/start/2');
+  });
+
   it('leaves the step out', async () => {
     const hass = hassOf({ progress: progressAt(2) });
     const { tab } = await open(hass);
@@ -467,6 +494,9 @@ describe('the step picture', () => {
     expect(row.getAttribute('href')).toBe('/silly_walks/setup/picture/flat');
     row.addEventListener('click', (event) => event.preventDefault());
     await click(row);
+    // A render of the step before the address changes must not lose the way back.
+    tab.update(context);
+    await flush();
     const there = { ...context, path: ['picture', 'flat'] };
     tab.update(there);
     await flush();

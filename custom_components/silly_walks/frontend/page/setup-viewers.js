@@ -15,7 +15,7 @@ export const PANEL = 'silly_walks';
 let clearedPanel = null;
 
 /** Whether Home Assistant still holds the former choice "Admins" for the page. */
-function formerAdmins(hass) {
+export function formerAdmins(hass) {
   const panel = hass?.panels?.[PANEL];
   return panel?.require_admin === true && panel !== clearedPanel;
 }
