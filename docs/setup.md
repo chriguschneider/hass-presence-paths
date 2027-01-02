@@ -598,9 +598,9 @@ Assistant* opens its own page):
 - **The signal can stay behind**: for a key fob or a tablet that is often left
   at home. Such a person counts as at home, but the home then says *perhaps
   empty* when only such signals are left.
-- **Sleep signal**: one entity that is on while the person sleeps (a switch, an
-  input boolean, a binary sensor or a schedule), or the signs of
-  [`docs/sleep.md`](sleep.md). Without either, the person is never *asleep*.
+- **How is sleep known?** *Not at all* (the person is never *asleep*), *A switch
+  or schedule* (one `binary_sensor`, `input_boolean`, `switch` or `schedule` that
+  is on while the person sleeps) or *Signs* (step 15).
 
 For the home, under *Setup* → *House*: **Away after**, how many minutes a
 person must be gone before they are *away* (5 at the start, 0 to 60), and the
