@@ -70,6 +70,7 @@ from .const import (
     CONF_RELEASE_DELAY_S,
     CONF_ROOMS,
     CONF_SENSORS,
+    CONF_SETUP,
     CONF_SIGNALS,
     CONF_SLEEP_AGAINST,
     CONF_SLEEP_ENTITY,
@@ -229,6 +230,8 @@ ROOMS_RULES: Rules = {
     CONF_PLAIN: _keep,
     # How many users are switched off, never who (ADR-0015).
     CONF_HIDDEN_USERS: _count,
+    # Where *Step by step* stands: no entity, name or position in it (ADR-0015).
+    CONF_SETUP: _keep,
 }
 # The data of a room from signals is never shown as stored: only how many rooms
 # there are and, under "rooms", what `SignalRooms.diagnostics` tells.

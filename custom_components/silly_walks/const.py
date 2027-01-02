@@ -27,6 +27,9 @@ CONF_HIDDEN_FLOORS = "hidden_floors"
 # "I have no sense of humour": the page shows plain words only (ADR-0011).
 CONF_PLAIN = "plain"
 CONF_HIDDEN_AREAS = "hidden_areas"
+# Where *Step by step* stands: {"step", "left_out", "done"} (ADR-0015).
+CONF_SETUP = "setup"
+SETUP_STEPS = ("rooms", "people", "house", "picture", "viewers")
 CONF_OUTDOOR_AREAS = "outdoor_areas"
 # The ids of the users who are switched off for Silly Walks (ADR-0015).
 CONF_HIDDEN_USERS = "hidden_users"
