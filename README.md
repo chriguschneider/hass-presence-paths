@@ -47,7 +47,7 @@ there until somebody is seen walking away.
 
 With the people who live on the floor named, a place also empties when nobody
 is home, or everybody at home is seen elsewhere. Guests or children without a
-phone are not counted: switch on the guest switch while they are here.
+phone: switch on the guest switch.
 
 > **Status: beta, for testers.** Settings and names can still
 > change. Tell us what works or not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
@@ -173,6 +173,8 @@ Every area is a room there; admins choose its
 The card shows a floor live: add a card, pick **Silly Walks**.
 Its [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 [Pictures](docs/setup.md#13-a-picture-behind-the-plan) can lie behind it.
+
+Optional: [people and the home](docs/setup.md#14-people-and-the-home).
 
 ![The card: a plan of an invented flat, a dot for each person, an occupied room in light blue.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 

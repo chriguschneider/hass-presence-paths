@@ -97,6 +97,23 @@ and is not used. Places that existed before keep working.
   backup, and only people who are signed in and may read the floor can open
   them; requires restart.
 
+- **People and the home:** under *Add*, *People and the home* (or on the page
+  under *Setup* → *People*) you add the people of Home Assistant, each with a
+  colour, whether their signal can stay behind (a key fob) and an optional sleep
+  signal. Silly Walks then says if the home is *home*, *asleep*, *away* or on
+  *holidays*, and why. Somebody who left is away only after 5 minutes, and a
+  state set by hand holds until something really changes. New entities: `sensor.home_status`, a status sensor per person,
+  the switches *Holidays*, *Visitors* and *Asleep*, and the button
+  `button.home_leaving`, which any wall button can press. The setup guide shows
+  how to run it beside what you have and switch over, and back, in one step;
+  requires restart.
+- **On the page: tiles, *People* and *We are leaving*:** *Today* shows the home
+  and each person, the tab *People* lists them with the visitors, and the
+  button *We are leaving* asks *Away* or *Holidays*, never who stays. *That is
+  wrong* sets a state by hand and *Undo* takes back the last press. A bar shows
+  the last 24 hours of the home, a person or a room, read from the recorder;
+  requires restart.
+
 ### Changed
 
 - **Devices of Silly Walks are marked as services.** Floors, rooms, places,
