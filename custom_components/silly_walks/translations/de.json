@@ -282,6 +282,9 @@
     "button": {
       "delete_heat_map": {
         "name": "Heatmap löschen"
+      },
+      "leaving": {
+        "name": "Wir gehen"
       }
     },
     "sensor": {
@@ -312,6 +315,70 @@
             "name": "Endet"
           }
         }
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "home": "Zu Hause",
+          "asleep": "Schläft",
+          "away": "Weg"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Grund",
+            "state": {
+              "home": "Zu Hause gesehen",
+              "leaving": "Eben gegangen",
+              "away": "Weg",
+              "asleep": "Schläft laut Schlafschalter",
+              "by_hand": "Von Hand gesetzt",
+              "no_data": "Keine Daten"
+            }
+          },
+          "since": {
+            "name": "Seit"
+          }
+        }
+      },
+      "home_status": {
+        "name": "Status",
+        "state": {
+          "home": "Zu Hause",
+          "asleep": "Schläft",
+          "away": "Weg",
+          "holidays": "Ferien"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Grund",
+            "state": {
+              "somebody": "Jemand ist zu Hause",
+              "visitors": "Besuch ist da",
+              "perhaps_empty": "Nur Personen zu Hause, die zurückbleiben können",
+              "all_asleep": "Alle zu Hause schlafen",
+              "nobody": "Niemand ist zu Hause",
+              "holidays": "Ferien",
+              "left": "Wir gehen",
+              "still_here": "Jemand ist noch da",
+              "by_hand": "Von Hand gesetzt",
+              "no_data": "Keine Daten"
+            }
+          },
+          "since": {
+            "name": "Seit"
+          },
+          "perhaps_empty": {
+            "name": "Vielleicht leer"
+          }
+        }
+      }
+    },
+    "switch": {
+      "holidays": {
+        "name": "Ferien"
+      },
+      "visitors": {
+        "name": "Besuch"
       }
     }
   },
@@ -383,6 +450,11 @@
     },
     "cannot_record": {
       "message": "Die Aufzeichnung von {floor} kann nicht geschrieben werden. Details stehen im Log."
+    }
+  },
+  "device": {
+    "home": {
+      "name": "Haus"
     }
   }
 }

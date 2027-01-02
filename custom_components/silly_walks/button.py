@@ -8,9 +8,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, is_household_entry
 from .coordinator import IntegrationConfigEntry
 from .entity import SECTION_FLOOR, PresenceEntity
+from .household_entities import async_setup_buttons
 
 PARALLEL_UPDATES = 0
 
@@ -23,6 +24,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the button while the heat map is on; drop it once it is off."""
+    if is_household_entry(entry):
+        await async_setup_buttons(hass, entry, async_add_entities)
+        return
     coordinator = entry.runtime_data.coordinator
     if coordinator.heat_map is not None:
         async_add_entities(

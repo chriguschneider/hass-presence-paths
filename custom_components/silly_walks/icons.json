@@ -3,6 +3,9 @@
     "button": {
       "delete_heat_map": {
         "default": "mdi:delete-sweep"
+      },
+      "leaving": {
+        "default": "mdi:walk"
       }
     },
     "sensor": {
@@ -17,6 +20,20 @@
         "state": {
           "off": "mdi:record-circle-outline"
         }
+      },
+      "status": {
+        "default": "mdi:account"
+      },
+      "home_status": {
+        "default": "mdi:home-account"
+      }
+    },
+    "switch": {
+      "holidays": {
+        "default": "mdi:bag-suitcase"
+      },
+      "visitors": {
+        "default": "mdi:account-multiple"
       }
     }
   },

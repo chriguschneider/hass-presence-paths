@@ -40,6 +40,11 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
 # Rooms from signals have an *Occupied* only, no number of people (ADR-0012).
 ROOMS_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
+HOUSEHOLD_PLATFORMS: list[Platform] = [
+    Platform.BUTTON,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 CARD_FILENAME = "silly-walks-card.js"
@@ -131,10 +136,13 @@ async def async_unload_entry(
     """Unload a config entry; stop every task and connection."""
     if is_household_entry(entry):
         # The page stays (see page.async_remove_page).
+        unloaded = await hass.config_entries.async_unload_platforms(
+            entry, HOUSEHOLD_PLATFORMS
+        )
         household = getattr(entry, "runtime_data", None)
-        if isinstance(household, HouseholdCoordinator):
+        if unloaded and isinstance(household, HouseholdCoordinator):
             await household.async_stop()
-        return True
+        return unloaded
     if is_rooms_entry(entry):
         # The page stays (see page.async_remove_page).
         unloaded = await hass.config_entries.async_unload_platforms(
@@ -198,7 +206,7 @@ async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
 async def _async_setup_household_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """The "Household" entry (ADR-0010): the page and the household that
-    follows the states of its people; no card, no platforms yet."""
+    follows the states of its people; no card."""
     await page.async_register_page(hass)
     store = household_store(hass, entry)
     household = HouseholdCoordinator(hass, entry, store, await store.async_load())
@@ -206,6 +214,7 @@ async def _async_setup_household_entry(hass: HomeAssistant, entry: ConfigEntry) 
         await household.async_start()
         entry.runtime_data = household
         entry.async_on_unload(entry.add_update_listener(_async_household_changed))
+        await hass.config_entries.async_forward_entry_setups(entry, HOUSEHOLD_PLATFORMS)
     except BaseException:
         await household.async_stop()
         raise
