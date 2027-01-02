@@ -1,0 +1,281 @@
+"""The commands that set up people and the home (ADR-0010, #285).
+
+Every person and entity in here is invented.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.silly_walks.const import (
+    CONF_AWAY_MINUTES,
+    CONF_SLEEP_ENTITY,
+    DOMAIN,
+    HOUSEHOLD_UNIQUE_ID,
+    PERSON_COLORS,
+)
+from custom_components.silly_walks.household_runtime import household_of
+
+from .test_household_entities import ALEX, ROBIN, _person, _start
+
+SAM = "person.sam"
+SLEEP = "input_boolean.alex_sleeps"
+
+
+@pytest.fixture(autouse=True)
+def config_dir(hass: HomeAssistant, tmp_path: Path) -> Path:
+    hass.config.config_dir = str(tmp_path)
+    return tmp_path
+
+
+async def _send(client, type_: str, **fields: Any) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": f"silly_walks/household/{type_}", **fields})
+    return await client.receive_json()
+
+
+def _entry(hass: HomeAssistant):
+    return hass.config_entries.async_entry_for_domain_unique_id(
+        DOMAIN, HOUSEHOLD_UNIQUE_ID
+    )
+
+
+def _states(hass: HomeAssistant) -> None:
+    hass.states.async_set(ALEX, "home", {"friendly_name": "Alex"})
+    hass.states.async_set(ROBIN, "home", {"friendly_name": "Robin"})
+    hass.states.async_set(SAM, "not_home", {"friendly_name": "Sam"})
+    hass.states.async_set(SLEEP, "off", {"friendly_name": "Alex sleeps"})
+    hass.states.async_set("sensor.hall_lux", "3")
+
+
+async def test_setup_answers_for_an_invented_home(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+    res = await _send(client, "setup")
+    assert res["success"]
+    out = res["result"]
+    assert out["away_minutes"] == 5
+    assert [p["name"] for p in out["people"]] == ["Alex"]
+    assert out["people"][0]["person"] == ALEX
+    assert out["people"][0]["sleep_entity"] is None
+    assert out["people"][0]["can_stay_behind"] is False
+    assert [p["entity_id"] for p in out["persons"]] == [ROBIN, SAM]
+    assert [c["entity_id"] for c in out["sleep_candidates"]] == [SLEEP]
+    assert out["colors"] == list(PERSON_COLORS)
+
+
+async def test_setup_without_an_entry_is_empty(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    assert await async_setup(hass)
+    client = await hass_ws_client(hass)
+    res = await _send(client, "setup")
+    assert res["success"]
+    assert res["result"]["people"] == []
+    assert len(res["result"]["persons"]) == 3
+    assert _entry(hass) is None
+
+
+async def async_setup(hass: HomeAssistant) -> bool:
+    from homeassistant.setup import async_setup_component
+
+    return await async_setup_component(hass, DOMAIN, {})
+
+
+async def test_no_admin_gets_unauthorized(
+    hass: HomeAssistant, hass_ws_client, hass_read_only_access_token
+) -> None:
+    _states(hass)
+    await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    for type_, fields in (
+        ("setup", {}),
+        ("person/save", {"person": ROBIN}),
+        ("person/remove", {"person_id": "x"}),
+        ("save", {"away_minutes": 3}),
+    ):
+        res = await _send(client, type_, **fields)
+        assert not res["success"]
+        assert res["error"]["code"] == "unauthorized"
+    assert len(_entry(hass).subentries) == 1
+
+
+async def test_first_save_creates_the_entry_once(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    assert await async_setup(hass)
+    client = await hass_ws_client(hass)
+    assert _entry(hass) is None
+
+    res = await _send(client, "person/save", person=ALEX)
+    assert res["success"]
+    entry = _entry(hass)
+    assert entry is not None
+    alex_id = res["result"]["id"]
+    sub = entry.subentries[alex_id]
+    assert sub.title == "Alex"
+    assert sub.data["color"] == PERSON_COLORS[0]
+
+    res = await _send(client, "person/save", person=ROBIN)
+    assert res["success"]
+    assert _entry(hass) is entry
+    assert entry.subentries[res["result"]["id"]].data["color"] == PERSON_COLORS[1]
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_a_person_swapped_out_can_be_added_again(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    assert await async_setup(hass)
+    client = await hass_ws_client(hass)
+
+    res = await _send(client, "person/save", person=ALEX)
+    alex_id = res["result"]["id"]
+    res = await _send(client, "person/save", person_id=alex_id, person=SAM)
+    assert res["success"]
+    entry = _entry(hass)
+    assert entry.subentries[alex_id].unique_id == SAM
+
+    res = await _send(client, "person/save", person=ALEX)
+    assert res["success"]
+    assert len(entry.subentries) == 2
+
+
+async def test_a_change_reaches_the_entities_without_a_reload(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    coordinator = household_of(hass)
+    client = await hass_ws_client(hass)
+
+    res = await _send(client, "person/save", person=ROBIN, sleep_entity=SLEEP)
+    assert res["success"]
+    await hass.async_block_till_done()
+    assert household_of(hass) is coordinator
+    assert len(coordinator.data.people) == 2
+
+    robin_id = res["result"]["id"]
+    res = await _send(
+        client,
+        "person/save",
+        person_id=robin_id,
+        person=ROBIN,
+        color=PERSON_COLORS[5],
+        can_stay_behind=True,
+        sleep_entity=None,
+    )
+    assert res["success"] and res["result"] == {"id": robin_id}
+    sub = entry.subentries[robin_id]
+    assert sub.data["color"] == PERSON_COLORS[5]
+    assert sub.data["can_stay_behind"] is True
+    assert sub.data[CONF_SLEEP_ENTITY] is None
+
+    res = await _send(client, "save", away_minutes=12)
+    assert res["success"] and res["result"] == {}
+    await hass.async_block_till_done()
+    assert entry.data[CONF_AWAY_MINUTES] == 12
+    assert household_of(hass) is coordinator
+    res = await _send(client, "setup")
+    assert res["result"]["away_minutes"] == 12
+
+    res = await _send(client, "person/remove", person_id=robin_id)
+    assert res["success"] and res["result"] == {}
+    await hass.async_block_till_done()
+    assert robin_id not in entry.subentries
+    assert len(coordinator.data.people) == 1
+
+
+@pytest.mark.parametrize(
+    ("fields", "code"),
+    [
+        ({"person": "sensor.hall_lux"}, "invalid_format"),
+        ({"person": "person.nobody"}, "not_found"),
+        ({"person": ALEX}, "invalid_format"),  # added twice
+        ({"person": ROBIN, "color": "#123456"}, "invalid_format"),
+        ({"person": ROBIN, "can_stay_behind": "yes"}, "invalid_format"),
+        ({"person": ROBIN, "sleep_entity": "sensor.hall_lux"}, "invalid_format"),
+        ({"person": ROBIN, "sleep_entity": "switch.nothing"}, "not_found"),
+        ({"person": ROBIN, "sleep_entity": "nodot"}, "invalid_format"),
+        ({"person": ROBIN, "person_id": "unknown"}, "not_found"),
+    ],
+)
+async def test_save_rejections_store_nothing(
+    hass: HomeAssistant, hass_ws_client, fields: dict[str, Any], code: str
+) -> None:
+    _states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+    before = {k: dict(v.data) for k, v in entry.subentries.items()}
+    res = await _send(client, "person/save", **fields)
+    assert not res["success"]
+    assert res["error"]["code"] == code
+    assert {k: dict(v.data) for k, v in entry.subentries.items()} == before
+
+
+async def test_sleep_entity_of_silly_walks_or_disabled_is_rejected(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    _states(hass)
+    await _start(hass, _person(ALEX, "Alex"))
+    registry = er.async_get(hass)
+    ours = registry.async_get_or_create("switch", DOMAIN, "home_holidays")
+    off = registry.async_get_or_create(
+        "switch",
+        "other",
+        "off",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    hass.states.async_set(ours.entity_id, "off")
+    client = await hass_ws_client(hass)
+    for entity_id in (ours.entity_id, off.entity_id):
+        res = await _send(client, "person/save", person=ROBIN, sleep_entity=entity_id)
+        assert not res["success"]
+        assert res["error"]["code"] == "invalid_format"
+    res = await _send(client, "setup")
+    assert [c["entity_id"] for c in res["result"]["sleep_candidates"]] == [SLEEP]
+
+
+async def test_at_most_twenty_people(hass: HomeAssistant, hass_ws_client) -> None:
+    _states(hass)
+    people = [_person(f"person.p{i}", f"P{i}") for i in range(20)]
+    for i in range(20):
+        hass.states.async_set(f"person.p{i}", "home")
+    await _start(hass, *people)
+    client = await hass_ws_client(hass)
+    res = await _send(client, "person/save", person=ALEX)
+    assert not res["success"]
+    assert res["error"]["code"] == "invalid_format"
+
+
+@pytest.mark.parametrize("minutes", [-1, 61, 2.5, "5", True, None])
+async def test_save_rejects_bad_minutes(
+    hass: HomeAssistant, hass_ws_client, minutes: Any
+) -> None:
+    _states(hass)
+    entry = await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+    res = await _send(client, "save", away_minutes=minutes)
+    assert not res["success"]
+    assert res["error"]["code"] == "invalid_format"
+    assert entry.data[CONF_AWAY_MINUTES] == 5
+
+
+async def test_remove_unknown_is_not_found(hass: HomeAssistant, hass_ws_client) -> None:
+    _states(hass)
+    await _start(hass, _person(ALEX, "Alex"))
+    client = await hass_ws_client(hass)
+    res = await _send(client, "person/remove", person_id="unknown")
+    assert not res["success"]
+    assert res["error"]["code"] == "not_found"

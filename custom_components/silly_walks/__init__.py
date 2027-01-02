@@ -29,6 +29,7 @@ from .coordinator import (
 from .entity import create_devices
 from .household_commands import async_setup_household_commands
 from .household_runtime import HouseholdCoordinator, household_store
+from .household_setup import async_setup_household_setup
 from .model import FloorModel, build
 from .overview import async_setup_overview
 from .services import async_setup_services
@@ -66,6 +67,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_overview(hass)
     async_setup_setup_commands(hass)
     async_setup_household_commands(hass)
+    async_setup_household_setup(hass)
     pictures.async_setup_pictures(hass)
     return True
 
