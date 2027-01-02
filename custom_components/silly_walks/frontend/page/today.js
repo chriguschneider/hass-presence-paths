@@ -9,6 +9,7 @@ import * as home from './home.js';
 import * as house from './house.js';
 import * as household from './household.js';
 import * as needs from './needs.js';
+import { withAnswer } from './press.js';
 import * as room from './room.js';
 import * as roomSetup from './room-setup.js';
 import * as status from './status.js';
@@ -93,7 +94,7 @@ export function create() {
       page = { id, kind, part: made };
     }
     page.part.update(context);
-    setChildren(node, page.part.nodes);
+    setChildren(node, withAnswer(page.part.nodes, context.press));
   }
 
   /**
@@ -150,10 +151,10 @@ export function create() {
       shown = null;
       return;
     }
-    setChildren(
-      node,
-      wanted.map((section) => open.get(section.id).node),
-    );
+    const nodes = wanted.map((section) => open.get(section.id).node);
+    // The answer to a press stands below the status field.
+    const field = wanted.some((section) => section.id === 'status') ? nodes[wanted.findIndex((section) => section.id === 'status')] : null;
+    setChildren(node, withAnswer(nodes, context.press, field));
     for (const section of wanted) open.get(section.id).update(context);
     moveFocus(context, null);
   }

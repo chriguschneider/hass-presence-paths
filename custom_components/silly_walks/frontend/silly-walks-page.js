@@ -13,6 +13,8 @@ import { createOverview } from './page/data.js';
 import { logo, symbol } from './page/icons.js';
 import { DESIGN } from './page/design.js';
 import { STYLE } from './page/style.js';
+import { createLeave } from './page/leave.js';
+import { createPress } from './page/press.js';
 import { TABS, countLabel } from './page/tabs.js';
 import { TEXTS, setChildren, setText, textsOf } from './page/texts.js';
 
@@ -99,6 +101,16 @@ export class SillyWalksPage extends Base {
     this._tabId = null;
     /** Shown instead of every tab when the integration has another version. */
     this._version = null;
+    /** The line that says what came of a press, and the button of the header. */
+    this._press = createPress(
+      () => this._hass,
+      () => {
+        if (!this._placing) this._update();
+      },
+    );
+    /** True while the page itself takes the line away: no second update. */
+    this._placing = false;
+    this._leave = createLeave(this._press);
   }
 
   get hass() {
@@ -178,8 +190,8 @@ export class SillyWalksPage extends Base {
     list.addEventListener('keydown', (event) => this._onTabKey(event));
     // The open tab's node goes in here; it is the panel (makePanel).
     const main = element('main');
-    frame.append(brand, list, main);
-    shell.appendChild(frame);
+    frame.append(brand, this._leave.button, list, main);
+    shell.append(frame, this._leave.dialog);
     root.replaceChildren(style, shell);
     this._dom = { shell, frame, menu, title, list, main };
     return this._dom;
@@ -213,6 +225,11 @@ export class SillyWalksPage extends Base {
       this._drawFrame(dom, frame, tabs);
     }
     this._drawCounts(tabs, { hass, overview, data, path, narrow, prefix });
+    // Nothing is pressed while the integration is of another version.
+    const pressable = data.otherVersion ? null : overview;
+    this._leave.update({ hass, overview: pressable });
+    dom.shell.classList.toggle('has-action', !this._leave.button.hidden);
+    this._press.update();
     if (data.otherVersion) {
       this._closeTab();
       this._showVersion(dom, hass, tab.id);
@@ -220,13 +237,21 @@ export class SillyWalksPage extends Base {
     }
     this._version?.remove();
     if (tab.id !== this._tabId) {
+      // The line stays until another press or another tab.
+      this._placing = true;
+      this._press.clear();
+      this._placing = false;
       this._closeTab();
       this._tab = tab.create();
       this._tabId = tab.id;
       makePanel(this._tab.node, tab.id);
       dom.main.appendChild(this._tab.node);
     }
-    this._tab.update({ hass, overview, data, path, narrow, prefix });
+    this._tab.update({ hass, overview, data, path, narrow, prefix, press: this._press.node });
+    // Today places the line itself, below its status field; every other tab gets it first.
+    if (!this._press.node.hidden && this._press.node.parentNode !== this._tab.node) {
+      this._tab.node.prepend(this._press.node);
+    }
   }
 
   /** The card's sentences for another version, and nothing else below the header. */

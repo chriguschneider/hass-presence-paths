@@ -15,8 +15,20 @@ export const STYLE = `
 }
 .narrow { --silly-walks-plan-max-height: max(200px, calc(100dvh - 400px)); }
 
-/* design.css keeps 88 px free for a main button; the page has none. */
-.narrow .content { padding-bottom: 24px; }
+/* design.css keeps 88 px free for a main button; without one the page has none. */
+.narrow:not(.has-action) .content { padding-bottom: 24px; }
+.frame > .action[hidden] { display: none; }
+/* Wide but not wide enough for the name: only the symbol shows, as on a phone. */
+@container page (max-width: 700px) { .frame > .action { padding: 0 13px; } .frame > .action span { display: none; } }
+
+/* The dialog: design.css has no backdrop. */
+dialog.dialog { border: 0; color: inherit; }
+dialog.dialog:not([open]) { display: none; }
+dialog.dialog::backdrop { background: var(--mdc-dialog-scrim-color, rgba(0, 0, 0, 0.32)); }
+.narrow dialog.dialog { margin: auto 0 0; width: 100%; max-width: 100%; }
+.answer[hidden] { display: none; }
+.answer .button { margin-left: auto; }
+.answer .button[hidden], .answer > [hidden] { display: none; }
 /* <main> is only a landmark: the open tab's .content is the item of the grid. */
 .frame > main { display: contents; }
 /* The open tab is the panel, it takes the focus, so its ring lies inside. */

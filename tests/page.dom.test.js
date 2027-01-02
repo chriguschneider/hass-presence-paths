@@ -582,6 +582,7 @@ describe('the look (ADR-0011, amendment)', () => {
     expect(others).toEqual([
       '--card-background-color',
       '--divider-color',
+      '--mdc-dialog-scrim-color',
       '--secondary-text-color',
     ]);
   });
@@ -592,8 +593,10 @@ describe('the modules of the page', () => {
 
   it('has a colour only in design.js and icons.js', () => {
     const colour = /#[0-9a-f]{3,8}\b|rgba?\(/i;
+    // The one exception: the fallback of Home Assistant's own scrim variable under a dialog (issue #290).
+    const scrim = /^dialog\.dialog::backdrop .*$/m;
     const found = [...files.map((name) => join(PAGE_DIR, name)), join(FRONTEND, 'silly-walks-page.js')]
-      .filter((path) => colour.test(readFileSync(path, 'utf-8')))
+      .filter((path) => colour.test(readFileSync(path, 'utf-8').replace(scrim, '')))
       .map((path) => path.split(/[\\/]/).pop())
       .sort();
     expect(found).toEqual(['design.js', 'icons.js']);
