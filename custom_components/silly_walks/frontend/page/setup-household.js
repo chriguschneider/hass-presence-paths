@@ -6,6 +6,7 @@
 import { DEFAULT_PREFIX } from './house.js';
 import { symbol } from './icons.js';
 import { createBadge } from './person.js';
+import { getReturn } from './setup-return.js';
 import { createSignalList } from './signal-list.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
@@ -208,6 +209,60 @@ function createSelect(label) {
   wrap.append(select, symbol('arrow'));
   select.setAttribute('aria-labelledby', label.id);
   return { wrap, select };
+}
+
+/** `{ link, badge, name, detail }`: the row of an added person, a link to its page. */
+export function createPersonLink() {
+  const link = element('a', 'row');
+  const round = element('span', 'round');
+  const badge = createBadge();
+  round.appendChild(badge.node);
+  const text = element('span', 'text');
+  const name = element('strong');
+  const detail = element('span', 'small');
+  text.append(name, detail);
+  const arrow = element('span', 'arrow');
+  arrow.appendChild(symbol('arrow'));
+  link.append(round, text, arrow);
+  return { link, badge, name, detail };
+}
+
+/**
+ * The row "Away after" with its stepper, for the page House and for the step of
+ * Step by step, so that the setting exists once. `onChange(minutes)` gets the
+ * wanted value; `update(texts, minutes)` draws what Home Assistant has.
+ */
+export function createAwayRow(onChange) {
+  const row = settingRow('div');
+  const stepper = element('span', 'stepper');
+  const less = button('button round-only');
+  less.textContent = '−';
+  const value = element('span', 'value');
+  value.setAttribute('aria-live', 'polite');
+  const more = button('button round-only');
+  more.textContent = '+';
+  stepper.append(less, value, more);
+  row.control.appendChild(stepper);
+  let minutes = AWAY_DEFAULT;
+  less.addEventListener('click', () => {
+    if (less.getAttribute('aria-disabled') !== 'true') onChange(minutes - 1);
+  });
+  more.addEventListener('click', () => {
+    if (more.getAttribute('aria-disabled') !== 'true') onChange(minutes + 1);
+  });
+  return {
+    node: row.node,
+    update(texts, now) {
+      minutes = now;
+      setText(row.title, texts.away);
+      setText(row.help, texts.away_help);
+      setText(value, fill(texts.minutes, { n: now }));
+      less.setAttribute('aria-label', texts.less);
+      more.setAttribute('aria-label', texts.more);
+      less.setAttribute('aria-disabled', now <= 0 ? 'true' : 'false');
+      more.setAttribute('aria-disabled', now >= AWAY_MAX ? 'true' : 'false');
+    },
+  };
 }
 
 let ids = 0;
@@ -456,18 +511,7 @@ export function create(onNodes = () => {}) {
   const links = new Map();
 
   function personLink(id) {
-    const link = element('a', 'row');
-    const round = element('span', 'round');
-    const badge = createBadge();
-    round.appendChild(badge.node);
-    const text = element('span', 'text');
-    const name = element('strong');
-    const detail = element('span', 'small');
-    text.append(name, detail);
-    const arrow = element('span', 'arrow');
-    arrow.appendChild(symbol('arrow'));
-    link.append(round, text, arrow);
-    const made = { link, badge, name, detail, id };
+    const made = { ...createPersonLink(), id };
     links.set(id, made);
     return made;
   }
@@ -501,17 +545,8 @@ export function create(onNodes = () => {}) {
 
   // -- the house --
   const houseBox = element('section', 'box wide');
-  const awayRow = settingRow('div');
-  const stepper = element('span', 'stepper');
-  const less = button('button round-only');
-  less.textContent = '−';
-  const value = element('span', 'value');
-  value.setAttribute('aria-live', 'polite');
-  const more = button('button round-only');
-  more.textContent = '+';
-  stepper.append(less, value, more);
-  awayRow.control.appendChild(stepper);
-  houseBox.appendChild(awayRow.node);
+  const away = createAwayRow((minutes) => changeAway(minutes));
+  houseBox.appendChild(away.node);
   const timesBox = element('section', 'box wide');
   const timesHeading = element('h3');
   const timesNote = element('p', 'small');
@@ -698,12 +733,6 @@ export function create(onNodes = () => {}) {
     });
   });
   stays.addEventListener('change', () => changePerson({ can_stay_behind: stays.checked }));
-  less.addEventListener('click', () => {
-    if (less.getAttribute('aria-disabled') !== 'true') changeAway((data?.away_minutes ?? AWAY_DEFAULT) - 1);
-  });
-  more.addEventListener('click', () => {
-    if (more.getAttribute('aria-disabled') !== 'true') changeAway((data?.away_minutes ?? AWAY_DEFAULT) + 1);
-  });
   removeButton.addEventListener('click', () => {
     if (busy) return;
     asking = true;
@@ -820,14 +849,7 @@ export function create(onNodes = () => {}) {
 
   function drawHouse(texts) {
     setText(heading, texts.house);
-    setText(awayRow.title, texts.away);
-    setText(awayRow.help, texts.away_help);
-    const minutes = data.away_minutes ?? AWAY_DEFAULT;
-    setText(value, fill(texts.minutes, { n: minutes }));
-    less.setAttribute('aria-label', texts.less);
-    more.setAttribute('aria-label', texts.more);
-    less.setAttribute('aria-disabled', minutes <= 0 ? 'true' : 'false');
-    more.setAttribute('aria-disabled', minutes >= AWAY_MAX ? 'true' : 'false');
+    away.update(texts, data.away_minutes ?? AWAY_DEFAULT);
     setText(timesHeading, texts.times);
     for (const [key, field] of timeFields) {
       setText(field.row.title, texts[key]);
@@ -840,7 +862,8 @@ export function create(onNodes = () => {}) {
   function render() {
     if (!context || stopped || !shown) return;
     const texts = textsOf(TEXTS, context.hass);
-    back.setAttribute('href', `${prefixOf()}/setup${shown.area === 'people' && shown.id !== null ? '/people' : ''}`);
+    const from = getReturn();
+    back.setAttribute('href', `${prefixOf()}${from ? from.path : `/setup${shown.area === 'people' && shown.id !== null ? '/people' : ''}`}`);
     back.setAttribute('aria-label', texts.back);
     setText(heading, shown.area === 'house' ? texts.house : texts.people);
     drawLine(texts);

@@ -6,6 +6,7 @@
 import { createAlign } from './align.js';
 import { DEFAULT_PREFIX, hasPlan } from './house.js';
 import { symbol } from './icons.js';
+import { getReturn } from './setup-return.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 export const COMMAND_PICTURE = 'silly_walks/picture';
@@ -477,7 +478,11 @@ export function create(onNodes = () => {}, options = {}) {
     const texts = textsOf(TEXTS, context.hass);
     const floor = (context.overview?.floors ?? []).find((one) => one.id === floorId && hasPlan(one));
     setText(heading, texts.title.replace('{floor}', floor?.name ?? ''));
-    arrow.setAttribute('href', `${context.prefix || DEFAULT_PREFIX}/setup/floors${floorId ? `/${encodeURIComponent(floorId)}` : ''}`);
+    const from = getReturn();
+    arrow.setAttribute(
+      'href',
+      `${context.prefix || DEFAULT_PREFIX}${from ? from.path : `/setup/floors${floorId ? `/${encodeURIComponent(floorId)}` : ''}`}`,
+    );
     arrow.setAttribute('aria-label', texts.back);
 
     let shown;
