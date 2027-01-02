@@ -79,8 +79,19 @@ describe('the rules', () => {
       'No data to use',
     ]);
     expect(rows[4].querySelector('.tag').textContent).toBe('applies now');
-    expect(wrap.querySelector('.box > h2').textContent).toBe('Why this status?');
-    expect(wrap.querySelector('.box > p.small').textContent).toBe('From top to bottom, the first rule that fits applies.');
+    expect(wrap.querySelector('.box:not(.timeline) > h2').textContent).toBe('Why this status?');
+    expect(wrap.querySelector('.box:not(.timeline) > p.small').textContent).toBe('From top to bottom, the first rule that fits applies.');
+  });
+
+  it.each([
+    [EN, 1, 'Nobody has been there for 1 minute'],
+    [EN, 5, 'Nobody has been there for 5 minutes'],
+    [DE, 1, 'Seit 1 Minute ist niemand da'],
+    [DE, 5, 'Seit 5 Minuten ist niemand da'],
+  ])('uses the singular for one minute (%#)', (hass, minutes, text) => {
+    const { wrap } = page(overviewOf({ status: 'away', reason: 'nobody', away_minutes: minutes }), hass);
+    const rows = [...wrap.querySelectorAll('ol > li')];
+    expect(rows[4].querySelector('.small').textContent).toBe(text);
   });
 
   it('says it in German', () => {
@@ -95,15 +106,15 @@ describe('the rules', () => {
       'Keine brauchbaren Daten',
     ]);
     expect(rows[4].querySelector('.tag').textContent).toBe('gilt jetzt');
-    expect(wrap.querySelector('.box > h2').textContent).toBe('Warum dieser Status?');
-    expect(wrap.querySelector('.box > p.small').textContent).toBe('Von oben nach unten, die erste passende Regel gilt.');
+    expect(wrap.querySelector('.box:not(.timeline) > h2').textContent).toBe('Warum dieser Status?');
+    expect(wrap.querySelector('.box:not(.timeline) > p.small').textContent).toBe('Von oben nach unten, die erste passende Regel gilt.');
   });
 });
 
 describe('the status', () => {
   it.each([
-    [EN, 'At home', 'Since 11:35, Alex came home', 'Perhaps empty'],
-    [DE, 'Zu Hause', 'Seit 11:35, Alex kam heim', 'Vielleicht leer'],
+    [EN, 'At home', 'Since 11:35, Alex is here', 'Perhaps empty'],
+    [DE, 'Zu Hause', 'Seit 11:35, Alex ist da', 'Vielleicht leer'],
   ])('shows status, since and why, and the note, in %#', (hass, word, line, note) => {
     const { wrap, part } = page(
       overviewOf({ status: 'home', reason: 'somebody', person: 'p1', since: at(11, 35), perhaps_empty: true }),

@@ -9,6 +9,7 @@ import { planHref } from './plan.js';
 import { createQuip, quipOf } from './quips.js';
 import { create as createStatus } from './status.js';
 import { setChildren, setText, textsOf } from './texts.js';
+import { createTimeline } from './timeline.js';
 
 export const TEXTS = {
   en: {
@@ -313,7 +314,16 @@ export function create(id) {
   const sentenceText = element('p');
   sentence.appendChild(sentenceText);
 
-  const result = { nodes: [back, sentence], heading, back: arrow, update, stop() {} };
+  const timeline = createTimeline({ kind: 'room' });
+  const result = {
+    nodes: [back, sentence],
+    heading,
+    back: arrow,
+    update,
+    stop() {
+      timeline.stop();
+    },
+  };
   /** The rows by key, for as long as the same ones are there. */
   let rows = new Map();
   let rowKey = null;
@@ -341,7 +351,8 @@ export function create(id) {
     const name = card.whole ? floorName(found.floor, hass) : card.name;
     setText(heading, name);
     heading.hidden = false;
-    result.nodes = old ? [back, stale.node, status, box] : [back, status, box];
+    result.nodes = old ? [back, stale.node, status, timeline.node, box] : [back, status, timeline.node, box];
+    timeline.update(context, id, card.state);
 
     // The round symbol depends on the symbol chosen: made again only when it changes.
     const key = JSON.stringify([card.whole, card.icon ?? null, card.level ?? null]);

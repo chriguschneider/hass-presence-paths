@@ -7,6 +7,7 @@ import { personReason, statusWord, householdOf } from './household.js';
 import { SYMBOLS, symbol } from './icons.js';
 import { canPress, createChoice, sendWhile, withAnswer } from './press.js';
 import { setChildren, setText, textsOf } from './texts.js';
+import { createTimeline } from './timeline.js';
 
 export const COMMAND_PERSON = 'silly_walks/household/person';
 /** What a person can be set to by hand (household/person.py Status). */
@@ -216,7 +217,16 @@ export function create(id) {
   const asleep = element('p', 'small');
   counts.append(countsHeading, list, asleep);
 
-  const result = { nodes: [back, missing], heading, back: arrow, update, stop() {} };
+  const timeline = createTimeline({ kind: 'person' });
+  const result = {
+    nodes: [back, missing],
+    heading,
+    back: arrow,
+    update,
+    stop() {
+      timeline.stop();
+    },
+  };
 
   function update(next) {
     context = next;
@@ -236,7 +246,8 @@ export function create(id) {
     heading.hidden = false;
     setText(heading, typeof person.name === 'string' ? person.name : '');
     // The line of the press stands below the box that was pressed.
-    result.nodes = withAnswer([back, status, counts], context.press, status);
+    result.nodes = withAnswer([back, status, timeline.node, counts], context.press, status);
+    timeline.update(context, id, person.status);
 
     const may = canPress(householdOf(overview)) && context.presser !== undefined;
     if (wrong.hidden === may) wrong.hidden = !may;

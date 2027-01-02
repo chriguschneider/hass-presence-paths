@@ -136,7 +136,7 @@ describe('what counts now', () => {
       place('mat', 'hall', { occupied: true }),
     ];
     const part = open(contextOf([current], ['study']));
-    const box = $(part, 'section.box');
+    const box = $(part, 'section.box:not(.timeline)');
     expect(box.querySelector('h2').textContent).toBe('What counts now');
     const rows = [...box.querySelectorAll('.row')];
     expect(rows.map((row) => row.querySelector('strong').textContent)).toEqual([
@@ -180,7 +180,7 @@ describe('what counts now', () => {
   it('shows only the sentence and the button for a room no sensor sees', () => {
     const part = open(contextOf([flat([room('attic', null, { sensors: [] })])], ['attic']));
     expect($$(part, '.box .row')).toHaveLength(0);
-    const sentence = $(part, '.box > p');
+    const sentence = $(part, '.box:not(.timeline) > p');
     expect(sentence.hidden).toBe(false);
     expect(sentence.textContent).toBe('Nothing here recognises anybody.');
     expect($(part, '.box .actions a.button')).not.toBeNull();
@@ -209,7 +209,7 @@ describe('what counts now', () => {
     it('is not "no sensor" for a room with signals only', () => {
       const part = open(contextOf([withSignals({ sensors: [], occupied: null, reason: null })], ['hall']));
       expect($(part, 'section.status strong > span:first-child').textContent).toBe('Unknown');
-      expect($(part, '.box > p').hidden).toBe(true);
+      expect($(part, '.box:not(.timeline) > p').hidden).toBe(true);
     });
 
     it('has a sentence for every new reason, in both languages', () => {

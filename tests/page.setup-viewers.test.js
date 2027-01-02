@@ -77,6 +77,21 @@ describe('the row in This page', () => {
     expect(row.querySelector('span.arrow svg')).not.toBeNull();
   });
 
+  it.each([
+    ['en', 'Admins only', 'Everybody'],
+    ['de', 'Nur Admins', 'Alle'],
+  ])('says the former choice Admins in %s until the first change', async (language, admins, everybody) => {
+    const hass = hassOf({ language, panel: { require_admin: true, show_in_sidebar: true } });
+    const { tab, context } = await openTab(hass);
+    const line = () => $(tab.node, 'a.row[href="/silly_walks/setup/viewers"] .small').textContent;
+    expect(line()).toBe(admins);
+    const sub = await openTab(hass, ['viewers']);
+    press(switches(sub.tab)[0], false);
+    await flush();
+    tab.update(context);
+    expect(line()).toBe(everybody);
+  });
+
   it('replaces the choice Admins / Everybody', async () => {
     const { tab } = await openTab(hassOf());
     expect(tab.node.querySelector('input[type="radio"]')).toBeNull();

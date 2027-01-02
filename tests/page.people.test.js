@@ -227,15 +227,15 @@ describe('the page of a person', () => {
   });
 
   it('says why a person is asleep only while they are', () => {
-    const asleep = page('p2', overviewOf([ROBIN]), EN).wrap.querySelector('.box > p.small');
+    const asleep = page('p2', overviewOf([ROBIN]), EN).wrap.querySelector('.box:not(.timeline) > p.small');
     expect(asleep.hidden).toBe(false);
     expect(asleep.textContent).toBe('Asleep: at home and the sleep signal is on.');
     document.body.replaceChildren();
-    expect(page('p2', overviewOf([ROBIN]), DE).wrap.querySelector('.box > p.small').textContent).toBe(
+    expect(page('p2', overviewOf([ROBIN]), DE).wrap.querySelector('.box:not(.timeline) > p.small').textContent).toBe(
       'Schläft: zu Hause und das Schlaf-Zeichen ist an.',
     );
     document.body.replaceChildren();
-    expect(page('p1', overviewOf([ALEX])).wrap.querySelector('.box > p.small').hidden).toBe(true);
+    expect(page('p1', overviewOf([ALEX])).wrap.querySelector('.box:not(.timeline) > p.small').hidden).toBe(true);
   });
 
   it('says so for an id nobody has, with the way back', () => {

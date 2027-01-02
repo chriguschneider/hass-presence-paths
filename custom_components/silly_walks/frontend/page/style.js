@@ -137,6 +137,17 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 .signal-list .candidates { display: grid; gap: var(--s1); }
 .signal-list .candidates > .row { width: 100%; text-align: left; cursor: pointer; }
 .signal-list .candidates .small { overflow-wrap: anywhere; }
+/* How a person's sleep is known: three rows that are radio buttons, the chosen one ticked. */
+.sleep-mode > .row { text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; cursor: pointer; }
+.sleep-mode > .row .tick { display: inline-flex; }
+.sleep-mode > .row[aria-checked="false"] .tick { visibility: hidden; }
+.sleep-mode .small:empty { display: none; }
+/* The lists of entities of a person: the rows wrap their names, nothing scrolls sideways. */
+.sleep-list { display: grid; gap: var(--s2); margin-top: var(--s3); }
+.sleep-items { display: grid; gap: var(--s1); }
+.sleep-items > .row { overflow-wrap: anywhere; }
+/* The sleep times: a time field is as tall as what one taps. */
+.setting input[type="time"] { min-height: var(--tap); font: inherit; color: inherit; }
 /* The trial of the last 24 hours: certain is filled, unknown is hatched (ADR-0004). */
 /* .bar i of design.js has the specificity of 0,1,1: these stay above it, whatever the order of the sheets. */
 .trial-bar { height: 24px; margin-top: var(--s3); }
@@ -149,6 +160,16 @@ fieldset.area > legend { padding: 0; font-weight: 600; }
 .legend i.trial-unknown { background: repeating-linear-gradient(135deg, var(--soft-strong) 0 2px, var(--soft) 2px 8px); }
 .trial-times { display: flex; justify-content: space-between; gap: var(--s1); margin-top: var(--s1); font-variant-numeric: tabular-nums; }
 .trial-times > span { min-width: 0; }
+/* The last 24 hours of the home, a person or a room (ADR-0010): the bar of design.css, 16 px high. */
+.timeline .bar { height: 16px; }
+.timeline .bar i { flex: none; }
+.timeline .loading { height: 16px; }
+.timeline .trial-times { font-size: 12px; }
+.timeline .legend { margin-top: var(--s2); }
+.timeline .timeline-failed { margin-top: var(--s2); }
+.legend i.present { background: var(--present); }
+.legend i.asleep { background: var(--asleep); }
+.legend i.away { background: var(--soft); }
 .button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 
 /* What came of a change in Setup: it belongs to the row above it, what follows stands apart. */

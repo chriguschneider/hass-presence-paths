@@ -62,6 +62,15 @@ function hassOf({ language = 'en', admin = true, state = answer(), fail = null }
       if (msg.type === mod.COMMAND_SETUP) return Promise.resolve(JSON.parse(JSON.stringify(hass.state)));
       sent.push(msg);
       if (fail) return Promise.reject(fail === true ? new Error('Person added already') : fail);
+      // What Home Assistant saved is what the next reading says.
+      if (msg.type === mod.COMMAND_PERSON_SAVE && msg.person_id) {
+        const { type, person_id: id, person, ...changes } = msg;
+        hass.state.people = hass.state.people.map((one) => (one.id === id ? { ...one, ...changes } : one));
+      }
+      if (msg.type === mod.COMMAND_SAVE) {
+        const { type, ...changes } = msg;
+        Object.assign(hass.state, changes);
+      }
       if (msg.type === mod.COMMAND_PERSON_SAVE && !msg.person_id) return Promise.resolve({ id: 'p3' });
       return Promise.resolve({});
     }),
@@ -176,7 +185,7 @@ describe('the page of a person', () => {
     const { host } = open(hassOf({ language }), ['people', 'p1']);
     await flush();
     expect(host.querySelector('.way-back h2').textContent).toBe('Alex');
-    expect(host.querySelectorAll('section.box.wide')).toHaveLength(2);
+    expect(host.querySelectorAll('section.box.wide')).toHaveLength(3);
     expect(host.querySelectorAll('.swatches input[type="radio"]')).toHaveLength(10);
     expect(host.querySelector('.swatches input:checked').value).toBe('#c2185b');
     expect(rowOf(host, t.colour)).toBeTruthy();
@@ -189,7 +198,7 @@ describe('the page of a person', () => {
   });
 
   it('saves a colour, the switch and the sleep signal at once', async () => {
-    const hass = hassOf();
+    const hass = hassOf({ state: answer([ALEX, { ...ROBIN, sleep_mode: 'entity' }]) });
     const { host } = open(hass, ['people', 'p2']);
     await flush();
     host.querySelectorAll('.swatches input')[3].click();
@@ -298,7 +307,7 @@ describe('the house', () => {
     expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_SAVE, away_minutes: 6 });
     less.click();
     await flush();
-    expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_SAVE, away_minutes: 4 });
+    expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_SAVE, away_minutes: 5 });
   });
 
   it('stops at 0 and 60', async () => {
@@ -319,6 +328,262 @@ describe('the house', () => {
     await flush();
     expect(host.querySelector('.stepper .value').textContent).toBe('5 min');
     expect(host.querySelector('p.answer').classList.contains('problem')).toBe(true);
+  });
+});
+
+const SIGNS_ALEX = {
+  ...ALEX,
+  sleep_mode: 'signs',
+  bed_entity: 'binary_sensor.bed_alex',
+  sleep_signs: ['binary_sensor.phone_charging'],
+  sleep_against: ['switch.desk_alex'],
+  sleep_room: 'bedroom',
+};
+
+function sleepAnswer(people) {
+  return answer(people, {
+    bed_candidates: [
+      { entity_id: 'binary_sensor.bed_alex', name: 'Bed of Alex' },
+      { entity_id: 'binary_sensor.bed_robin', name: 'Bed of Robin' },
+    ],
+    sign_candidates: [
+      { entity_id: 'binary_sensor.phone_charging', name: 'Phone charging' },
+      { entity_id: 'binary_sensor.watch_sleep', name: 'Watch asleep' },
+    ],
+    against_candidates: [
+      { entity_id: 'switch.desk_alex', name: 'Desk of Alex' },
+      { entity_id: 'light.lamp', name: 'Lamp' },
+    ],
+    night_start: '20:00',
+    night_end: '08:00',
+    earliest_wake: '05:30',
+    latest_wake: '12:00',
+  });
+}
+
+const modeRows = (host) => [...host.querySelectorAll('.sleep-mode > button[role="radio"]')];
+const pickMode = async (host, index) => {
+  modeRows(host)[index].click();
+  await flush();
+};
+const titleOf = (host, name) => [...host.querySelectorAll('.row.setting, .sleep-list')].find((one) => one.querySelector('strong').textContent === name);
+
+describe('how sleep is known', () => {
+  it.each([
+    ['en', ['Not at all', 'A switch or schedule', 'Signs'], 'How is sleep known?', 'Recognised from bed and phone'],
+    ['de', ['Gar nicht', 'Ein Schalter oder Plan', 'Zeichen'], 'Woran erkennt man den Schlaf?', 'Am Bett und am Handy erkannt'],
+  ])('offers three choices and only the fields of the chosen one (%s)', async (language, names, how, signsHelp) => {
+    const t = texts(language);
+    const hass = hassOf({ language, state: sleepAnswer([{ ...ALEX, sleep_mode: 'entity' }, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    expect(host.querySelector('.sleep-mode').getAttribute('role')).toBe('radiogroup');
+    expect(host.querySelector('h3').textContent).toBe(how);
+    expect(modeRows(host).map((one) => one.querySelector('strong').textContent)).toEqual(names);
+    expect(modeRows(host)[2].querySelector('.small').textContent).toBe(signsHelp);
+    expect(modeRows(host).map((one) => one.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
+    expect(titleOf(host, t.sleep)).toBeTruthy();
+    expect(titleOf(host, t.bed)).toBeUndefined();
+    expect(titleOf(host, t.room).querySelector('.small').textContent).toBe(t.room_help);
+    await pickMode(host, 0);
+    expect(hass.sent.at(-1)).toMatchObject({ person_id: 'p1', sleep_mode: 'none' });
+  });
+
+  it.each(['en', 'de'])('shows no field at all for "not at all" (%s)', async (language) => {
+    const t = texts(language);
+    const { host } = open(hassOf({ language, state: sleepAnswer([ALEX, ROBIN]) }), ['people', 'p2']);
+    await flush();
+    expect(modeRows(host)[0].getAttribute('aria-checked')).toBe('true');
+    expect(titleOf(host, t.room)).toBeUndefined();
+    expect(host.querySelector('.sleep-list')).toBeNull();
+  });
+
+  it.each(['en', 'de'])('shows bed, signs, what speaks against it and the room (%s)', async (language) => {
+    const t = texts(language);
+    const { host } = open(hassOf({ language, state: sleepAnswer([SIGNS_ALEX, ROBIN]) }), ['people', 'p1']);
+    await flush();
+    const bed = titleOf(host, t.bed);
+    expect(bed.querySelector('.small').textContent).toBe(t.bed_help);
+    expect(bed.querySelector('select').value).toBe('binary_sensor.bed_alex');
+    expect([...bed.querySelector('select').options].map((one) => one.textContent)).toEqual([t.choose, 'Bed of Alex', 'Bed of Robin']);
+    const signs = titleOf(host, t.signs);
+    expect(signs.querySelector('.small').textContent).toBe(t.signs_help);
+    expect(signs.querySelector('.sleep-items strong').textContent).toBe('Phone charging');
+    expect(signs.querySelector('button.button:not(.round-only)').textContent).toBe(t.add_signs);
+    const against = titleOf(host, t.against);
+    expect(against.querySelector('.small').textContent).toBe(t.against_help);
+    expect(against.querySelector('.sleep-items strong').textContent).toBe('Desk of Alex');
+    expect(against.querySelector('button.button:not(.round-only)').textContent).toBe(t.add_against);
+    const room = titleOf(host, t.room).querySelector('select');
+    expect([...room.options].map((one) => one.textContent)).toEqual([t.sleep_none, 'Study', 'Bedroom']);
+    expect(room.value).toBe('bedroom');
+    expect(host.querySelector('.sleep-mode ~ p.small')).toBeNull();
+  });
+
+  it('keeps what was entered for the others when switching', async () => {
+    const hass = hassOf({ state: sleepAnswer([SIGNS_ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    await pickMode(host, 1);
+    expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_PERSON_SAVE, person_id: 'p1', person: 'person.alex', sleep_mode: 'entity' });
+    expect(titleOf(host, 'Bed')).toBeUndefined();
+    await pickMode(host, 2);
+    expect(hass.sent.at(-1).sleep_mode).toBe('signs');
+    expect(Object.keys(hass.sent.at(-1))).not.toContain('sleep_signs');
+  });
+
+  it('needs a bed and a sign, and sends the mode with the last one', async () => {
+    const hass = hassOf({ state: sleepAnswer([ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p2']);
+    await flush();
+    const before = hass.sent.length;
+    await pickMode(host, 2);
+    expect(hass.sent).toHaveLength(before);
+    expect(modeRows(host)[2].getAttribute('aria-checked')).toBe('true');
+    expect(host.querySelector('.sleep-mode ~ .small[role="status"]').textContent).toBe('Choose a bed and at least one sign');
+    const bed = titleOf(host, 'Bed').querySelector('select');
+    bed.value = 'binary_sensor.bed_robin';
+    bed.dispatchEvent(new Event('change'));
+    await flush();
+    expect(hass.sent.at(-1)).toMatchObject({ bed_entity: 'binary_sensor.bed_robin' });
+    expect(hass.sent.at(-1).sleep_mode).toBeUndefined();
+    await addEntity(host, 'Signs of their own', 'Watch asleep');
+    expect(hass.sent.at(-1)).toMatchObject({ sleep_signs: ['binary_sensor.watch_sleep'], sleep_mode: 'signs' });
+  });
+
+  it('does not send a saved way of signs without its last sign', async () => {
+    const hass = hassOf({ state: sleepAnswer([SIGNS_ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    const before = hass.sent.length;
+    titleOf(host, 'Signs of their own').querySelector('.sleep-items button').click();
+    await flush();
+    expect(hass.sent).toHaveLength(before);
+    expect(host.querySelector('p.answer').textContent).toBe('Not saved. Choose a bed and at least one sign');
+    expect(titleOf(host, 'Signs of their own').querySelectorAll('.sleep-items .row')).toHaveLength(1);
+  });
+
+  async function addEntity(host, name, entity) {
+    const list = titleOf(host, name);
+    list.querySelector('button.button:not(.round-only)').click();
+    const row = [...list.querySelectorAll('.candidates .row')].find((one) => one.textContent.includes(entity));
+    row.click();
+    await flush();
+  }
+
+  it('adds and removes a sign', async () => {
+    const hass = hassOf({ state: sleepAnswer([SIGNS_ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    await addEntity(host, 'Signs of their own', 'Watch asleep');
+    expect(hass.sent.at(-1)).toMatchObject({ sleep_signs: ['binary_sensor.phone_charging', 'binary_sensor.watch_sleep'] });
+    const remove = titleOf(host, 'Signs of their own').querySelector('.sleep-items button');
+    expect(remove.getAttribute('aria-label')).toBe('Remove Phone charging');
+    remove.click();
+    await flush();
+    expect(hass.sent.at(-1)).toMatchObject({ sleep_signs: ['binary_sensor.watch_sleep'] });
+    await addEntity(host, 'Speaks against it', 'Lamp');
+    expect(hass.sent.at(-1)).toMatchObject({ sleep_against: ['switch.desk_alex', 'light.lamp'] });
+    expect(document.activeElement).toBe(titleOf(host, 'Speaks against it').querySelector('button.button:not(.round-only)'));
+  });
+
+  it('searches the list and names the entries as text', async () => {
+    const state = sleepAnswer([SIGNS_ALEX, ROBIN]);
+    state.sign_candidates.push({ entity_id: 'switch.tricky', name: '<b>Tricky</b>' });
+    const { host } = open(hassOf({ state }), ['people', 'p1']);
+    await flush();
+    const list = titleOf(host, 'Signs of their own');
+    list.querySelector('button.button:not(.round-only)').click();
+    const search = list.querySelector('input[type="search"]');
+    search.value = 'tricky';
+    search.dispatchEvent(new Event('input'));
+    const rows = list.querySelectorAll('.candidates .row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].querySelector('strong').textContent).toBe('<b>Tricky</b>');
+    expect(rows[0].querySelector('b')).toBeNull();
+  });
+
+  it('chooses the room and none', async () => {
+    const hass = hassOf({ state: sleepAnswer([SIGNS_ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    const room = titleOf(host, 'Their room').querySelector('select');
+    room.value = 'study';
+    room.dispatchEvent(new Event('change'));
+    await flush();
+    expect(hass.sent.at(-1)).toMatchObject({ sleep_room: 'study' });
+    room.value = '';
+    room.dispatchEvent(new Event('change'));
+    await flush();
+    expect(hass.sent.at(-1).sleep_room).toBeNull();
+  });
+
+  it('keeps the nodes and the focus', async () => {
+    const hass = hassOf({ state: sleepAnswer([SIGNS_ALEX, ROBIN]) });
+    const { host } = open(hass, ['people', 'p1']);
+    await flush();
+    const radio = modeRows(host)[1];
+    radio.focus();
+    radio.click();
+    await flush();
+    expect(modeRows(host)[1]).toBe(radio);
+    expect(modeRows(host)[1].getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(radio);
+    modeRows(host)[2].click();
+    await flush();
+    const bed = titleOf(host, 'Bed');
+    const select = bed.querySelector('select');
+    select.focus();
+    select.value = 'binary_sensor.bed_robin';
+    select.dispatchEvent(new Event('change'));
+    await flush();
+    expect(document.activeElement).toBe(select);
+  });
+});
+
+describe('the sleep times', () => {
+  const fields = (host) => [...host.querySelectorAll('input[type="time"]')];
+
+  it.each([
+    ['en', 'Sleep times', ['Night starts', 'Falling asleep until', 'Earliest wake-up', 'Everybody awake at'], 'Between night start and the earliest wake-up nothing wakes anybody except leaving home.'],
+    ['de', 'Schlafzeiten', ['Nacht beginnt', 'Einschlafen bis', 'Frühestes Aufwachen', 'Alle wach um'], 'Vor dem frühesten Aufwachen weckt nur, wer das Haus verlässt.'],
+  ])('has four fields and the note (%s)', async (language, heading, names, note) => {
+    const { host } = open(hassOf({ language, state: sleepAnswer([]) }), ['house']);
+    await flush();
+    expect(host.querySelector('h3').textContent).toBe(heading);
+    expect(fields(host).map((one) => one.closest('label').querySelector('strong').textContent)).toEqual(names);
+    expect(fields(host).map((one) => one.value)).toEqual(['20:00', '08:00', '05:30', '12:00']);
+    expect(host.querySelector('section.box.wide:nth-of-type(2) > p.small').textContent).toBe(note);
+  });
+
+  it('saves one time at once', async () => {
+    const hass = hassOf({ state: sleepAnswer([]) });
+    const { host } = open(hass, ['house']);
+    await flush();
+    const [start] = fields(host);
+    start.focus();
+    start.value = '21:15';
+    start.dispatchEvent(new Event('change'));
+    await flush();
+    expect(hass.sent.at(-1)).toEqual({ type: mod.COMMAND_SAVE, night_start: '21:15' });
+    expect(fields(host)[0]).toBe(start);
+    expect(document.activeElement).toBe(start);
+    expect(host.querySelector('p.answer').textContent).toBe('Saved');
+  });
+
+  it.each([
+    ['en', 'Not saved. The times do not fit in this order.'],
+    ['de', 'Nicht gespeichert. Die Zeiten passen so nicht zueinander.'],
+  ])('says so when the order is refused and goes back (%s)', async (language, said) => {
+    const hass = hassOf({ language, state: sleepAnswer([]), fail: true });
+    const { host } = open(hass, ['house']);
+    await flush();
+    const late = fields(host)[3];
+    late.value = '04:00';
+    late.dispatchEvent(new Event('change'));
+    await flush();
+    expect(host.querySelector('p.answer').textContent).toBe(said);
+    expect(late.value).toBe('12:00');
   });
 });
 
