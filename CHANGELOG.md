@@ -142,6 +142,10 @@ and is not used. Places that existed before keep working.
 
 ### Fixed
 
+- **Three wrong lines of the page.** *Who sees the page* says "Admins only"
+  while that former choice still holds, the rule for *Away* says "1 minute"
+  instead of "1 minutes", and the home says "{name} is here" instead of "came
+  home" when nobody was seen arriving; requires restart.
 - **Two quick area switches no longer undo one another.** Pressing a second
   switch while the first is still being saved or read back keeps both, and the
   last save holds both; requires restart.

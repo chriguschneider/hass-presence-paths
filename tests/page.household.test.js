@@ -86,7 +86,7 @@ describe('the words', () => {
   });
 
   it.each([
-    ['somebody', 'Alex came home', 'Alex kam heim'],
+    ['somebody', 'Alex is here', 'Alex ist da'],
     ['visitors', 'Visitors are here', 'Besuch ist da'],
     ['perhaps_empty', 'Only signals that can stay behind are here', 'Nur Signale, die liegen bleiben können, sind da'],
     ['all_asleep', 'Alex was the last to fall asleep', 'Alex ist zuletzt eingeschlafen'],

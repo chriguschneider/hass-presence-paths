@@ -30,6 +30,7 @@ export const TEXTS = {
     rule_asleep: 'Everybody who is at home sleeps',
     rule_home: 'Somebody is there, also a visitor',
     rule_nobody: 'Nobody has been there for {away_minutes} minutes',
+    rule_nobody_one: 'Nobody has been there for 1 minute',
     rule_unknown: 'No data to use',
     change: 'Change status',
   },
@@ -49,6 +50,7 @@ export const TEXTS = {
     rule_asleep: 'Alle, die zu Hause sind, schlafen',
     rule_home: 'Jemand ist da, auch Besuch',
     rule_nobody: 'Seit {away_minutes} Minuten ist niemand da',
+    rule_nobody_one: 'Seit 1 Minute ist niemand da',
     rule_unknown: 'Keine brauchbaren Daten',
     change: 'Status ändern',
   },
@@ -114,7 +116,8 @@ function createRule(index) {
     update(rule, holds, { hass, away }) {
       const texts = textsOf(TEXTS, hass);
       setText(word, statusWord(rule.status, hass));
-      setText(line, fill(texts[rule.text], { away_minutes: away }));
+      const key = rule.text === 'rule_nobody' && Number(away) === 1 ? 'rule_nobody_one' : rule.text;
+      setText(line, fill(texts[key], { away_minutes: away }));
       setText(applies, texts.applies);
       if (applies.hidden === holds) applies.hidden = !holds;
       if (holds) node.setAttribute('aria-current', 'true');
