@@ -173,6 +173,32 @@ describe('the sub page', () => {
     expect(host.textContent).toContain('This floor does not exist');
   });
 
+  it('asks again after a refused subscription, but not at every update', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hass = hassOf();
+      let refuse = true;
+      const answer = hass.connection.subscribeMessage.getMockImplementation();
+      hass.connection.subscribeMessage.mockImplementation((callback, payload) =>
+        refuse ? Promise.reject(new Error('no')) : answer(callback, payload),
+      );
+      const { sub, host, show, context } = openSub(hass);
+      await flush();
+      show();
+      expect(host.textContent).toContain('Home Assistant does not answer.');
+      sub.update(context);
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
+      refuse = false;
+      vi.setSystemTime(Date.now() + picture.RETRY_MS + 1);
+      sub.update(context);
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows nothing to anybody but an admin', () => {
     const { sub } = openSub(hassOf({ admin: false, sent: { day: null, night: null, points: null } }));
     expect(sub.nodes).toHaveLength(0);

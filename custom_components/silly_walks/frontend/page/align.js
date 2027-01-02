@@ -10,6 +10,8 @@ import { setChildren, setText, textsOf } from './texts.js';
 export const COMMAND_ALIGN = 'silly_walks/picture/align';
 /** A tap on the plan within this many screen pixels of a room corner snaps to it. */
 export const SNAP_PX = 22;
+/** How long after a refused layout the box waits before it asks again. */
+export const RETRY_MS = 5000;
 
 export const TEXTS = {
   en: {
@@ -169,6 +171,8 @@ export function createAlign() {
   let floorId = null;
   let layout = null;
   let sub = null;
+  let refused = false;
+  let retryAfter = 0;
   let taps = [];
   let status = null;
   let busy = false;
@@ -195,6 +199,8 @@ export function createAlign() {
   function subscribe() {
     const hass = context?.hass;
     if (!hass?.connection || sub?.id === floorId) return;
+    // After a refusal the next update tries again, but not at every update of `hass`.
+    if (Date.now() < retryAfter) return;
     unsubscribe();
     layout = null;
     const token = { id: floorId, unsub: null, done: false };
@@ -217,6 +223,7 @@ export function createAlign() {
         (received) => {
           if (sub !== token || token.done || received?.type !== 'layout') return;
           layout = received;
+          refused = false;
           finish();
           render();
         },
@@ -228,8 +235,12 @@ export function createAlign() {
         else unsub();
       },
       () => {
-        // No layout, no plan: the box says so; asking again at every render would only repeat it.
-        if (sub === token) token.done = true;
+        // No layout, no plan: the box says so, and a later update asks again.
+        if (sub !== token) return;
+        sub = null;
+        refused = true;
+        retryAfter = Date.now() + RETRY_MS;
+        render();
       },
     );
   }
@@ -330,6 +341,10 @@ export function createAlign() {
     const children = [heading, help];
     if (!layout) {
       // Before the layout arrives nothing is drawn, and nothing claims there are no rooms.
+      if (refused) {
+        setText(lost, texts.no_answer);
+        children.push(lost);
+      }
       setChildren(node, children);
       return;
     }
@@ -476,6 +491,8 @@ export function createAlign() {
     const now = revisionOf(next.day?.url);
     if (next.floorId !== floorId) {
       floorId = next.floorId;
+      refused = false;
+      retryAfter = 0;
       reset();
       unsubscribe();
     } else if (now !== revision) {

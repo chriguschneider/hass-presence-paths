@@ -191,6 +191,32 @@ describe('the box', () => {
     expect(ui.box.node.querySelector('.align-frame')).toBeNull();
   });
 
+  it('says so when the layout is refused and asks again later, not at every update', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hass = hassOf();
+      let refuse = true;
+      const answer = hass.connection.subscribeMessage.getMockImplementation();
+      hass.connection.subscribeMessage.mockImplementation((callback, payload) =>
+        refuse ? Promise.reject(new Error('no')) : answer(callback, payload),
+      );
+      const ui = open({ hass });
+      await flush();
+      expect(text(ui.box)).toContain('Home Assistant does not answer.');
+      ui.update();
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
+      refuse = false;
+      vi.setSystemTime(Date.now() + align.RETRY_MS + 1);
+      ui.update();
+      await flush();
+      expect(hass.connection.subscribeMessage).toHaveBeenCalledTimes(2);
+      expect(ui.box.node.querySelector('.align-frame')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps only the layout: it stops listening and takes no other message', async () => {
     const hass = hassOf();
     open({ hass });
