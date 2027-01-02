@@ -120,6 +120,8 @@ async def test_a_household_with_people_in_every_state(
         "can_stay_behind",
         "at_home",
         "has_sleep",
+        "sleep_mode",
+        "sleep",
         "sleeping",
     }
 

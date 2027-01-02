@@ -241,6 +241,7 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
             saved if isinstance(saved, Mapping) else None,
         )
         self._sleepers: dict[str, _Sleeper] = {}
+        self._shown_sleep: dict[str, SleepView | None] = {}
         saved_sleep = stored.get(KEY_SLEEP) if isinstance(stored, Mapping) else None
         self._sync_sleepers(
             self._started, saved_sleep if isinstance(saved_sleep, Mapping) else None
@@ -542,8 +543,14 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
         # sleep signal of a second step at the same time.
         if self._run_rules(now, view):
             view = self.household.step(now)
+        sleep = {pid: s.view for pid, s in self._sleepers.items()}
         if view != self.data:
             self.async_set_updated_data(view)
+        elif sleep != self._shown_sleep:
+            # The page shows why somebody sleeps; the counts of signs are not
+            # part of the household's view.
+            self.async_update_listeners()
+        self._shown_sleep = sleep
         self._cancel_timer()
         change = self._next_change()
         if change is not None and self._running:
