@@ -88,7 +88,9 @@ async def async_register_page(hass: HomeAssistant) -> None:
         sidebar_title=SIDEBAR_TITLE,
         sidebar_icon=SIDEBAR_ICON,
         module_url=frontend_url(hass, PAGE_FILENAME),
-        require_admin=True,
+        # For everybody; who is switched off has the entry hidden (sidebar.py)
+        # and gets nothing from the server (viewers.py, ADR-0015).
+        require_admin=False,
         config_panel_domain=DOMAIN,
     )
 

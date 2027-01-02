@@ -126,4 +126,8 @@ async def ws_viewers_save(
         entry, data={**entry.data, CONF_HIDDEN_USERS: sorted(hidden & existing)}
     )
     async_dispatcher_send(hass, SIGNAL_VIEWERS)
+    # Here, not at the top: sidebar.py asks `is_switched_off` from this module.
+    from .sidebar import async_sync  # noqa: PLC0415
+
+    await async_sync(hass)
     connection.send_result(msg["id"], {})

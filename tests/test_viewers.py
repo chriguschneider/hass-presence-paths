@@ -470,6 +470,10 @@ async def test_every_command_that_is_not_for_admins_asks_the_lock(
         f"{DOMAIN}/household/leave",
     } <= open_commands
     assert f"{DOMAIN}/viewers/save" not in open_commands
+    # The one command a switched-off user must still send: the browser's own
+    # list of hidden pages. It acts only on its sender and gives nothing back.
+    assert f"{DOMAIN}/sidebar" in open_commands
+    open_commands.discard(f"{DOMAIN}/sidebar")
 
     await _store(hass, [robin.id])
     for command in sorted(open_commands):
