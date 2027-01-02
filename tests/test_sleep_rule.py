@@ -499,3 +499,66 @@ def test_broken_saved_input_is_ignored() -> None:
         view = rule.step(at(10, 22, 30))
         assert not view.asleep, snapshot
         assert view.reason is SleepReason.NONE, snapshot
+
+
+def _by_hand_in_the_morning(**given) -> SleepRule:
+    rule = fresh(at(11, 6))
+    rule.set(at(11, 6), inputs(bed=False, signs=(False,), **given))
+    rule.force(at(11, 9), True)
+    return rule
+
+
+def test_by_hand_asleep_survives_a_long_empty_bed() -> None:
+    rule = _by_hand_in_the_morning()
+    assert rule.step(at(11, 9, 1)).asleep
+    assert rule.step(at(11, 10)).asleep
+    again = fresh(at(11, 10), rule.saved())
+    assert again.step(at(11, 10, 1)).asleep
+    assert again.step(at(11, 11, 59)).asleep
+
+
+def test_by_hand_asleep_survives_an_against_already_on() -> None:
+    rule = fresh(at(11, 6))
+    rule.set(at(11, 6), inputs(bed=False, signs=(False,), against=(True,)))
+    rule.force(at(11, 9), True)
+    assert rule.step(at(11, 9, 1)).asleep
+    assert rule.step(at(11, 10)).asleep
+    again = fresh(at(11, 10), rule.saved())
+    assert again.step(at(11, 10, 1)).asleep
+    # After a restart the same against comes in again: still not a change.
+    again.set(at(11, 10, 1), inputs(bed=False, signs=(False,), against=(True,)))
+    assert again.step(at(11, 10, 2)).asleep
+    assert again.step(at(11, 11, 59)).asleep
+
+
+def test_by_hand_asleep_ends_at_the_latest_and_on_leaving() -> None:
+    rule = _by_hand_in_the_morning()
+    assert rule.step(at(11, 11, 59)).asleep
+    assert rule.step(at(11, 12)).reason is SleepReason.LATEST
+    rule = _by_hand_in_the_morning()
+    rule.set(at(11, 10), inputs(home=False, bed=False, signs=(False,)))
+    assert rule.step(at(11, 10)).reason is SleepReason.LEFT
+
+
+def test_by_hand_asleep_still_ends_when_the_bed_is_left_after_the_press() -> None:
+    rule = fresh(at(11, 6))
+    rule.set(at(11, 6), inputs(bed=True, signs=(False,)))
+    rule.force(at(11, 9), True)
+    rule.set(at(11, 9, 5), inputs(bed=False, signs=(False,)))
+    assert rule.step(at(11, 9, 10)).asleep
+    view = rule.step(at(11, 9, 5) + timedelta(seconds=600 + 1800))
+    assert view.reason is SleepReason.BED_EMPTY
+
+
+def test_by_hand_asleep_ends_by_an_against_turned_on_after_the_press() -> None:
+    rule = _by_hand_in_the_morning()
+    rule.set(at(11, 9, 5), inputs(bed=False, signs=(False,), against=(True,)))
+    assert rule.step(at(11, 9, 6)).asleep
+    assert rule.step(at(11, 9, 8)).reason is SleepReason.AGAINST
+
+
+def test_an_old_snapshot_without_the_new_fields_loads() -> None:
+    rule = asleep_at_22()
+    data = rule.saved()
+    del data["bed_seen"], data["against_seen"]
+    assert fresh(at(10, 22, 10), data).step(at(10, 22, 11)).asleep

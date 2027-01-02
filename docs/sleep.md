@@ -90,6 +90,11 @@ The first that fits wakes, at most one per step:
      that is `BED_GAP_S` after it went off (`bed_empty`);
    - or an against `True` for `AGAINST_S` (`against`).
 
+   After a sleep set by hand, `bed_empty` and `against` count only for something
+   after the press: the bed was occupied and then left, an against turned on
+   (`signs_off` already needs a sign seen). Nothing is then undone by a bed that
+   was empty, or an against that was on, already at the press.
+
    Counts as woken.
 
 Otherwise nothing wakes. Before the earliest wake-up time only rules 1 to 3 can.
@@ -104,7 +109,8 @@ the first sleep. `bed` is the held bed. The counts of signs are those of the las
 ## 5. By hand
 
 `force(now, True)`: asleep at once (reason `by_hand`), *confirmed* (rule 3 does
-not apply), a sign not yet seen, and not held awake.
+not apply), a sign not yet seen, no occupied bed and no against turned on since
+the press (a bed occupied at the press counts as seen), and not held awake.
 
 `force(now, False)`: awake (reason `by_hand` if it was asleep), and *held awake*
 until the conditions to fall asleep (bed for `BED_ON_S`, a sign, no against) were
