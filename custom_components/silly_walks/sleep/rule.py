@@ -123,6 +123,8 @@ class SleepRule:
         self._reason = SleepReason.NONE
         self._confirmed = False
         self._sign_seen = False
+        self._bed_seen = False
+        self._against_seen = False
         self._woken_at: datetime | None = None
         self._held_awake = False
         # Running counts: the moment each began, None when not running.
@@ -156,11 +158,15 @@ class SleepRule:
         if any(a is True for a in inputs.against):
             if self._against_since is None:
                 self._against_since = now
+                if self._asleep:
+                    self._against_seen = True
         else:
             self._against_since = None
         self._inputs = inputs
         if self._asleep and any(s is True for s in inputs.signs):
             self._sign_seen = True
+        if self._asleep and self._held_bed(now) is True:
+            self._bed_seen = True
         self._release_hold(now)
 
     def force(self, now: datetime, asleep: bool) -> None:
@@ -173,6 +179,9 @@ class SleepRule:
             self._reason = SleepReason.BY_HAND
             self._confirmed = True
             self._sign_seen = False
+            # Only a bed left, or an against turned on, after the press counts.
+            self._bed_seen = self._held_bed(now) is True
+            self._against_seen = False
             self._held_awake = False
             return
         if self._asleep:
@@ -273,6 +282,8 @@ class SleepRule:
         self._reason = SleepReason.SIGNS
         self._confirmed = False
         self._sign_seen = True
+        self._bed_seen = True
+        self._against_seen = True
 
     def _wake(self, now: datetime, reason: SleepReason, woken: bool) -> None:
         self._asleep = False
@@ -296,6 +307,7 @@ class SleepRule:
             return
         signs_gone = self._ran(self._signs_off_since, SIGNS_GONE_S, now)
         against = self._ran(self._against_since, AGAINST_S, now)
+        against_counts = against and self._against_seen
         morning = self._morning(now)
         if (
             not self._confirmed
@@ -309,11 +321,15 @@ class SleepRule:
             return
         if signs_gone and self._sign_seen:
             self._wake(now, SleepReason.SIGNS_OFF, woken=True)
-        elif self._held_bed(now) is False and self._ran(
-            self._bed_empty_since(), BED_GONE_S, now
+        elif (
+            self._bed_seen
+            and self._held_bed(now) is False
+            and self._ran(
+                self._bed_empty_since(), BED_GONE_S, now
+            )
         ):
             self._wake(now, SleepReason.BED_EMPTY, woken=True)
-        elif against:
+        elif against_counts:
             self._wake(now, SleepReason.AGAINST, woken=True)
 
     # ---- when something changes without input ------------------------------
@@ -359,6 +375,8 @@ class SleepRule:
             "reason": str(self._reason),
             "confirmed": self._confirmed,
             "sign_seen": self._sign_seen,
+            "bed_seen": self._bed_seen,
+            "against_seen": self._against_seen,
             "woken_at": iso(self._woken_at),
             "held_awake": self._held_awake,
             "saved_at": iso(self._now),
@@ -389,9 +407,17 @@ class SleepRule:
                 return
             if flags[0] and since is None:
                 return
+            # Older snapshots lack these: only a hand-set sleep is strict.
+            extra = [
+                saved.get(key)
+                if isinstance(saved.get(key), bool)
+                else reason != SleepReason.BY_HAND
+                for key in ("bed_seen", "against_seen")
+            ]
         except TypeError, ValueError, AttributeError:
             return
         self._asleep, self._confirmed, self._sign_seen, self._held_awake = flags
+        self._bed_seen, self._against_seen = extra
         self._reason = reason
         self._since = since
         self._woken_at = woken

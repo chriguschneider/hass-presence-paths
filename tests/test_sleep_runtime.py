@@ -595,3 +595,22 @@ async def test_no_log_line_holds_a_name_or_entity_id(
     assert "person 2" in text
     for word in ("alex", "sam", "person.", "binary_sensor.", "light.", "22:"):
         assert word not in text, word
+
+
+async def test_by_hand_asleep_after_the_earliest_wake_ends_at_the_latest(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry, household = await _evening(hass, freezer)
+    pid = _pid(entry)
+    # Bed empty all night, somebody sleeps on the sofa and is set asleep at 9.
+    await _move(hass, freezer, _at(9, days=1))
+    await household.set_person(pid, Status.ASLEEP)
+    await _wait(hass, freezer, 3600)
+    view = household.sleep_view(pid)
+    assert view is not None and view.asleep is True
+    assert _status(household, entry) is Status.ASLEEP
+
+    await _move(hass, freezer, _at(12, 1, days=1))
+    view = household.sleep_view(pid)
+    assert view is not None and view.asleep is False
+    assert _status(household, entry) is not Status.ASLEEP
