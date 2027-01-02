@@ -383,3 +383,32 @@ picture with two known points draws its own outline of the rooms, for tapping.
 Everywhere else the plan on the page stays the element `silly-walks-card`.
 
 Decided by: ADR-0013.
+
+## Amendment 2027-01-02 (#187: the household)
+
+**Addresses.** The tab *People* (`/silly_walks/people`) stands between *Plan*
+and *Setup* while there is a household with a person. A person's page is
+`/silly_walks/people/<id>`, the page of the home `/silly_walks/today/~home`
+(no area or subentry id starts with `~`). *We are leaving* is the main button
+of the header.
+
+**Names on the page's messages.** "Never on the page's own messages: names of
+people" no longer holds for one key: `household` in the overview carries names,
+colours, states, reasons and since when, for who may read the home's status
+entity. Names and states are still in no log and no diagnostics, and the
+messages carry no entity id of a person or a signal, except in the setup
+commands for admins.
+
+**Who may do what.** "Every later command that changes something is for admins"
+no longer holds for what is pressed in daily life:
+
+| Command | Who |
+|---|---|
+| *We are leaving*, *We are here*, set the state of a person or the home, visitors, *Undo* | everybody who may see the page (an admin, or the panel is not for admins only) and may read the home's status |
+| set up people and the home | admins |
+| the timeline of the last 24 hours | who may read the entity it is about |
+
+The server checks this itself, from the panel setting Home Assistant stores;
+hiding the button is not enough.
+
+Decided by: ADR-0010.
