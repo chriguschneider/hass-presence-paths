@@ -139,15 +139,21 @@ def state_message(live: LiveState) -> dict[str, Any]:
     }
 
 
-def may_read(hass: HomeAssistant, user: User, entry_id: str) -> bool:
-    """Whether `user` may read the floor's *Occupied* entity (ADR-0007)."""
-    entity_id = er.async_get(hass).async_get_entity_id(
-        Platform.BINARY_SENSOR, DOMAIN, f"{entry_id}_occupied"
-    )
+def may_read_entity(
+    hass: HomeAssistant, user: User, platform: Platform, unique_id: str
+) -> bool:
+    """Whether `user` may read the entity of this integration with `unique_id`;
+    without the entity only an admin may."""
+    entity_id = er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id)
     if entity_id is None:
         # Nothing to check the right against: only an admin may.
         return user.is_admin
     return user.permissions.check_entity(entity_id, POLICY_READ)
+
+
+def may_read(hass: HomeAssistant, user: User, entry_id: str) -> bool:
+    """Whether `user` may read the floor's *Occupied* entity (ADR-0007)."""
+    return may_read_entity(hass, user, Platform.BINARY_SENSOR, f"{entry_id}_occupied")
 
 
 def _readable_floor(
