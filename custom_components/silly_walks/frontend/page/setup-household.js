@@ -21,6 +21,8 @@ export const AWAY_DEFAULT = 5;
 export const AWAY_MAX = 60;
 /** At most this many entities per list of a person, as in const.py. */
 export const SLEEP_LIST_MAX = 5;
+/** A typed time is saved after this pause without another change, when no blur or Enter came. */
+export const TIME_PAUSE_MS = 1200;
 export const SLEEP_MODES = ['none', 'entity', 'signs'];
 
 export const TEXTS = {
@@ -557,7 +559,12 @@ export function create(onNodes = () => {}) {
       const input = element('input');
       input.type = 'time';
       input.required = true;
-      input.addEventListener('change', () => changeTime(key, input.value));
+      // Desktop browsers fire `change` after every typed digit: save when the entry is finished.
+      input.addEventListener('change', () => typedTime(key, input));
+      input.addEventListener('blur', () => finishTime(key));
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') finishTime(key);
+      });
       row.control.appendChild(input);
       return [key, { row, input }];
     }),
@@ -710,6 +717,32 @@ export function create(onNodes = () => {}) {
     changePerson(changes);
   }
 
+  /** Typed but not yet saved times by key, and the timers that save them after a pause. */
+  const typedTimes = new Map();
+  const typedTimers = new Map();
+
+  function typedTime(key, input) {
+    // The page lives in a shadow root: the document only sees its host as focused.
+    if (input.getRootNode().activeElement !== input) {
+      changeTime(key, input.value);
+      return;
+    }
+    typedTimes.set(key, input.value);
+    clearTimeout(typedTimers.get(key));
+    // A picker on a phone has no blur or Enter: a pause without another change saves too.
+    typedTimers.set(key, setTimeout(() => finishTime(key), TIME_PAUSE_MS));
+  }
+
+  function finishTime(key) {
+    clearTimeout(typedTimers.get(key));
+    typedTimers.delete(key);
+    if (!typedTimes.has(key)) return;
+    const value = typedTimes.get(key);
+    typedTimes.delete(key);
+    if (stopped) return;
+    changeTime(key, value);
+  }
+
   function changeTime(key, value) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
       render();
@@ -853,6 +886,8 @@ export function create(onNodes = () => {}) {
     setText(timesHeading, texts.times);
     for (const [key, field] of timeFields) {
       setText(field.row.title, texts[key]);
+      // A value typed and not yet saved is not drawn over.
+      if (typedTimes.has(key)) continue;
       if (field.input.value !== (data[key] ?? '')) field.input.value = data[key] ?? '';
     }
     setText(timesNote, texts.times_note);
