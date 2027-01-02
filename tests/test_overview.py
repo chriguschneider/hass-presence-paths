@@ -224,6 +224,7 @@ async def test_two_floors(
                 "reason": top_first["rooms"][0]["reason"],
                 "sensors": ["study"],
                 "area": None,
+                "asleep": False,
                 "signals": [],
             },
             {
@@ -235,6 +236,7 @@ async def test_two_floors(
                 "reason": top_first["rooms"][1]["reason"],
                 "sensors": ["study"],
                 "area": None,
+                "asleep": False,
                 "signals": [],
             },
             # No sensor sees it.
@@ -247,6 +249,7 @@ async def test_two_floors(
                 "reason": "unknown",
                 "sensors": [],
                 "area": None,
+                "asleep": False,
                 "signals": [],
             },
         ],
@@ -1066,6 +1069,7 @@ async def test_a_whole_message(
         "reason": "signal",
         "sensors": [],
         "area": bedroom.id,
+        "asleep": False,
         "signals": [
             {
                 "name": "Bedroom motion",
@@ -1098,6 +1102,7 @@ async def test_a_whole_message(
                 "reason": kitchen_room["reason"],
                 "sensors": [],
                 "area": kitchen.id,
+                "asleep": False,
                 "signals": [
                     {
                         "name": "Kitchen light",
@@ -1117,6 +1122,7 @@ async def test_a_whole_message(
                 "reason": None,
                 "sensors": [],
                 "area": hall.id,
+                "asleep": False,
                 "signals": [],
             },
         ],

@@ -62,12 +62,15 @@ from .const import (
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
     CONF_PLAIN,
-    CONF_SLEEP_ENTITY,
+    CONF_SLEEP_ROOM,
     DOMAIN,
     PERSON_COLORS,
     ROOMS_UNIQUE_ID,
+    SLEEP_NONE,
+    SLEEP_SIGNS,
     VERSION,
     is_floor_entry,
+    sleep_mode,
 )
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
 from .household_runtime import away_after_s, household_of
@@ -580,25 +583,76 @@ def _repairs(
     ]
 
 
+def _readable(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection
+) -> tuple[Any, Any, Any] | None:
+    """The household's coordinator, entry and data for a user who may read the
+    home's status; None without a loaded household with a person, or without
+    the right."""
+    coordinator = household_of(hass)
+    entry = coordinator.config_entry if coordinator is not None else None
+    view = coordinator.data if coordinator is not None else None
+    if entry is None or view is None or not view.people:
+        return None
+    if not may_read_entity(
+        hass, connection.user, Platform.SENSOR, f"{entry.entry_id}_status"
+    ):
+        return None
+    return coordinator, entry, view
+
+
+def _sleep(coordinator: Any, person_id: str) -> dict[str, Any] | None:
+    """Why a person with signs counts as asleep or not; never an entity id."""
+    sleep = coordinator.sleep_view(person_id)
+    if sleep is None:
+        return None
+    return {
+        "reason": sleep.reason.value,
+        "since": None if sleep.since is None else sleep.since.timestamp(),
+        "bed": sleep.bed,
+        "signs_on": sleep.signs_on,
+        "signs": sleep.signs,
+        "against_on": sleep.against_on,
+    }
+
+
+def _asleep_rooms(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection
+) -> set[str]:
+    """The ids of the rooms where somebody is asleep, for a user who may read
+    the home's status; no person is named."""
+    found = _readable(hass, connection)
+    if found is None:
+        return set()
+    _coordinator, entry, view = found
+    rooms: set[str] = set()
+    for person in view.people:
+        if person.status is None or person.status.value != "asleep":
+            continue
+        subentry = entry.subentries.get(person.id)
+        room = subentry.data.get(CONF_SLEEP_ROOM) if subentry is not None else None
+        if isinstance(room, str) and room:
+            rooms.add(room)
+    return rooms
+
+
 def _household(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection
 ) -> dict[str, Any] | None:
     """The home and its people for the page; None without a loaded household
     with a person, or for a user who may not read the home's status. No entity
     id is in it (ADR-0010, ADR-0011)."""
-    coordinator = household_of(hass)
-    entry = coordinator.config_entry if coordinator is not None else None
-    view = coordinator.data if coordinator is not None else None
-    if entry is None or view is None or not view.people:
+    found = _readable(hass, connection)
+    if found is None:
         return None
+    coordinator, entry, view = found
     user = connection.user
-    if not may_read_entity(hass, user, Platform.SENSOR, f"{entry.entry_id}_status"):
-        return None
     people = []
     for person in view.people:
         subentry = entry.subentries.get(person.id)
         data = subentry.data if subentry is not None else {}
         color = data.get(CONF_COLOR)
+        mode = sleep_mode(data)
         people.append(
             {
                 "id": person.id,
@@ -611,7 +665,11 @@ def _household(
                 "reason": person.reason.value,
                 "can_stay_behind": data.get(CONF_CAN_STAY_BEHIND) is True,
                 "at_home": person.at_home,
-                "has_sleep": bool(data.get(CONF_SLEEP_ENTITY)),
+                "has_sleep": mode != SLEEP_NONE,
+                "sleep_mode": mode,
+                "sleep": _sleep(coordinator, person.id)
+                if mode == SLEEP_SIGNS
+                else None,
                 "sleeping": person.sleeping,
             }
         )
@@ -755,6 +813,10 @@ def overview_message(
         )
         if element is not None:
             floors.append(element)
+    asleep = _asleep_rooms(hass, connection)
+    for floor in floors:
+        for room in floor["rooms"]:
+            room["asleep"] = room["id"] in asleep
     rooms_entry = hass.config_entries.async_entry_for_domain_unique_id(
         DOMAIN, ROOMS_UNIQUE_ID
     )
