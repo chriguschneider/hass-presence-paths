@@ -18,6 +18,7 @@ FAR_M = 0.8
 INSIDE_APART_M = 1.0
 PATH_OUT_S = 3.0
 PATH_GAP_S = 3.0
+GAP_TOLERANCE_S = 0.1
 QUIET_S = 20.0
 EXIT_FORGET_S = 60.0
 ELSEWHERE_S = 8
@@ -323,6 +324,12 @@ class Place:
                     visitor=d > NEAR_M,
                 )
                 self._sides[track.id] = side
+            # Issue #268: a track that was not there for longer than a gap
+            # starts its path in anew. Steps are not exactly 1 s apart, so 3.05 s
+            # is no gap. A track already inside keeps its side.
+            if not side.inside and now - side.last_seen > PATH_GAP_S + GAP_TOLERANCE_S:
+                side.run_since = None
+                side.in_box_at = None
             side.last_seen = now
             if d == 0:
                 side.edge = False

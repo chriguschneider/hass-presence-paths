@@ -10,6 +10,7 @@ import pytest
 
 from custom_components.silly_walks.engine import Engine, known_places
 from custom_components.silly_walks.engine.floor import FloorConfig
+from custom_components.silly_walks.engine.fusion import FusedPoint
 from custom_components.silly_walks.engine.geometry import Box, Pose, Sensor
 from custom_components.silly_walks.engine.places import (
     NEW_PLACE_EMPTY_S,
@@ -19,6 +20,7 @@ from custom_components.silly_walks.engine.places import (
     kept,
 )
 from custom_components.silly_walks.engine.rooms import RoomConfig
+from custom_components.silly_walks.engine.tracks import Tracker
 
 from .scenes import Scene, person, run, stand, walk
 
@@ -855,3 +857,48 @@ def test_a_snapshot_too_old_knows_the_place_that_stayed() -> None:
     assert state.places["bed"].occupied is False
     assert state.places["desk"].occupied is None
     assert state.places["desk"].maybe is True
+
+
+def _seen_at(times: list[float], at=(0.5, 0.5)):
+    """Step a desk with Alex on one spot at exactly these times.
+
+    Returns the place, the tracker and the last state.
+    """
+    place, tracker, state = Place(_desk(), EMPTY), Tracker(), None
+    for t in times:
+        tracks = tracker.step(t, [FusedPoint(at[0], at[1], frozenset({"a"}))])
+        state = place.step(t, tracks, home=None, witness=False, offline=(), waiting=())
+    return place, tracker, state
+
+
+def _second_by_second(start: float, end: float) -> list[float]:
+    return [start + i for i in range(int(end - start) + 1)]
+
+
+def test_a_gap_of_more_than_three_seconds_restarts_the_path_in() -> None:
+    """2 s and 2 s in the box, 5 s apart: less than enter_s, nobody is in."""
+    *_, state = _seen_at([*_second_by_second(0, 1), *_second_by_second(6, 7)])
+    assert not state.occupied
+
+
+def test_a_path_in_counts_again_after_a_gap() -> None:
+    *_, state = _seen_at([0.0, 1.0, *_second_by_second(7, 13)])
+    assert state.occupied
+
+
+@pytest.mark.parametrize("gap", [1.0, 2.0, 3.0, 3.05])
+def test_a_gap_up_to_three_seconds_changes_nothing(gap: float) -> None:
+    """Three seconds, and a late step of 3.05, are no gap."""
+    *_, state = _seen_at([0.0, 1.0, 2.0, 2.0 + gap, 3.0 + gap, 4.0 + gap])
+    assert state.occupied
+
+
+def test_a_track_inside_keeps_its_side_across_a_gap() -> None:
+    place, tracker, state = _seen_at(_second_by_second(0, 8))
+    assert state.count == 1
+    # Unseen for 5 s, then seen away for 3 s: the path out works as before.
+    for t in _second_by_second(14, 45):
+        tracks = tracker.step(t, [FusedPoint(5.0, 0.5, frozenset({"a"}))])
+        state = place.step(t, tracks, home=None, witness=False, offline=(), waiting=())
+    assert state.reason is Reason.PATH_OUT
+    assert state.count == 0

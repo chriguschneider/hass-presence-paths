@@ -104,7 +104,10 @@ Per place and track the engine remembers a **side**, `in` or `out`:
    the same step count as two only when they are more than 1.0 m apart.
 2. *Path in*: a track with side `out` is seen inside for 5 s (`enter_s`): its
    side becomes `in` and `count` rises by one, up to `capacity`. The 5 s start
-   again when it was away, or outside the box for more than 3 s, in between.
+   again when it was away, or outside the box for more than 3 s, in between, or
+   when the track was not seen at all for more than 3 s (`PATH_GAP_S`, with
+   0.1 s of tolerance for a late step). A track already `in` keeps its side
+   across such a gap.
    Someone who stays right next to a place and only crosses its box now and
    then is not in it.
 

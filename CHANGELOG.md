@@ -127,6 +127,9 @@ and is not used. Places that existed before keep working.
 
 ### Fixed
 
+- **Places:** someone unseen for more than 3 s no longer counts the time
+  before the gap towards a place. Walking past a bed with a short dropout can
+  no longer leave it occupied. *Requires restart.*
 - **A new place no longer makes its room and the floor unknown.** Drawing a
   place made an empty floor unknown for up to 10 minutes, and much longer
   where people often pass: everybody walking through started the 10 minutes
