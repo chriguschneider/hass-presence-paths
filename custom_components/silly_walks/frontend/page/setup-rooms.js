@@ -143,6 +143,8 @@ export function createStore() {
   let stopped = false;
   let revision = 0;
   let pending = false;
+  // A take sends no lists, so a press during it would never be sent.
+  let taking = false;
   const store = {
     data: null,
     failed: false,
@@ -181,7 +183,7 @@ export function createStore() {
       tell();
     },
     async save(change) {
-      if (!context) {
+      if (!context || taking) {
         tell();
         return;
       }
@@ -229,11 +231,13 @@ export function createStore() {
     async take() {
       if (store.saving || !context) return;
       store.saving = true;
+      taking = true;
       store.status = { kind: 'saving' };
       tell();
       try {
         const answer = await context.hass.callWS({ type: COMMAND_TAKE });
         store.status = { kind: 'taken', count: Number(answer?.rooms ?? 0) };
+        taking = false;
         store.saving = false;
         revision += 1;
         await store.load();
@@ -241,6 +245,7 @@ export function createStore() {
       } catch (error) {
         store.status = { kind: 'error', reason: reasonOf(error) };
       }
+      taking = false;
       store.saving = false;
       if (!stopped) tell();
     },
