@@ -16,6 +16,7 @@ let SECTIONS;
 let openTab;
 let routeParts;
 let STYLE;
+let SETUP_STYLE;
 let DESIGN;
 let SYMBOLS;
 let tabForKey;
@@ -26,6 +27,7 @@ beforeAll(async () => {
     '../custom_components/silly_walks/frontend/silly-walks-page.js'
   ));
   ({ STYLE } = await import('../custom_components/silly_walks/frontend/page/style.js'));
+  ({ SETUP_STYLE } = await import('../custom_components/silly_walks/frontend/page/setup-style.js'));
   ({ DESIGN } = await import('../custom_components/silly_walks/frontend/page/design.js'));
   ({ SYMBOLS } = await import('../custom_components/silly_walks/frontend/page/icons.js'));
   ({ TABS } = await import('../custom_components/silly_walks/frontend/page/tabs.js'));
@@ -207,7 +209,7 @@ describe('the frame', () => {
   it('takes its look from design.css first, then adds its own', () => {
     const style = $(mount(), 'style').textContent;
     expect(style.startsWith(DESIGN)).toBe(true);
-    expect(style.endsWith(STYLE)).toBe(true);
+    expect(style.endsWith(`${STYLE}\n${SETUP_STYLE}`)).toBe(true);
   });
 
   it('speaks German', () => {

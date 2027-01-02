@@ -53,45 +53,131 @@ const flush = async () => {
 
 describe('areas', () => {
   const overviewOf = (...floors) => message({ floors });
-  const second = (tab) => $(tab, 'a.row .small').textContent;
+  const rows = (tab) => [...tab.node.querySelectorAll('.setup-col > .box:first-child a.row')];
+  const second = (tab, index) => rows(tab)[index].querySelector('.small').textContent;
+  const withSensor = (id) => room(id, false, { sensors: ['s'] });
+  const bare = (id, extra = {}) => room(id, false, { sensors: [], signals: [], ...extra });
 
-  it('links to the forms with the count of what is set', () => {
+  it('has Rooms and Floors and plan with their counts and the picture rows after them', () => {
     const tab = open(
       hassOf(),
       overviewOf(
-        floor('a', { rooms: [room('x', false), room('y', false)], sensors: [sensor('s1'), sensor('s2')] }),
-        floor('b', { rooms: [room('z', false)], sensors: [sensor('s3')] }),
+        floor('a', { rooms: [withSensor('x'), bare('y'), bare('q', { signals: [{ domain: 'binary_sensor', device_class: 'motion' }] })] }),
+        { ...floor('b', { rooms: [bare('z', { signals: [{ domain: 'light', device_class: null }] })] }), plan: false },
       ),
     );
-    const link = $(tab, 'a.row');
-    expect(link.getAttribute('href')).toBe('/config/integrations/integration/silly_walks');
-    expect($(tab, 'a.row strong').textContent).toBe('Floors, rooms and sensors');
-    expect(second(tab)).toBe('2 floors, 3 rooms, 3 sensors');
     expect($(tab, 'h2').textContent).toBe('Areas');
-    expect(tab.node.textContent).toContain('They are set up in the forms of the integration.');
+    const [roomsRow, floorsRow, pictureRow] = rows(tab);
+    expect(roomsRow.getAttribute('href')).toBe('/silly_walks/setup/areas');
+    expect(roomsRow.querySelector('strong').textContent).toBe('Rooms');
+    expect(roomsRow.querySelector('svg')).not.toBeNull();
+    expect(second(tab, 0)).toBe('4 rooms, 2 with detectors');
+    expect(floorsRow.getAttribute('href')).toBe('/config/integrations/integration/silly_walks');
+    expect(floorsRow.querySelector('strong').textContent).toBe('Floors and plan');
+    expect(second(tab, 1)).toBe('2 floors, 1 with a plan');
+    expect(pictureRow.textContent).toContain('Picture of the floor');
   });
 
-  it('says one for one, leaves out a part with 0, and says so without a floor', () => {
-    const tab = open(hassOf(), overviewOf(floor('a', { rooms: [], sensors: [sensor('s1')] })));
-    expect(second(tab)).toBe('1 floor, 1 sensor');
-    tab.update({ hass: hassOf(), overview: overviewOf(), data: null, path: [], narrow: false });
-    expect(second(tab)).toBe('No floor yet');
+  it('says one for one, and leaves out a part with 0', () => {
+    const tab = open(hassOf(), overviewOf(floor('a', { rooms: [bare('x', { sensors: ['s'] })] })));
+    expect(second(tab, 0)).toBe('1 room, 1 with detectors');
+    expect(second(tab, 1)).toBe('1 floor, 1 with a plan');
+    tab.update({
+      hass: hassOf(),
+      overview: overviewOf({ ...floor('g', { rooms: [bare('x'), bare('y')] }), plan: false, group: 'other' }),
+      data: null,
+      path: [],
+      narrow: false,
+    });
+    expect(second(tab, 0)).toBe('2 rooms');
+    expect(second(tab, 1)).toBe('');
   });
 
-  it('has an empty second line before the first message', () => {
-    expect(second(open(hassOf(), null))).toBe('');
+  it('has empty second lines before the first message', () => {
+    const tab = open(hassOf(), null);
+    expect(second(tab, 0)).toBe('');
+    expect(second(tab, 1)).toBe('');
   });
 
   it('speaks German', () => {
     const tab = open(
       hassOf({ language: 'de' }),
-      overviewOf(floor('a', { rooms: [room('x', false), room('y', false)], sensors: [sensor('s1')] })),
+      overviewOf(floor('a', { rooms: [withSensor('x'), bare('y')] })),
     );
-    expect(second(tab)).toBe('1 Stockwerk, 2 Räume, 1 Sensor');
-    expect($(tab, 'a.row strong').textContent).toBe('Stockwerke, Räume und Sensoren');
     expect($(tab, 'h2').textContent).toBe('Bereiche');
-    tab.update({ hass: hassOf({ language: 'de' }), overview: overviewOf(), data: null, path: [], narrow: false });
-    expect(second(tab)).toBe('Noch kein Stockwerk');
+    expect(second(tab, 0)).toBe('2 Räume, 1 mit Meldern');
+    expect(second(tab, 1)).toBe('1 Stockwerk, 1 mit Plan');
+    expect(rows(tab)[0].querySelector('strong').textContent).toBe('Räume');
+    expect(rows(tab)[1].querySelector('strong').textContent).toBe('Stockwerke und Plan');
+    tab.update({ hass: hassOf({ language: 'de' }), overview: overviewOf(floor('a', { rooms: [bare('x')] })), data: null, path: [], narrow: false });
+    expect(second(tab, 0)).toBe('1 Raum');
+  });
+
+  it('exports its rows as a list', () => {
+    expect(setup.AREAS.map((area) => area.id)).toEqual(['rooms', 'floors']);
+  });
+});
+
+describe('connections', () => {
+  const box = (tab) => tab.node.querySelector('.setup-col > .box:nth-child(2)');
+  const line = (tab) => box(tab).querySelector('.small').textContent;
+  const mark = (tab) => box(tab).querySelector('.mark.little');
+  const overviewOf = (...floors) => message({ floors });
+
+  it('says so without a sensor, with no mark', () => {
+    const tab = open(hassOf(), overviewOf(floor('a', { sensors: [] })));
+    expect(box(tab).querySelector('h2').textContent).toBe('Connections');
+    expect(box(tab).querySelector('strong').textContent).toBe('Presence sensors');
+    expect(line(tab)).toBe('None set up');
+    expect(mark(tab).hidden).toBe(true);
+  });
+
+  it('marks ok when all answer, counting a sensor once', () => {
+    const shared = sensor('s1');
+    const tab = open(hassOf(), overviewOf(floor('a', { sensors: [shared] }), floor('b', { sensors: [shared, sensor('s2')] })));
+    expect(line(tab)).toBe('2 answer');
+    expect(mark(tab).classList.contains('ok')).toBe(true);
+    expect(mark(tab).hidden).toBe(false);
+  });
+
+  it('marks a notice and names the floors of the silent ones', () => {
+    const tab = open(
+      hassOf(),
+      overviewOf(
+        floor('a', { sensors: [sensor('s1'), sensor('s2', 1700000000)] }),
+        floor('b', { sensors: [sensor('s2', 1700000000), sensor('s3')] }),
+      ),
+    );
+    expect(line(tab)).toBe('2 answer, 1 silent: a, b');
+    expect(mark(tab).classList.contains('notice')).toBe(true);
+  });
+
+  it('speaks German', () => {
+    const tab = open(hassOf({ language: 'de' }), overviewOf(floor('a', { sensors: [sensor('s1'), sensor('s2', 5)] })));
+    expect(box(tab).querySelector('h2').textContent).toBe('Verbindungen');
+    expect(box(tab).querySelector('strong').textContent).toBe('Präsenzsensoren');
+    expect(line(tab)).toBe('1 melden sich, 1 still: a');
+    tab.update({ hass: hassOf({ language: 'de' }), overview: overviewOf(floor('a', { sensors: [] })), data: null, path: [], narrow: false });
+    expect(line(tab)).toBe('Keine eingerichtet');
+  });
+
+  it('keeps the nodes and the focus over a new message', () => {
+    const tab = open(hassOf(), overviewOf(floor('a', { sensors: [sensor('s1')] })));
+    const link = tab.node.querySelector('a.row');
+    link.focus();
+    const before = [box(tab), mark(tab)];
+    tab.update({ hass: hassOf(), overview: overviewOf(floor('a', { sensors: [sensor('s1', 9)] })), data: null, path: [], narrow: false });
+    expect([box(tab), mark(tab)]).toEqual(before);
+    expect(tab.node.querySelector('a.row')).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(mark(tab).classList.contains('notice')).toBe(true);
+  });
+
+  it('answers at /setup/overview like at /setup, and lays out column and third', () => {
+    const tab = setup.create();
+    document.body.appendChild(tab.node);
+    tab.update({ hass: hassOf(), overview: FLAT, data: null, path: ['overview'], narrow: false });
+    expect([...tab.node.children].map((one) => one.className)).toEqual(['two-thirds setup-col', 'box third']);
   });
 });
 
@@ -247,7 +333,6 @@ describe('this page', () => {
     expect(radio(tab, 1).checked).toBe(true);
     expect(tab.node.textContent).toContain('Wer sieht diese Seite');
     expect(tab.node.textContent).toContain('Alle');
-    expect(tab.node.textContent).toContain('Du richtest sie in den Formularen der Integration ein.');
   });
 
   it('works without the panel in hass.panels, with the controls off', () => {
@@ -257,7 +342,7 @@ describe('this page', () => {
   });
 });
 
-describe('floors and rooms on the page', () => {
+describe('rooms and areas sub page', () => {
   const AREAS = {
     floors: [
       {
@@ -299,9 +384,8 @@ describe('floors and rooms on the page', () => {
   it('has a row that leads to it, and counts only floors with a plan', () => {
     const tab = open(hassOf(), message({ floors: [floor('a'), { ...floor('b'), plan: false }] }));
     const rows = tab.node.querySelectorAll('a.row');
-    expect(rows[1].getAttribute('href')).toBe('/silly_walks/setup/areas');
-    expect(rows[1].textContent).toContain('Floors and rooms on the page');
-    expect(rows[0].querySelector('.small').textContent).toBe('1 floor, 1 sensor');
+    expect(rows[0].getAttribute('href')).toBe('/silly_walks/setup/areas');
+    expect(rows[1].querySelector('.small').textContent).toBe('2 floors, 1 with a plan');
   });
 
   it('shows the boxes with switches, an arrow back and the level hint', async () => {
@@ -353,13 +437,6 @@ describe('floors and rooms on the page', () => {
     expect(cellar.textContent).toContain('All rooms of this floor are on the plan.');
     const de = await openAreas(wsOf(), 'de');
     expect(de.node.textContent).toContain('Alle Räume dieses Stockwerks sind auf dem Plan.');
-  });
-
-  it('puts the sentence of the forms at the row of the floors', () => {
-    const tab = open(hassOf(), message({ floors: [floor('a')] }));
-    const rows = tab.node.querySelectorAll('a.row');
-    expect(rows[0].textContent).toContain('They are set up in the forms of the integration.');
-    expect(rows[1].textContent).not.toContain('forms of the integration');
   });
 
   it('sends the complete three lists at once and reloads', async () => {
@@ -439,5 +516,14 @@ describe('who sees the tab', () => {
     const selected = page.shadowRoot.querySelector('a[role="tab"][aria-selected="true"]');
     expect(selected.id).toBe('tab-today');
     expect(page.shadowRoot.querySelector('#tab-setup')).toBeNull();
+  });
+});
+
+describe('setup-style.js', () => {
+  it('wraps long texts and brings no colour of its own', async () => {
+    const { SETUP_STYLE } = await import('../custom_components/silly_walks/frontend/page/setup-style.js');
+    expect(SETUP_STYLE).toContain('a.button:not(.round-only) { white-space: normal;');
+    expect(SETUP_STYLE).toContain('.setup-col { display: grid; gap: var(--s3);');
+    expect(SETUP_STYLE).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(|hsl\(/i);
   });
 });

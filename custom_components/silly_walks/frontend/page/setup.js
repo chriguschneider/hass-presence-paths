@@ -2,7 +2,7 @@
 // the way to the forms where floors are set up (ADR-0011). Home Assistant stores
 // the two settings; this tab sends a change at once and keeps nothing itself
 // except when it was saved.
-import { DEFAULT_PREFIX } from './house.js';
+import { DEFAULT_PREFIX, floorName } from './house.js';
 import { symbol } from './icons.js';
 import { LAUGH_MS, createJoke } from './quips.js';
 import * as areaSetup from './setup-areas.js';
@@ -21,16 +21,19 @@ export const SAVED_HOLD_MS = 10000;
 export const TEXTS = {
   en: {
     areas: 'Areas',
-    floors: 'Floors, rooms and sensors',
-    areas_row: 'Floors and rooms on the page',
-    floor_one: '{count} floor',
-    floor_many: '{count} floors',
-    room_one: '{count} room',
-    room_many: '{count} rooms',
-    sensor_one: '{count} sensor',
-    sensor_many: '{count} sensors',
-    no_floor: 'No floor yet',
-    areas_help: 'They are set up in the forms of the integration.',
+    rooms: 'Rooms',
+    rooms_count: '{count} rooms',
+    rooms_count_one: '{count} room',
+    rooms_detectors: '{count} with detectors',
+    floors: 'Floors and plan',
+    floors_count: '{count} floors',
+    floors_count_one: '{count} floor',
+    floors_plan: '{count} with a plan',
+    connections: 'Connections',
+    presence_sensors: 'Presence sensors',
+    sensors_none: 'None set up',
+    sensors_answer: '{count} answer',
+    sensors_silent: '{count} silent: {floors}',
     page: 'This page',
     sidebar: 'Show in the sidebar',
     who: 'Who sees this page',
@@ -50,16 +53,19 @@ export const TEXTS = {
   },
   de: {
     areas: 'Bereiche',
-    floors: 'Stockwerke, Räume und Sensoren',
-    areas_row: 'Stockwerke und Räume auf der Seite',
-    floor_one: '{count} Stockwerk',
-    floor_many: '{count} Stockwerke',
-    room_one: '{count} Raum',
-    room_many: '{count} Räume',
-    sensor_one: '{count} Sensor',
-    sensor_many: '{count} Sensoren',
-    no_floor: 'Noch kein Stockwerk',
-    areas_help: 'Du richtest sie in den Formularen der Integration ein.',
+    rooms: 'Räume',
+    rooms_count: '{count} Räume',
+    rooms_count_one: '{count} Raum',
+    rooms_detectors: '{count} mit Meldern',
+    floors: 'Stockwerke und Plan',
+    floors_count: '{count} Stockwerke',
+    floors_count_one: '{count} Stockwerk',
+    floors_plan: '{count} mit Plan',
+    connections: 'Verbindungen',
+    presence_sensors: 'Präsenzsensoren',
+    sensors_none: 'Keine eingerichtet',
+    sensors_answer: '{count} melden sich',
+    sensors_silent: '{count} still: {floors}',
     page: 'Diese Seite',
     sidebar: 'In der Seitenleiste zeigen',
     who: 'Wer sieht diese Seite',
@@ -80,53 +86,81 @@ export const TEXTS = {
   },
 };
 
-/** The line under a number of things: "2 floors, 8 rooms". Parts with 0 are left out. */
-function plural(texts, name, count) {
-  return texts[`${name}_${count === 1 ? 'one' : 'many'}`].replace('{count}', String(count));
-}
+const DETECTOR_CLASSES = ['motion', 'occupancy', 'presence', 'moving'];
 
 /**
- * What is set, from the overview: floors, rooms and sensors of all floors.
- * Empty before the first message.
+ * Whether a signal of the overview is a detector: the same rule as the engine's
+ * `kind_of` (engine/signals.py), from its domain and device class.
  */
-export function counts(overview, texts) {
+export function isDetector(signal) {
+  return signal?.detector === true || (signal?.domain === 'binary_sensor' && DETECTOR_CLASSES.includes(signal?.device_class));
+}
+
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+const many = (texts, name, count) => fill(count === 1 ? (texts[`${name}_one`] ?? texts[name]) : texts[name], { count });
+
+/** The line under Rooms: "4 rooms, 3 with detectors". Parts with 0 are left out; empty before the first message. */
+export function roomsLine(overview, texts) {
   if (!overview) return '';
-  // Only an element with a plan is a floor; the others are groups of rooms.
-  const floors = (overview.floors ?? []).filter((floor) => floor.plan !== false);
-  if (floors.length === 0) return texts.no_floor;
-  const sum = (key) => floors.reduce((total, floor) => total + (floor[key]?.length ?? 0), 0);
-  return [
-    ['floor', floors.length],
-    ['room', sum('rooms')],
-    ['sensor', sum('sensors')],
-  ]
-    .filter(([, count]) => count > 0)
-    .map(([name, count]) => plural(texts, name, count))
-    .join(', ');
+  const rooms = (overview.floors ?? []).flatMap((floor) => floor.rooms ?? []);
+  const withDetectors = rooms.filter((room) => (room.sensors?.length ?? 0) > 0 || (room.signals ?? []).some(isDetector)).length;
+  const parts = [];
+  if (rooms.length > 0) parts.push(many(texts, 'rooms_count', rooms.length));
+  if (withDetectors > 0) parts.push(fill(texts.rooms_detectors, { count: withDetectors }));
+  return parts.join(', ');
+}
+
+/** The line under Floors and plan: "2 floors, 1 with a plan". */
+export function floorsLine(overview, texts) {
+  if (!overview) return '';
+  const floors = (overview.floors ?? []).filter((floor) => !floor.group);
+  const withPlan = floors.filter((floor) => floor.plan).length;
+  const parts = [];
+  if (floors.length > 0) parts.push(many(texts, 'floors_count', floors.length));
+  if (withPlan > 0) parts.push(fill(texts.floors_plan, { count: withPlan }));
+  return parts.join(', ');
 }
 
 /**
- * The rows of "Areas": `{ id, href, icon, title(texts), detail(texts, overview) }`.
- * Later stages add areas here.
+ * The rows of "Areas": `{ id, href | path, icon, title(texts), detail(texts, overview) }`.
+ * A `path` is below `<prefix>/setup/`. Later slices add rows and change where they lead.
  */
 export const AREAS = [
   {
-    id: 'floors',
-    href: FORMS_PATH,
-    icon: 'floor',
-    title: (texts) => texts.floors,
-    detail: (texts, overview) => counts(overview, texts),
-    help: (texts) => texts.areas_help,
+    id: 'rooms',
+    path: 'areas',
+    icon: 'sofa',
+    title: (texts) => texts.rooms,
+    detail: (texts, overview) => roomsLine(overview, texts),
   },
   {
-    id: 'areas',
-    path: 'areas',
+    id: 'floors',
+    href: FORMS_PATH,
     icon: 'plan',
-    title: (texts) => texts.areas_row,
-    detail: () => '',
-    help: () => '',
+    title: (texts) => texts.floors,
+    detail: (texts, overview) => floorsLine(overview, texts),
   },
 ];
+
+/**
+ * What the presence sensors say, from the overview: `{ total, silent, floors }`,
+ * each sensor id counted once; `floors` are the names of the floors of silent ones.
+ */
+export function sensorCounts(overview, hass) {
+  const ids = new Set();
+  const silent = new Set();
+  const names = [];
+  for (const floor of overview?.floors ?? []) {
+    for (const sensor of floor.sensors ?? []) {
+      ids.add(sensor.id);
+      if (sensor.offline_since === null || sensor.offline_since === undefined) continue;
+      silent.add(sensor.id);
+      const name = floorName(floor, hass);
+      if (!names.includes(name)) names.push(name);
+    }
+  }
+  return { total: ids.size, silent: silent.size, floors: names };
+}
 
 /** When the last change was saved. It outlives the element: Home Assistant rebuilds the page after a save. */
 let savedAt = null;
@@ -155,12 +189,11 @@ function createAreas() {
     const text = element('span', 'text');
     const title = element('strong');
     const detail = element('span', 'small');
-    const note = element('span', 'small');
-    text.append(title, detail, note);
+    text.append(title, detail);
     const arrow = element('span', 'arrow');
     arrow.appendChild(symbol('arrow'));
     link.append(round, text, arrow);
-    return { area, link, title, detail, note };
+    return { area, link, title, detail };
   });
   const place = () => setChildren(node, [heading, ...rows.map((row) => row.link), ...pictureRows.nodes]);
   place();
@@ -178,16 +211,57 @@ function createAreas() {
         }
         setText(row.title, row.area.title(texts));
         setText(row.detail, row.area.detail(texts, context.overview));
-        const help = row.area.help?.(texts) ?? '';
-        setText(row.note, help);
-        row.note.hidden = help === '';
       }
     },
   };
 }
 
-function createPage(getContext) {
+function createConnections() {
   const node = element('section', 'box');
+  const heading = element('h2');
+  const row = element('div', 'row');
+  const round = element('span', 'round');
+  round.appendChild(symbol('presence'));
+  const mark = element('span', 'mark little');
+  round.appendChild(mark);
+  const text = element('span', 'text');
+  const title = element('strong');
+  const detail = element('span', 'small');
+  text.append(title, detail);
+  row.append(round, text);
+  node.append(heading, row);
+  let markKind = null;
+  return {
+    node,
+    update(context) {
+      const texts = textsOf(TEXTS, context.hass);
+      setText(heading, texts.connections);
+      setText(title, texts.presence_sensors);
+      const { total, silent, floors } = sensorCounts(context.overview, context.hass);
+      let line = '';
+      let kind = null;
+      if (context.overview) {
+        if (total === 0) {
+          line = texts.sensors_none;
+        } else {
+          line = fill(texts.sensors_answer, { count: total - silent });
+          kind = silent === 0 ? 'ok' : 'notice';
+          if (silent > 0) line = `${line}, ${fill(texts.sensors_silent, { count: silent, floors: floors.join(', ') })}`;
+        }
+      }
+      setText(detail, line);
+      if (kind !== markKind) {
+        markKind = kind;
+        mark.className = kind ? `mark little ${kind}` : 'mark little';
+        setChildren(mark, kind ? [symbol(kind === 'ok' ? 'check' : 'notice')] : []);
+      }
+      mark.hidden = kind === null;
+    },
+  };
+}
+
+function createPage(getContext) {
+  const node = element('section', 'box third');
   const heading = element('h2');
 
   const sidebarRow = element('label', 'row toggle');
@@ -314,10 +388,13 @@ function createPage(getContext) {
   };
 }
 
-/** The tab: two boxes, Areas and This page. Same interface as every tab. */
+/** The tab: Areas and Connections in the wide column, This page beside it. Same interface as every tab. */
 export function create() {
   const node = element('div', 'content');
   const areas = createAreas();
+  const connections = createConnections();
+  const column = element('div', 'two-thirds setup-col');
+  column.append(areas.node, connections.node);
   let context = null;
   /** `{ kind: 'saving' | 'saved' | 'error', reason? }` or null. */
   let status = savedAt !== null && Date.now() - savedAt < SAVED_HOLD_MS ? { kind: 'saved' } : null;
@@ -337,7 +414,7 @@ export function create() {
   const sub = areaSetup.create(place);
   const picture = pictureSetup.create(place);
   function place() {
-    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : [areas.node, page.node]);
+    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : [column, page.node]);
   }
   place();
 
@@ -360,6 +437,7 @@ export function create() {
     const pick = (key, fallback) => (key in chosen ? chosen[key] : (panel?.[key] ?? fallback));
     if (chosenPlain !== null && !saving && (context.overview?.plain === true) === chosenPlain) chosenPlain = null;
     areas.update(context);
+    connections.update(context);
     page.update(context, {
       known: Boolean(panel),
       saving,

@@ -13,6 +13,7 @@ import { createOverview } from './page/data.js';
 import { logo, symbol } from './page/icons.js';
 import { DESIGN } from './page/design.js';
 import { STYLE } from './page/style.js';
+import { SETUP_STYLE } from './page/setup-style.js';
 import { createLeave } from './page/leave.js';
 import { createPress } from './page/press.js';
 import { TABS, countLabel } from './page/tabs.js';
@@ -172,7 +173,7 @@ export class SillyWalksPage extends Base {
     // Here, not in the constructor: an element that is being created may not have attributes.
     this.classList.add('page');
     const style = element('style');
-    style.textContent = `${DESIGN}\n${STYLE}`;
+    style.textContent = `${DESIGN}\n${STYLE}\n${SETUP_STYLE}`;
     // Narrow or not is a class of this element, around the frame (design.css).
     const shell = element('div');
     const frame = element('div', 'frame');
