@@ -10,7 +10,7 @@ import * as household from './setup-household.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
-import { clearReturn } from './setup-return.js';
+import { clearReturn, markAway } from './setup-return.js';
 import * as stepsSetup from './setup-steps.js';
 import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
@@ -422,6 +422,7 @@ export function create() {
     inHousehold = ['people', 'house'].includes(context.path?.[0]) ? context.path[0] : null;
     const elsewhere = inAreas || inFloors || inPicture || inViewers || inHousehold !== null;
     const admin = context.hass?.user?.is_admin !== false;
+    if (elsewhere) markAway();
     if (admin) steps.prepare(context);
     inSteps = admin && !elsewhere && steps.wants(context);
     // The choice is the first child of the overview, for admins.

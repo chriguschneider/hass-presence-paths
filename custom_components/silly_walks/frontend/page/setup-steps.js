@@ -724,7 +724,11 @@ export function create(onNodes = () => {}, onProgress = () => {}) {
         const count = floorsWithPlan().filter((floor) => pictureState(floor.picture) !== 'none').length;
         line = count === 0 ? texts.pictures_none : fill(count === 1 ? texts.pictures_set_one : texts.pictures_set, { count });
       } else if (step.id === 'viewers' && users) {
-        line = viewersSetup.viewersLine(users, textsOf(viewersSetup.TEXTS, context.hass));
+        line = viewersSetup.viewersLine(
+          users,
+          textsOf(viewersSetup.TEXTS, context.hass),
+          viewersSetup.formerAdmins(context.hass),
+        );
       }
       setText(part.detail, line);
       setText(part.change, out ? texts.catch_up : texts.change);
