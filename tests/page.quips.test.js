@@ -166,7 +166,7 @@ describe('the switch in Setup', () => {
     expect(humour(tab).checked).toBe(false);
     expect(sheet(tab).getAttribute('aria-hidden')).toBe('true');
     expect(sheet(tab).getAttribute('data-state')).toBe('open');
-    expect(row.previousElementSibling.tagName).toBe('FIELDSET');
+    expect(row.previousElementSibling.tagName).toBe('A');
     expect(row.nextElementSibling.classList.contains('answer')).toBe(true);
   });
 
@@ -180,8 +180,8 @@ describe('the switch in Setup', () => {
     const { tab } = open(hass, false);
     humour(tab).checked = true;
     humour(tab).dispatchEvent(new Event('change'));
-    expect(hass.callWS).toHaveBeenCalledTimes(1);
-    expect(hass.callWS).toHaveBeenCalledWith({ type: 'silly_walks/page/save', plain: true });
+    const saves = hass.callWS.mock.calls.filter(([message]) => message.type !== 'silly_walks/viewers');
+    expect(saves).toEqual([[{ type: 'silly_walks/page/save', plain: true }]]);
     expect(sheet(tab).getAttribute('data-state')).toBe('laughing');
     await flush();
     expect(line(tab).textContent).toBe('Saved. The funniest joke in the world is locked away. Nobody was hurt.');

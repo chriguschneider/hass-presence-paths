@@ -8,6 +8,7 @@ import { LAUGH_MS, createJoke } from './quips.js';
 import * as pictureSetup from './setup-picture.js';
 import * as roomsSetup from './setup-rooms.js';
 import { isDetector } from './setup-rooms.js';
+import * as viewersSetup from './setup-viewers.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 /** The panel settings are stored by Home Assistant under this address. */
@@ -37,14 +38,10 @@ export const TEXTS = {
     sensors_silent: '{count} silent: {floors}',
     page: 'This page',
     sidebar: 'Show in the sidebar',
-    who: 'Who sees this page',
-    admins: 'Admins',
-    everybody: 'Everybody',
     saving: 'Saving',
     saved: 'Saved',
     not_saved: 'Not saved.',
     no_answer: 'Home Assistant does not answer.',
-    help_everybody: '"Everybody" shows the floors a user may read anyway. Changing something stays with admins.',
     help_sidebar: 'Without the sidebar the page stays at /silly_walks, for example for a link on a dashboard.',
     help_hide: 'Everybody can hide the page for themselves by editing their own sidebar.',
     humour: 'I have no sense of humour',
@@ -69,15 +66,10 @@ export const TEXTS = {
     sensors_silent: '{count} still: {floors}',
     page: 'Diese Seite',
     sidebar: 'In der Seitenleiste zeigen',
-    who: 'Wer sieht diese Seite',
-    admins: 'Admins',
-    everybody: 'Alle',
     saving: 'Speichert',
     saved: 'Gespeichert',
     not_saved: 'Nicht gespeichert.',
     no_answer: 'Home Assistant antwortet nicht.',
-    help_everybody:
-      '«Alle» zeigt die Stockwerke, die ein Benutzer ohnehin lesen darf. Etwas ändern bleibt den Admins vorbehalten.',
     help_sidebar: 'Ohne Seitenleiste bleibt die Seite unter /silly_walks, zum Beispiel für einen Link auf einem Dashboard.',
     help_hide: 'Alle können die Seite für sich ausblenden, indem sie ihre eigene Seitenleiste bearbeiten.',
     humour: 'Ich verstehe keinen Humor',
@@ -253,7 +245,7 @@ function createConnections() {
   };
 }
 
-function createPage(getContext) {
+function createPage(getContext, viewersRow) {
   const node = element('section', 'box third');
   const heading = element('h2');
 
@@ -265,28 +257,7 @@ function createPage(getContext) {
   sidebar.addEventListener('change', () => getContext().change('show_in_sidebar', sidebar.checked));
   sidebarRow.append(sidebarText, sidebar);
 
-  const whoRow = element('fieldset', 'row wrapping');
-  const legend = element('legend', 'sr-only');
-  const whoText = element('span', 'text');
-  whoText.setAttribute('aria-hidden', 'true');
-  const group = element('div', 'choice');
-  const choices = [
-    { value: true, key: 'admins' },
-    { value: false, key: 'everybody' },
-  ].map((choice) => {
-    const label = element('label');
-    const input = element('input');
-    input.type = 'radio';
-    input.name = 'require_admin';
-    input.addEventListener('change', () => {
-      if (input.checked) getContext().change('require_admin', choice.value);
-    });
-    const span = element('span');
-    label.append(input, span);
-    return { ...choice, label, input, span };
-  });
-  group.append(...choices.map((choice) => choice.label));
-  whoRow.append(legend, whoText, group);
+  const whoRow = viewersRow;
 
   // "I have no sense of humour": on means plain words only, the joke locked away.
   const humourRow = element('label', 'row toggle');
@@ -308,7 +279,7 @@ function createPage(getContext) {
   const mark = element('span');
   const lineText = element('span');
 
-  const help = [element('p', 'small'), element('p', 'small'), element('p', 'small')];
+  const help = [element('p', 'small'), element('p', 'small')];
   const helps = element('div', 'stack');
   helps.append(...help);
   node.append(heading, sidebarRow, whoRow, humourRow, line, helps);
@@ -344,14 +315,9 @@ function createPage(getContext) {
       const texts = textsOf(TEXTS, context.hass);
       setText(heading, texts.page);
       setText(sidebarText, texts.sidebar);
-      setText(legend, texts.who);
-      setText(whoText, texts.who);
-      for (const choice of choices) setText(choice.span, texts[choice.key]);
       sidebar.checked = view.sidebar;
-      for (const choice of choices) choice.input.checked = view.requireAdmin === choice.value;
       const busy = view.saving || !view.known;
       sidebar.disabled = busy;
-      for (const choice of choices) choice.input.disabled = busy;
       // Not disabled while it saves: a disabled switch would lose the focus.
       setText(humourTitle, texts.humour);
       setText(humourHelp, texts.humour_help);
@@ -374,9 +340,8 @@ function createPage(getContext) {
       setChildren(line, message ? [mark, lineText] : []);
       const lineClass = status?.kind === 'error' ? 'answer problem' : 'answer';
       if (line.className !== lineClass) line.className = lineClass;
-      setText(help[0], texts.help_everybody);
-      setText(help[1], texts.help_sidebar);
-      setText(help[2], texts.help_hide);
+      setText(help[0], texts.help_sidebar);
+      setText(help[1], texts.help_hide);
     },
   };
 }
@@ -399,15 +364,18 @@ export function create() {
   let saving = false;
   let stopped = false;
 
-  const page = createPage(() => ({ change }));
+  const viewersRow = viewersSetup.createRow();
+  const page = createPage(() => ({ change }), viewersRow.node);
   let inAreas = false;
   let inPicture = false;
+  let inViewers = false;
   // The boxes of the sub page stand directly in this .content, so the width
   // rules of the shared design reach them; the sub page says when they change.
   const sub = roomsSetup.create(place);
   const picture = pictureSetup.create(place);
+  const viewers = viewersSetup.create(place);
   function place() {
-    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : [column, page.node]);
+    setChildren(node, inAreas ? sub.nodes : inPicture ? picture.nodes : inViewers ? viewers.nodes : [column, page.node]);
   }
   place();
 
@@ -415,7 +383,19 @@ export function create() {
     if (!context) return;
     inAreas = context.path?.[0] === 'rooms';
     inPicture = context.path?.[0] === 'picture';
+    const wasViewers = inViewers;
+    inViewers = context.path?.[0] === 'viewers';
     place();
+    if (inViewers) {
+      viewers.update(context);
+      return;
+    }
+    if (wasViewers) {
+      // Back from the list: the row says who is switched off now, and has the focus.
+      viewers.leave();
+      viewersRow.reload(context);
+      viewersRow.focus();
+    }
     if (inAreas) {
       sub.update(context);
       return;
@@ -430,13 +410,13 @@ export function create() {
     const pick = (key, fallback) => (key in chosen ? chosen[key] : (panel?.[key] ?? fallback));
     if (chosenPlain !== null && !saving && (context.overview?.plain === true) === chosenPlain) chosenPlain = null;
     areas.update(context);
+    viewersRow.update(context);
     connections.update(context);
     page.update(context, {
       known: Boolean(panel),
       saving,
       status,
       sidebar: pick('show_in_sidebar', true) === true,
-      requireAdmin: pick('require_admin', true) === true,
       plain: chosenPlain ?? context.overview?.plain === true,
     });
   }
@@ -501,6 +481,8 @@ export function create() {
       stopped = true;
       sub.stop();
       picture.stop();
+      viewers.stop();
+      viewersRow.stop();
     },
   };
 }
