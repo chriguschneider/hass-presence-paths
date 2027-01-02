@@ -11,10 +11,20 @@ export const COMMAND_VIEWERS_SAVE = 'silly_walks/viewers/save';
 /** The panel whose old setting "Admins" is cleared with the first change. */
 export const PANEL = 'silly_walks';
 
+// The panel record that the first change cleared of "Admins": `hass.panels` may lag behind it.
+let clearedPanel = null;
+
+/** Whether Home Assistant still holds the former choice "Admins" for the page. */
+function formerAdmins(hass) {
+  const panel = hass?.panels?.[PANEL];
+  return panel?.require_admin === true && panel !== clearedPanel;
+}
+
 export const TEXTS = {
   en: {
     row: 'Who sees the page',
     everybody: 'Everybody',
+    admins_only: 'Admins only',
     everybody_but: 'Everybody but {names}',
     everybody_but_many: 'Everybody but {count} users',
     title: 'Who sees the page',
@@ -37,6 +47,7 @@ export const TEXTS = {
   de: {
     row: 'Wer die Seite sieht',
     everybody: 'Alle',
+    admins_only: 'Nur Admins',
     everybody_but: 'Alle ausser {names}',
     everybody_but_many: 'Alle ausser {count} Benutzern',
     title: 'Wer die Seite sieht',
@@ -59,8 +70,10 @@ export const TEXTS = {
 };
 
 /** The second line of the row: "Everybody", "Everybody but Robin", "Everybody but 2 users". */
-export function viewersLine(users, texts) {
+export function viewersLine(users, texts, adminsOnly = false) {
   if (!Array.isArray(users)) return '';
+  // The former choice "Admins" still holds until the first change; the list does not count yet.
+  if (adminsOnly) return texts.admins_only;
   const off = users.filter((user) => user.on === false && user.admin !== true);
   if (off.length === 0) return texts.everybody;
   if (off.length === 1) return texts.everybody_but.replace('{names}', String(off[0].name));
@@ -118,7 +131,7 @@ export function createRow() {
     const href = `${context.prefix || DEFAULT_PREFIX}/setup/viewers`;
     if (node.getAttribute('href') !== href) node.setAttribute('href', href);
     setText(title, texts.row);
-    setText(detail, users ? viewersLine(users, texts) : '');
+    setText(detail, users ? viewersLine(users, texts, formerAdmins(context.hass)) : '');
   }
 
   return {
@@ -232,6 +245,7 @@ export function create(onNodes = () => {}, { bare = false } = {}) {
       if (showOld()) {
         await context.hass.callWS({ type: 'frontend/update_panel', url_path: PANEL, require_admin: false });
         cleared = true;
+        clearedPanel = context.hass.panels?.[PANEL] ?? null;
       }
       await context.hass.callWS({ type: COMMAND_VIEWERS_SAVE, user: user.id, on });
       status = { kind: 'saved' };
