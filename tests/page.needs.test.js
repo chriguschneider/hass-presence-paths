@@ -41,6 +41,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+describe('a sensor in two elements', () => {
+  const overview = message({
+    floors: [floor('a', { sensors: [sensor('s', ago(600))] }), floor('outside', { sensors: [sensor('s', ago(600))] })],
+  });
+
+  it('is one row and one thing, and the first element wins', () => {
+    const rows = needRows(overview, hassOf(), { nowMs: NOW });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe('sensor:a:s');
+    expect(needs(overview)).toMatchObject({ count: 1, silent: 1, sensors: 1 });
+  });
+});
+
 describe('visible', () => {
   it('is false with nothing to do and true with one thing', () => {
     expect(section.visible({ overview: message({ floors: [floor('a')] }) })).toBe(false);

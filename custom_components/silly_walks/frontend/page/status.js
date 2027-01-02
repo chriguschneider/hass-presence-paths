@@ -86,9 +86,13 @@ export function needs(overview) {
   let silent = 0;
   let notLoaded = 0;
   let sensors = 0;
+  // A sensor of a drawn room in an outdoor area is in two elements: the first, the floor with the plan, wins.
+  const counted = new Set();
   for (const floor of overview?.floors ?? []) {
     if (!floor.loaded) notLoaded += 1;
     for (const sensor of floor.sensors ?? []) {
+      if (counted.has(sensor.id)) continue;
+      counted.add(sensor.id);
       sensors += 1;
       if (sensor.offline_since !== null && sensor.offline_since !== undefined) silent += 1;
     }

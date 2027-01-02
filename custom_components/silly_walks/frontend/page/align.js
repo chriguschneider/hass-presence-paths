@@ -70,6 +70,19 @@ function element(tag, className) {
   return node;
 }
 
+/**
+ * The revision of a picture from its address (`?v=`). The signature in the same
+ * address differs with every message, so only this tells another picture.
+ */
+export function revisionOf(url) {
+  if (typeof url !== 'string') return null;
+  try {
+    return new URL(url, 'http://localhost').searchParams.get('v');
+  } catch {
+    return null;
+  }
+}
+
 /** The corners of all boxes of all rooms, on the plan (y up). */
 export function cornersOf(layout) {
   const corners = [];
@@ -161,6 +174,8 @@ export function createAlign() {
   let busy = false;
   let stopped = false;
   let viewBox = null;
+  /** The revision `v` of the day picture's address, null without one. */
+  let revision = null;
   const cross = { picture: null, plan: null };
 
   const result = { node, update, stop };
@@ -341,19 +356,26 @@ export function createAlign() {
 
   async function send() {
     const points = pointsFrom(taps);
+    const started = floorId;
+    const picture = revision;
     busy = true;
     status = { kind: 'saving' };
     render();
+    let result;
     try {
-      await context.hass.callWS({ type: COMMAND_ALIGN, entry_id: floorId, points });
-      status = { kind: 'fits' };
+      await context.hass.callWS({ type: COMMAND_ALIGN, entry_id: started, points });
+      result = { kind: 'fits' };
     } catch (error) {
       const text = typeof error === 'string' ? error : String(error?.message ?? '').trim();
-      status = /too close/i.test(text) ? { kind: 'close' } : { kind: 'error', reason: text };
+      result = /too close/i.test(text) ? { kind: 'close' } : { kind: 'error', reason: text };
     }
-    // Saved or refused: the taps are done with, and a refusal can be repeated.
-    taps = [];
-    busy = false;
+    // Another floor or another picture meanwhile: the answer is no news there.
+    if (floorId === started && revision === picture) {
+      busy = false;
+      // Saved or refused: the taps are done with, and a refusal can be repeated.
+      taps = [];
+      status = result;
+    }
     if (!stopped) render();
   }
 
@@ -440,16 +462,27 @@ export function createAlign() {
     pic.frame.focus();
   });
 
+  function reset() {
+    // An answer still on its way is dropped when it comes (see `send`).
+    busy = false;
+    taps = [];
+    status = null;
+    cross.picture = null;
+    cross.plan = null;
+  }
+
   function update(next) {
     context = next;
+    const now = revisionOf(next.day?.url);
     if (next.floorId !== floorId) {
       floorId = next.floorId;
-      taps = [];
-      status = null;
-      cross.picture = null;
-      cross.plan = null;
+      reset();
       unsubscribe();
+    } else if (now !== revision) {
+      // Another day picture: the taps and the answer belong to the old one.
+      reset();
     }
+    revision = now;
     if (floorId) subscribe();
     render();
   }
