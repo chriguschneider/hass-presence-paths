@@ -35,7 +35,7 @@ from homeassistant.helpers.dispatcher import (
 )
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, is_rooms_entry
+from .const import DOMAIN, is_floor_entry
 from .websocket import may_read
 
 # The limits the owner decided in ADR-0013; the browser scales below them.
@@ -246,7 +246,7 @@ def _locks(hass: HomeAssistant) -> dict[str, asyncio.Lock]:
 def _floor(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
     """The floor entry with this id; looked up before any path is built."""
     entry = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or entry.domain != DOMAIN or is_rooms_entry(entry):
+    if entry is None or entry.domain != DOMAIN or not is_floor_entry(entry):
         raise web.HTTPNotFound
     return entry
 
@@ -515,7 +515,7 @@ def _readable_entry(
 ) -> ConfigEntry | None:
     """The floor the user may read, else the error is sent (as `silly_walks/live`)."""
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    if entry is None or entry.domain != DOMAIN or is_rooms_entry(entry):
+    if entry is None or entry.domain != DOMAIN or not is_floor_entry(entry):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Floor not found")
         return None
     if not may_read(hass, connection.user, entry.entry_id):

@@ -5,6 +5,13 @@
     },
     "step": {
       "user": {
+        "title": "Was möchtest du hinzufügen?",
+        "menu_options": {
+          "floor": "Ein Stockwerk",
+          "household": "Personen und Haus"
+        }
+      },
+      "floor": {
         "title": "Stockwerk hinzufügen",
         "description": "Ein Eintrag umfasst ein Stockwerk oder einen offenen Raum, dessen Sensoren dieselben Personen sehen können.",
         "data": {

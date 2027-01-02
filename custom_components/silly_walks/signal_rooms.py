@@ -47,7 +47,7 @@ from .const import (
     DOMAIN,
     ROOMS_UNIQUE_ID,
     SUBENTRY_SIGNAL_ROOM,
-    is_rooms_entry,
+    is_floor_entry,
 )
 from .coordinator import SAVE_DELAY_S, SNAPSHOT_MAX_AGE_S, storage_key
 from .engine.signals import (
@@ -229,7 +229,7 @@ def claimed_areas(hass: HomeAssistant) -> set[str]:
     """
     claimed: set[str] = set()
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if is_rooms_entry(entry):
+        if not is_floor_entry(entry):
             continue
         for room in build(entry).rooms:
             area = area_of(hass, entry.entry_id, room.id, room.name)
@@ -474,7 +474,7 @@ class SignalRooms(DataUpdateCoordinator[dict[str, Any]]):
         # A removed floor frees its areas only after its entities left the
         # registry, which is when this is sent; setup and unload call
         # `async_claims_changed` themselves.
-        if change is ConfigEntryChange.REMOVED and not is_rooms_entry(entry):
+        if change is ConfigEntryChange.REMOVED and is_floor_entry(entry):
             self.hass.async_create_task(self.async_claims_changed())
 
     def _update_device(self, room: _Room) -> None:

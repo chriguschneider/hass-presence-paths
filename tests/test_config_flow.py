@@ -16,8 +16,12 @@ async def _add_floor(hass: HomeAssistant, name: str):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    if result["type"] is FlowResultType.MENU:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "floor"}
+        )
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "floor"
     return await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_NAME: name}
     )

@@ -5,6 +5,13 @@
     },
     "step": {
       "user": {
+        "title": "What do you want to add?",
+        "menu_options": {
+          "floor": "A floor",
+          "household": "People and the home"
+        }
+      },
+      "floor": {
         "title": "Add a floor",
         "description": "One entry covers one floor or open space whose sensors can see the same people.",
         "data": {
