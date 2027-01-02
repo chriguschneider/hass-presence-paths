@@ -374,6 +374,13 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
             )
         self._sleepers = sleepers
 
+    def sleep_known(self, person_id: str) -> bool:
+        """Whether a person's sleep is known: a sleep entity, or usable signs."""
+        return any(
+            m.config.id == person_id and (m.sleep is not None or m.signs is not None)
+            for m in self._members
+        )
+
     def sleep_view(self, person_id: str) -> SleepView | None:
         """Why a person with signs counts as asleep or not (ADR-0014); None for
         a person without signs."""
@@ -398,6 +405,9 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
         self._feed_all(now)
         self._subscribe()
         self._step(now)
+        # Whose sleep is known can change while the view stays the same; the
+        # entities of the sleep follow it.
+        self.async_update_listeners()
 
     @callback
     def _on_entity_registry(

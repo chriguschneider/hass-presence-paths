@@ -16,6 +16,8 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -38,6 +40,7 @@ KEY_HOME_STATUS = "home_status"
 KEY_HOLIDAYS = "holidays"
 KEY_VISITORS = "visitors"
 KEY_LEAVING = "leaving"
+KEY_ASLEEP = "asleep"
 
 PERSON_OPTIONS = [status.value for status in Status]
 HOME_OPTIONS = [status.value for status in HomeStatus]
@@ -184,6 +187,62 @@ class VisitorsSwitch(_HomeEntity, SwitchEntity):
         await self.coordinator.set_visitors(False)
 
 
+class PersonAsleepSwitch(HouseholdEntity, SwitchEntity):
+    """On while the person's status is asleep. What an automation reads, and
+    what is set by hand: the same as *That is wrong*."""
+
+    def __init__(
+        self, coordinator: HouseholdCoordinator, subentry_id: str, title: str
+    ) -> None:
+        super().__init__(coordinator, KEY_ASLEEP, subentry_id)
+        self._person_id = subentry_id
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, subentry_id)}, name=title, model=MODEL_PERSON
+        )
+
+    def _view(self) -> PersonView | None:
+        data = self.coordinator.data
+        if data is None:
+            return None
+        return next((p for p in data.people if p.id == self._person_id), None)
+
+    @property
+    def available(self) -> bool:
+        return self._view() is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        view = self._view()
+        if view is None or view.status is None:
+            return None
+        return view.status is Status.ASLEEP
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        view = self._view()
+        if view is None:
+            return {}
+        attributes: dict[str, Any] = {"since": _time(view.since)}
+        sleep = self.coordinator.sleep_view(self._person_id)
+        if sleep is not None:
+            attributes["sleep_reason"] = sleep.reason.value
+        return attributes
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        view = self._view()
+        if view is not None and view.status is Status.AWAY:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="away_cannot_sleep"
+            )
+        await self.coordinator.set_person(self._person_id, Status.ASLEEP)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        view = self._view()
+        if view is None or view.status is not Status.ASLEEP:
+            return
+        await self.coordinator.set_person(self._person_id, Status.HOME)
+
+
 class LeavingButton(_HomeEntity, ButtonEntity):
     """*We are leaving*: the same as the page's button. An automation may press
     it, for example from a wall button by the door."""
@@ -264,6 +323,56 @@ async def async_setup_switches(
             VisitorsSwitch(coordinator, entry.entry_id),
         ]
     )
+    entry.async_on_unload(
+        async_setup_asleep(hass, entry, coordinator, async_add_entities)
+    )
+
+
+@callback
+def async_setup_asleep(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    coordinator: HouseholdCoordinator,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> Callable[[], None]:
+    """The switch *Asleep* of everyone whose sleep is known, added and removed
+    with the mode and the subentry, without a reload. Returns the function that
+    stops listening."""
+    added: set[str] = set()
+
+    @callback
+    def sync() -> None:
+        data = coordinator.data
+        if data is None:
+            return
+        wanted = {
+            view.id
+            for view in data.people
+            if (subentry := entry.subentries.get(view.id)) is not None
+            and subentry.subentry_type == SUBENTRY_PERSON
+            and coordinator.sleep_known(view.id)
+        }
+        registry = er.async_get(hass)
+        for person_id in added - wanted:
+            entity_id = registry.async_get_entity_id(
+                "switch", DOMAIN, f"{person_id}_{KEY_ASLEEP}"
+            )
+            if entity_id is not None:
+                registry.async_remove(entity_id)
+        for person_id in sorted(wanted - added):
+            async_add_entities(
+                [
+                    PersonAsleepSwitch(
+                        coordinator, person_id, entry.subentries[person_id].title
+                    )
+                ],
+                config_subentry_id=person_id,
+            )
+        added.clear()
+        added.update(wanted)
+
+    sync()
+    return coordinator.async_add_listener(sync)
 
 
 async def async_setup_buttons(
