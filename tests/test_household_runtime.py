@@ -256,6 +256,8 @@ async def test_presses_step_save_at_once_and_undo(
     saved = hass_storage[storage_key(entry)]["data"]
     assert saved["household"]["home"]["status"] == "away"
     assert isinstance(saved["saved_at"], float)
+    # Nobody's sleep is known by signs: no rule to keep.
+    assert saved["sleep"] == {}
 
     assert await household.undo(token) is True
     assert _home(household) is HomeStatus.HOME

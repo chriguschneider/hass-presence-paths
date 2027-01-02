@@ -126,3 +126,29 @@ bed gone), `since + CONFIRM_S` while asleep and not confirmed, the next
 it back as `saved` to `SleepRule`. It is ignored, as a whole, when it is older than
 `SAVED_MAX_AGE_S`, dated in the future, or broken in any field. The running counts
 are not saved.
+
+## 8. In Home Assistant
+
+`household_runtime.py` runs one rule per person whose sleep is known by signs; its
+`asleep` is the person's sleep signal for the household (`Household.set_sleep`). A
+person with *an entity* gets that entity's state, one with *not at all* gets
+`None`.
+
+- **Inputs.** Bed, signs and against: `on` is `True`, `off` is `False`, anything
+  else `None`. `at_home` comes from the person's shown status: *away* is `False`,
+  *home* (also while leaving) and *asleep* are `True`, unknown is `None`. Nothing
+  else reads the person's own *asleep*.
+- **The step.** The household steps, the rules get their inputs from that view and
+  step, the household steps again at the same time with their result. The one
+  timer is the earliest of the household's and every rule's `next_change()`.
+  `now` is the local time of the home.
+- **By hand.** Setting a person *asleep* or *home* calls `force(True)` or
+  `force(False)`. Setting them *away* gives the rule `at_home` `False` before the
+  press, so that its reaction does not end the status set by hand. Undo restores
+  the rule as it was before the press. What is pressed for the home does not touch
+  the rules.
+- **Saved.** The rules' `saved()` are stored with the household under `sleep`, by
+  person.
+- **A changed setup** applies in place: a new rule starts with nothing saved, a
+  rule whose bed, signs, against or times changed keeps its saved state and reads
+  its inputs again, one that is no longer needed is dropped.
