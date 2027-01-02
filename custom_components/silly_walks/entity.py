@@ -41,7 +41,12 @@ _MODELS = {
 
 def device_fields(subject_id: str, name: str, model: str) -> dict[str, Any]:
     """The fields that identify a device; the card finds rooms by `model`."""
-    return {"identifiers": {(DOMAIN, subject_id)}, "name": name, "model": model}
+    return {
+        "identifiers": {(DOMAIN, subject_id)},
+        "name": name,
+        "model": model,
+        "entry_type": dr.DeviceEntryType.SERVICE,
+    }
 
 
 def _distance(point: tuple[float, float], box: Box) -> float:

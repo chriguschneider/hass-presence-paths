@@ -99,6 +99,10 @@ and is not used. Places that existed before keep working.
 
 ### Changed
 
+- **Devices of Silly Walks are marked as services.** Floors, rooms, places,
+  sensors, the home and people are not hardware, so Home Assistant and
+  integrations that watch devices no longer take every room for a real device.
+  Names, areas and entities stay the same; requires restart.
 - **The plan draws a place only where it lies in its room.** Places are set
   larger than their room on purpose, because sensors are inexact; they no
   longer stick out over the walls. A person counted in a room is drawn inside

@@ -171,6 +171,8 @@ async def test_devices_and_ids(hass: HomeAssistant) -> None:
     assert home.name == "Home"
     # The card looks for floors and rooms by model.
     assert {person.model, home.model}.isdisjoint({"Floor", "Room"})
+    assert person.entry_type is dr.DeviceEntryType.SERVICE
+    assert home.entry_type is dr.DeviceEntryType.SERVICE
 
 
 async def test_switches_change_the_home(hass: HomeAssistant) -> None:
