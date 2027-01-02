@@ -3,6 +3,7 @@
 // the last one.
 import { hasPlan } from './house.js';
 import { symbol } from './icons.js';
+import * as people from './people.js';
 import * as plan from './plan.js';
 import * as setup from './setup.js';
 import { needs } from './status.js';
@@ -13,6 +14,7 @@ export const TEXTS = {
   en: {
     today: 'Today',
     plan: 'Plan',
+    people: 'People',
     setup: 'Setup',
     count_one: '{label}, {count} thing needs you',
     count_many: '{label}, {count} things need you',
@@ -20,6 +22,7 @@ export const TEXTS = {
   de: {
     today: 'Heute',
     plan: 'Plan',
+    people: 'Personen',
     setup: 'Einrichten',
     count_one: '{label}, {count} Punkt braucht dich',
     count_many: '{label}, {count} Punkte brauchen dich',
@@ -56,6 +59,13 @@ export const TABS = [
     icon: () => symbol('plan'),
     create: () => plan.create(),
     visible: (context) => (context.overview?.floors ?? []).some(hasPlan),
+  },
+  {
+    id: 'people',
+    label: (hass) => textsOf(TEXTS, hass).people,
+    icon: () => symbol('people'),
+    create: () => people.create(),
+    visible: people.visible,
   },
   {
     id: 'setup',

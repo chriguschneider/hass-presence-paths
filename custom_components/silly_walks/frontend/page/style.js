@@ -170,6 +170,14 @@ a.box { display: block; color: inherit; text-decoration: none; }
 .people .round, .people .person { width: 32px; height: 32px; }
 .people .text > * { display: block; overflow-wrap: anywhere; }
 
+/* ---------- People: the list and the page of a person ---------- */
+
+.content > .box.third > .row .text > * { display: block; overflow-wrap: anywhere; }
+.content > .box.third > .row > .value { flex: none; }
+.content > .box.third > p.small { margin: var(--s1) 0 0; overflow-wrap: anywhere; }
+.content > .box.wide > .row .text > * { display: block; overflow-wrap: anywhere; }
+.content > .box.wide > p.small { margin: var(--s2) 0 0; }
+
 /* ---------- Picture of the floor: the two points you know ---------- */
 
 /* Side by side, below each other where one side would be narrower than 240 px. */
