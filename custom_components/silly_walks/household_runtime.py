@@ -365,14 +365,15 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
                 state: Any = old.rule.saved()
             else:
                 state = saved.get(pid) if saved is not None else None
-            sleepers[pid] = _Sleeper(
-                signs,
-                SleepRule(
-                    signs.times,
-                    state if isinstance(state, Mapping) else None,
-                    now=local,
-                ),
+            rule = SleepRule(
+                signs.times,
+                state if isinstance(state, Mapping) else None,
+                now=local,
             )
+            sleepers[pid] = _Sleeper(signs, rule)
+            # What the rule held so far, before any step: the first step of the
+            # household must not see a sleeper awake (#361).
+            self.household.set_sleep(now, pid, rule.saved().get("asleep") is True)
         self._sleepers = sleepers
 
     def sleep_known(self, person_id: str) -> bool:
@@ -450,7 +451,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
         self.household.set_home(now, pid, at_home_of(self._state(member.person)))
         if member.signs is None:
             # With signs the rule gives the signal, in `_step`.
-            self.household.set_sleep(now, pid, sleeping_of(self._state(member.sleep)))
+            self.household.set_sleep(
+                now,
+                pid,
+                sleeping_of(self._state(member.sleep)),
+                has_signal=member.sleep is not None,
+            )
 
     def _feed_all(self, now: float) -> None:
         for member in self._members:
@@ -665,9 +671,12 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
     def _to_store(self) -> dict[str, Any]:
         self._save_scheduled = False
         self._saved = self._snapshot()
+        now = dt_util.utcnow().timestamp()
         return {
-            KEY_SAVED_AT: dt_util.utcnow().timestamp(),
-            KEY_HOUSEHOLD: self.household.saved(),
+            KEY_SAVED_AT: now,
+            # The age of the snapshot is counted from here, not from the last
+            # step: a quiet day must not drop the people at a restart.
+            KEY_HOUSEHOLD: self.household.saved(now),
             KEY_SLEEP: {
                 pid: sleeper.rule.saved() for pid, sleeper in self._sleepers.items()
             },

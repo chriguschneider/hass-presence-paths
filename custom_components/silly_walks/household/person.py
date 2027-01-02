@@ -79,6 +79,9 @@ class Person:
         self._started = started
         self._at_home: bool | None = None
         self._sleeping: bool | None = None
+        # Whether the person has a sleep signal at all: without one, None is
+        # no sign of an outage.
+        self._has_sleep = True
         self._false_since: float | None = None
         # True: home was the last usable status; False: away; None: never known.
         self._was_home: bool | None = None
@@ -130,14 +133,30 @@ class Person:
             self._was_home = True
         self._at_home = value
 
-    def set_sleep(self, t: float, value: bool | None) -> None:
-        """Set whether the person's sleep signal is on."""
+    def set_sleep(
+        self, t: float, value: bool | None, *, has_signal: bool = True
+    ) -> None:
+        """Set whether the person's sleep signal is on; ``has_signal`` False:
+        the person has none, so ``None`` is no outage."""
         self._sleeping = value
+        self._has_sleep = has_signal
 
     def _keeping(self, t: float) -> bool:
         return (
             self._kept is not None
             and self._at_home is None
+            and t < self._started + START_WAIT_S
+        )
+
+    def _keeping_sleep(self, t: float) -> bool:
+        """At home with a sleep signal that is still unusable after a start:
+        a saved *asleep* stays until the start wait ends."""
+        return (
+            self._kept is not None
+            and self._kept[0] is Status.ASLEEP
+            and self._at_home is True
+            and self._has_sleep
+            and self._sleeping is None
             and t < self._started + START_WAIT_S
         )
 
@@ -166,6 +185,10 @@ class Person:
         if status is Status.HOME and reason is PersonReason.HOME:
             if self._sleeping is True:
                 status, reason = Status.ASLEEP, PersonReason.ASLEEP
+            elif self._keeping_sleep(t):
+                assert self._kept is not None
+                status, reason = Status.ASLEEP, PersonReason.ASLEEP
+                event = self._kept[1] if self._kept[1] is not None else t
         if status != self._status:
             self._status = status
             self._since = event
@@ -186,7 +209,7 @@ class Person:
         if self._at_home is False and self._was_home and self._false_since is not None:
             due = self._false_since + self._away_after_s
             return due if due > t else None
-        if self._keeping(t):
+        if self._keeping(t) or self._keeping_sleep(t):
             return self._started + START_WAIT_S
         return None
 

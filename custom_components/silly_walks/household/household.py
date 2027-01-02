@@ -189,10 +189,13 @@ class Household:
             {k: _status(v) for k, v in ref.items() if isinstance(k, str)},
         )
 
-    def saved(self) -> dict[str, Any]:
-        """A JSON snapshot of the household."""
+    def saved(self, t: float | None = None) -> dict[str, Any]:
+        """A JSON snapshot of the household, saved at ``t``. Without ``t`` the
+        time of the last step stands in."""
+        if t is None:
+            t = self._last_t if self._last_t is not None else self._saved_at
         out: dict[str, Any] = {
-            "saved_at": self._last_t if self._last_t is not None else self._saved_at,
+            "saved_at": t,
             "people": {pid: p.saved() for pid, p in self._people.items()},
             "by_hand": {
                 pid: {
@@ -265,11 +268,19 @@ class Household:
         if person is not None:
             person.set_home(t, at_home)
 
-    def set_sleep(self, t: float, person_id: str, sleeping: bool | None) -> None:
-        """Set whether a person's sleep signal is on."""
+    def set_sleep(
+        self,
+        t: float,
+        person_id: str,
+        sleeping: bool | None,
+        *,
+        has_signal: bool = True,
+    ) -> None:
+        """Set whether a person's sleep signal is on; ``has_signal`` False: the
+        person has none."""
         person = self._people.get(person_id)
         if person is not None:
-            person.set_sleep(t, sleeping)
+            person.set_sleep(t, sleeping, has_signal=has_signal)
 
     # -- presses --------------------------------------------------------
 
