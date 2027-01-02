@@ -17,6 +17,13 @@ and is not used. Places that existed before keep working.
 
 ### Added
 
+- **Sleep:** say per person how sleep is known: not at all, from a switch or
+  schedule you already have, or from signs (a bed, for example the phone
+  charging, and what speaks against it). Silly Walks then knows who is asleep
+  and when, with a switch *Asleep* per person that you can also press by hand,
+  and a moon in the person's room on the page. Only states are read, never a
+  position. The setup guide shows how to run it beside what you have now for
+  seven nights and switch over and back in one step; requires restart.
 - **Rooms:** a floor has rooms, each a name and one or more boxes, added and
   changed like a place. A sensor sees the rooms you choose in *Rooms it sees*:
   a sighting counts only in such a room or up to 0.5 m beside it. A room is

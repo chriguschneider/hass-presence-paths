@@ -735,3 +735,170 @@ The old automations are switched off, not deleted, so going back is one script,
 and every automation that reads `input_select.home_mode` stays as it is. If
 something else presses your old *leaving* button, let it press
 `button.home_leaving` too (see the wall button above).
+
+## 15. Sleep
+
+*Asleep* for a person (the states above) needs a sleep signal. Silly Walks can
+take it from an entity you already have or recognise it itself from signs.
+Nothing of this is on until you choose it per person, and it reads states of
+Home Assistant only, never a position. The exact rules are in
+[`docs/sleep.md`](sleep.md).
+
+### The three ways
+
+As an admin, open the page's *Setup* → *People*, choose the person and answer
+*How is sleep known?*:
+
+- **Not at all**: the person is never *asleep*.
+- **A switch or schedule**: one entity that is on while the person sleeps (a
+  `binary_sensor`, `input_boolean`, `switch` or `schedule`). Silly Walks follows
+  it.
+- **Signs**: Silly Walks decides from these settings:
+  - **Bed**: a `binary_sensor` or `input_boolean` that is on while the bed is
+    occupied, for example a place of Silly Walks.
+  - **Signs of their own**: up to 5 entities (`binary_sensor`, `input_boolean`,
+    `switch` or `schedule`) such as "the phone is charging". One that is on is
+    enough. A bed and at least one sign are needed; without them nothing is
+    saved.
+  - **Speaks against it**: up to 5 entities (the same kinds, and `light`) that
+    hold sleep back while one is on, for example the person's desk.
+  - **Their room**: the room that shows a moon while the person sleeps.
+
+Under *Setup* → *House* the four **Sleep times** apply to everybody. The defaults
+are *Night starts* 20:00, *Falling asleep until* 08:00, *Earliest wake-up* 05:30
+and *Everybody awake at* 12:00, in the home's local time. They must fit in this
+order: earliest wake-up, falling asleep until, everybody awake at, night starts;
+otherwise the page says so and does not save them.
+
+**The rules in plain words** (with signs):
+
+- Somebody falls asleep only in the night, when they are at home, the bed has
+  been occupied for 5 minutes, at least one sign is on and nothing speaks
+  against it. Without a sign nobody falls asleep, however long they lie there.
+  A bed that was off for less than 10 minutes still counts as occupied.
+- Somebody who was woken since the night began does not fall asleep again that
+  night by themselves.
+- Leaving home ends sleep at once.
+- In the first 45 minutes, somebody who gets up is awake again once every sign
+  has been off for 2 minutes or something speaking against it has been on for 2
+  minutes. They may fall asleep again at once.
+- After that, and before the earliest wake-up, nothing wakes anybody except
+  leaving home. From then on in the morning sleep ends when every sign has been
+  off for 2 minutes (if a sign was on during this sleep), when the bed has been
+  empty for 30 minutes, or when something speaking against it has been on for 2
+  minutes.
+- At *Everybody awake at* sleep ends, whatever the signs say.
+- A sleep set by hand, with the switch *Asleep*, is not undone by what was
+  already true at the press: a bed that was empty or a desk that was in use at
+  that moment does not wake the person; something that happens after it can.
+- A restart keeps what was known if it is not older than 12 hours.
+
+### Signs
+
+- **A phone that charges.** The companion app of Home Assistant has the sensor
+  *Is charging* (a `binary_sensor`). It is a fine sign for somebody who puts the
+  phone on the charger at night. Choose it under *Signs of their own*.
+- **A phone that reports a sleep confidence** (a number from 0 to 100) needs a
+  second sign: a *Threshold* helper (*Settings → Devices & services → Helpers →
+  Create helper → Threshold*) on that sensor, with *Upper limit* `47.5` and
+  *Hysteresis* `27.5`. It turns on above 75 and off below 20 and ignores a
+  value that wobbles in between. Choose the helper as a sign.
+- **Two people in one bed** each need a sign of their own: their own phone, not
+  the other's. The bed is shared; a sign they share would put both to sleep.
+
+### A schedule for a child
+
+For a child, whose bedtime you set yourself, use a `schedule` helper (*Helpers →
+Create helper → Schedule*) with the hours of sleep and choose it as the person's
+sleep entity under *A switch or schedule*. Locking somebody in bed at the end of
+the schedule is not part of this: that is an automation of your own.
+
+### The moon
+
+The room chosen as *Their room* looks occupied, shows a moon in place of the
+person and says *Asleep* on the page, as long as the person sleeps.
+
+### The entities
+
+| Entity | What it is |
+|---|---|
+| `switch.alex_asleep` | On while Alex is asleep, for a person whose sleep is known. Turning it on sets it by hand, and is refused for somebody who is away. |
+| `sensor.alex_status` | Is `asleep` with it; the attributes `reason` and `since` say why. |
+
+### Running beside an existing solution
+
+Silly Walks writes only its own entities and switches nothing of yours. Run it
+beside the solution you have now for **seven nights**, and put
+`switch.alex_asleep` and your old switch or helper in one history card. It is
+good when:
+
+- **none missed**: every night the old one says asleep, *Asleep* does too;
+- **nobody asleep who is not**: *Asleep* is never on when nobody sleeps;
+- **at most 10 minutes later**: *Asleep* comes on at most 10 minutes after the
+  old one.
+
+Explain every difference before you switch: is a sign missing, the bed too
+short, a time set differently? Change the settings until you trust it.
+
+### Switching over, and back, in one step
+
+Nothing below changes anything until you run a script. The ids are invented:
+`input_boolean.alex_asleep` is your old helper and `automation.alex_sleep_old` is
+the automation that fills it today.
+
+First an automation that copies `switch.alex_asleep` to the old helper. It reacts
+only to *on* and *off*, so *unknown* and *unavailable* are ignored, and it is
+**off at first**: switch it off in the UI right after you add it.
+
+```yaml
+automation:
+  - id: alex_sleep_from_silly_walks
+    alias: alex_sleep_from_silly_walks
+    triggers:
+      - trigger: state
+        entity_id: switch.alex_asleep
+        to:
+          - "on"
+          - "off"
+    actions:
+      - action: "input_boolean.turn_{{ states('switch.alex_asleep') }}"
+        target:
+          entity_id: input_boolean.alex_asleep
+```
+
+Then one script to switch over and one to go back:
+
+```yaml
+script:
+  alex_sleep_to_silly_walks:
+    alias: Alex sleep from Silly Walks
+    sequence:
+      - action: automation.turn_off
+        target:
+          entity_id: automation.alex_sleep_old
+      - action: automation.turn_on
+        target:
+          entity_id: automation.alex_sleep_from_silly_walks
+      # Copy the state of now once, without waiting for a change; unknown is ignored.
+      - condition: state
+        entity_id: switch.alex_asleep
+        state:
+          - "on"
+          - "off"
+      - action: "input_boolean.turn_{{ states('switch.alex_asleep') }}"
+        target:
+          entity_id: input_boolean.alex_asleep
+
+  alex_sleep_back_to_old:
+    alias: Alex sleep back to the old automation
+    sequence:
+      - action: automation.turn_off
+        target:
+          entity_id: automation.alex_sleep_from_silly_walks
+      - action: automation.turn_on
+        target:
+          entity_id: automation.alex_sleep_old
+```
+
+The old automations are switched off, not deleted, so going back is one script,
+and everything that reads `input_boolean.alex_asleep` stays as it is.
