@@ -30,6 +30,8 @@ export const TEXTS = {
 };
 
 const always = () => true;
+/** A user who is switched off (ADR-0015) sees Today with a sentence, and no other tab. */
+const allowed = (context) => context.overview?.denied !== true;
 
 /** The name of a tab with its number, for screen readers: the mark itself is hidden. */
 export function countLabel(label, count, hass) {
@@ -58,20 +60,20 @@ export const TABS = [
     label: (hass) => textsOf(TEXTS, hass).plan,
     icon: () => symbol('plan'),
     create: () => plan.create(),
-    visible: (context) => (context.overview?.floors ?? []).some(hasPlan),
+    visible: (context) => allowed(context) && (context.overview?.floors ?? []).some(hasPlan),
   },
   {
     id: 'people',
     label: (hass) => textsOf(TEXTS, hass).people,
     icon: () => symbol('people'),
     create: () => people.create(),
-    visible: people.visible,
+    visible: (context) => allowed(context) && people.visible(context),
   },
   {
     id: 'setup',
     label: (hass) => textsOf(TEXTS, hass).setup,
     icon: () => symbol('setup'),
     create: () => setup.create(),
-    visible: (context) => context.hass?.user?.is_admin === true,
+    visible: (context) => allowed(context) && context.hass?.user?.is_admin === true,
   },
 ];

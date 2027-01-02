@@ -46,7 +46,8 @@ function open(hass, overview = FLAT) {
 
 const $ = (tab, selector) => tab.node.querySelector(selector);
 const status = (tab) => $(tab, '[role="status"]');
-const radio = (tab, index) => tab.node.querySelectorAll('input[type="radio"]')[index];
+/** The commands that change something: the row in This page only asks who is switched off. */
+const saves = (hass) => hass.callWS.mock.calls.filter(([message]) => message.type !== 'silly_walks/viewers');
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
@@ -185,14 +186,10 @@ describe('this page', () => {
   it('shows what Home Assistant stored', () => {
     const tab = open(hassOf({ panel: panelOf({ require_admin: false, show_in_sidebar: false }) }));
     expect($(tab, 'input[role="switch"]').checked).toBe(false);
-    expect(radio(tab, 0).checked).toBe(false);
-    expect(radio(tab, 1).checked).toBe(true);
-    const group = $(tab, 'fieldset');
-    expect(group.querySelectorAll('input[type="radio"]').length).toBe(2);
-    expect(group.textContent).toContain('Admins');
-    expect(group.textContent).toContain('Everybody');
+    expect(tab.node.querySelector('input[type="radio"]')).toBeNull();
+    expect(tab.node.querySelector('fieldset')).toBeNull();
     expect(tab.node.textContent).toContain('Show in the sidebar');
-    expect(tab.node.textContent).toContain('Who sees this page');
+    expect(tab.node.textContent).toContain('Who sees the page');
   });
 
   it('sends the sidebar change and nothing else', async () => {
@@ -201,42 +198,25 @@ describe('this page', () => {
     const toggle = $(tab, 'input[role="switch"]');
     toggle.checked = false;
     toggle.dispatchEvent(new Event('change'));
-    expect(hass.callWS).toHaveBeenCalledTimes(1);
-    expect(hass.callWS).toHaveBeenCalledWith({
-      type: 'frontend/update_panel',
-      url_path: 'silly_walks',
-      show_in_sidebar: false,
-    });
+    expect(saves(hass)).toEqual([[{ type: 'frontend/update_panel', url_path: 'silly_walks', show_in_sidebar: false }]]);
   });
 
-  it('sends the change of who sees it and nothing else', () => {
-    const hass = hassOf();
-    const tab = open(hass);
-    radio(tab, 1).checked = true;
-    radio(tab, 1).dispatchEvent(new Event('change'));
-    expect(hass.callWS).toHaveBeenCalledWith({
-      type: 'frontend/update_panel',
-      url_path: 'silly_walks',
-      require_admin: false,
-    });
-  });
-
-  it('says Saving with both controls disabled, then Saved', async () => {
+  it('says Saving with the switch disabled, then Saved', async () => {
     let done;
     const hass = hassOf({ callWS: vi.fn(() => new Promise((resolve) => (done = resolve))) });
     const tab = open(hass);
-    radio(tab, 1).checked = true;
-    radio(tab, 1).dispatchEvent(new Event('change'));
+    const toggle = $(tab, 'input[role="switch"]');
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
     expect(status(tab).textContent).toBe('Saving');
-    expect($(tab, 'input[role="switch"]').disabled).toBe(true);
-    expect(radio(tab, 0).disabled && radio(tab, 1).disabled).toBe(true);
+    expect(toggle.disabled).toBe(true);
     done();
     await flush();
     expect(status(tab).textContent).toBe('Saved');
     expect(status(tab).querySelector('svg')).not.toBeNull();
-    expect($(tab, 'input[role="switch"]').disabled).toBe(false);
+    expect(toggle.disabled).toBe(false);
     // The chosen value stays until Home Assistant sends the panels.
-    expect(radio(tab, 1).checked).toBe(true);
+    expect(toggle.checked).toBe(false);
   });
 
   it('shows Saved again in an element made within 10 s, and not after', async () => {
@@ -274,21 +254,20 @@ describe('this page', () => {
     tab.stop();
     const next = open(hass);
     expect(status(next).textContent).toBe('Saved');
-    radio(next, 1).checked = true;
-    radio(next, 1).dispatchEvent(new Event('change'));
+    $(next, 'input[role="switch"]').checked = true;
+    $(next, 'input[role="switch"]').dispatchEvent(new Event('change'));
     expect(status(next).textContent).toBe('Saving');
   });
 
   it('goes back to the old value and says why when Home Assistant refuses', async () => {
     const hass = hassOf({ callWS: vi.fn(() => Promise.reject({ code: 'unauthorized', message: 'Unauthorized' })) });
     const tab = open(hass);
-    radio(tab, 1).checked = true;
-    radio(tab, 1).dispatchEvent(new Event('change'));
+    $(tab, 'input[role="switch"]').checked = false;
+    $(tab, 'input[role="switch"]').dispatchEvent(new Event('change'));
     await flush();
     expect(status(tab).textContent).toBe('Not saved. Unauthorized');
     expect(status(tab).querySelector('svg')).not.toBeNull();
-    expect(radio(tab, 0).checked).toBe(true);
-    expect(radio(tab, 1).checked).toBe(false);
+    expect($(tab, 'input[role="switch"]').checked).toBe(true);
     expect($(tab, 'input[role="switch"]').disabled).toBe(false);
   });
 
@@ -318,27 +297,25 @@ describe('this page', () => {
   it('takes a value the panels now have, and speaks German', async () => {
     const hass = hassOf({ language: 'de' });
     const tab = open(hass);
-    radio(tab, 1).checked = true;
-    radio(tab, 1).dispatchEvent(new Event('change'));
+    $(tab, 'input[role="switch"]').checked = false;
+    $(tab, 'input[role="switch"]').dispatchEvent(new Event('change'));
     expect(status(tab).textContent).toBe('Speichert');
     await flush();
     expect(status(tab).textContent).toBe('Gespeichert');
     tab.update({
-      hass: { ...hass, panels: { silly_walks: panelOf({ require_admin: false }) } },
+      hass: { ...hass, panels: { silly_walks: panelOf({ show_in_sidebar: false }) } },
       overview: FLAT,
       data: null,
       path: [],
       narrow: false,
     });
-    expect(radio(tab, 1).checked).toBe(true);
-    expect(tab.node.textContent).toContain('Wer sieht diese Seite');
-    expect(tab.node.textContent).toContain('Alle');
+    expect($(tab, 'input[role="switch"]').checked).toBe(false);
+    expect(tab.node.textContent).toContain('Wer die Seite sieht');
   });
 
   it('works without the panel in hass.panels, with the controls off', () => {
     const tab = open(hassOf({ panel: null }));
     expect($(tab, 'input[role="switch"]').disabled).toBe(true);
-    expect(radio(tab, 0).disabled).toBe(true);
   });
 });
 
