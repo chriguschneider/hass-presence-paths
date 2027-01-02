@@ -15,6 +15,19 @@ leaves them out with a repair. The rooms a sensor sees are ignored, so every
 sensor counts everywhere again. The file of the heat map stays in `.storage`
 and is not used. Places that existed before keep working.
 
+### Changed
+
+- **Setup and who sees the page:** the page has a tab *Setup* for admins, as an
+  overview or *Step by step* (rooms, people, house, picture, who sees), and
+  lists floors and their pictures. Floors with a plan, their sensors and places
+  are still changed in Home Assistant's forms. The choice *Admins / Everybody*
+  is replaced by a switch per user: everybody is on at the start, admins always,
+  and a user who should not see the page **must be switched off** under *Setup*
+  (if you had chosen *Admins*, only admins see it until your first change
+  there). Who is switched off gets nothing from Silly Walks, also not the card
+  and its picture; a wall tablet that shows the card stays switched on. The
+  entities stay readable as before; requires restart.
+
 ### Added
 
 - **Sleep:** say per person how sleep is known: not at all, from a switch or

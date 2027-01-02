@@ -167,7 +167,8 @@ is 0.
 ## The page and the card
 
 **Silly Walks** in the sidebar shows all floors, what needs you and each
-plan; admins see it first, and [can change that](docs/setup.md#11-the-page).
+plan. Admins choose [per person](docs/setup.md#11-the-page)
+who sees it.
 Every area is a room there; admins choose its
 [signals](docs/setup.md#12-rooms-without-a-presence-sensor).
 The card shows a floor live: add a card, pick **Silly Walks**.
