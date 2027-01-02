@@ -103,7 +103,7 @@ function createVisitorsBox() {
 }
 
 export function create() {
-  const node = element('div', 'content');
+  const node = element('div', 'content people-tab');
   const waiting = createBlocker();
   const heading = element('p', 'small wide');
   const visitors = createVisitorsBox();

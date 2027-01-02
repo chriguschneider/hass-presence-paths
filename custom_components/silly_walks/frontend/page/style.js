@@ -172,11 +172,11 @@ a.box { display: block; color: inherit; text-decoration: none; }
 
 /* ---------- People: the list and the page of a person ---------- */
 
-.content > .box.third > .row .text > * { display: block; overflow-wrap: anywhere; }
-.content > .box.third > .row > .value { flex: none; }
-.content > .box.third > p.small { margin: var(--s1) 0 0; overflow-wrap: anywhere; }
-.content > .box.wide > .row .text > * { display: block; overflow-wrap: anywhere; }
-.content > .box.wide > p.small { margin: var(--s2) 0 0; }
+.people-tab > .box.third > .row .text > * { display: block; overflow-wrap: anywhere; }
+.people-tab > .box.third > .row > .value { flex: none; }
+.people-tab > .box.third > p.small { margin: var(--s1) 0 0; overflow-wrap: anywhere; }
+.people-tab > .box.wide > .row .text > * { display: block; overflow-wrap: anywhere; }
+.people-tab > .box.wide > p.small { margin: var(--s2) 0 0; }
 
 /* ---------- Picture of the floor: the two points you know ---------- */
 
