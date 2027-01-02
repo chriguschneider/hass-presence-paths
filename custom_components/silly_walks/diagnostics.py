@@ -36,9 +36,12 @@ from homeassistant.core import HomeAssistant
 
 from .const import (
     CONF_AREA,
+    CONF_AWAY_MINUTES,
     CONF_BOX,
     CONF_BOXES,
+    CONF_CAN_STAY_BEHIND,
     CONF_CAPACITY,
+    CONF_COLOR,
     CONF_DOOR,
     CONF_DX,
     CONF_DY,
@@ -56,11 +59,13 @@ from .const import (
     CONF_KIND,
     CONF_OUTDOOR_AREAS,
     CONF_PEOPLE,
+    CONF_PERSON,
     CONF_PLAIN,
     CONF_RELEASE_DELAY_S,
     CONF_ROOMS,
     CONF_SENSORS,
     CONF_SIGNALS,
+    CONF_SLEEP_ENTITY,
     CONF_WITNESSES,
     CONF_X,
     CONF_X_FROM,
@@ -68,10 +73,12 @@ from .const import (
     CONF_Y,
     CONF_Y_FROM,
     CONF_Y_TO,
+    SUBENTRY_PERSON,
     SUBENTRY_PLACE,
     SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     VERSION,
+    is_household_entry,
     is_rooms_entry,
 )
 from .coordinator import IntegrationConfigEntry
@@ -232,9 +239,54 @@ def _rooms_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
             "subentries": dict(sorted(subentries.items())),
             # Per room the domains, roles and minutes of its signals, and its
             # state; no name, area or entity id.
-            "rooms": (
-                rooms.diagnostics() if isinstance(rooms, SignalRooms) else None
+            "rooms": (rooms.diagnostics() if isinstance(rooms, SignalRooms) else None),
+            "unlisted_keys": sorted(set(unlisted)),
+        },
+        TO_REDACT,
+    )
+
+
+# The "Household" entry (ADR-0010): numbers and domains only. No name, entity
+# id or title of a person, and no state or time.
+HOUSEHOLD_RULES: Rules = {
+    CONF_ENTRY_TYPE: _keep,
+    CONF_AWAY_MINUTES: _keep,
+}
+# The data of a person is never shown as stored: only how many people there
+# are, how many can stay behind and the domain of each sleep switch.
+PERSON_KEYS = (CONF_PERSON, CONF_COLOR, CONF_CAN_STAY_BEHIND, CONF_SLEEP_ENTITY)
+
+
+def _household_diagnostics(entry: IntegrationConfigEntry) -> dict[str, Any]:
+    unlisted: list[str] = []
+    people = [
+        subentry
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_PERSON
+    ]
+    unlisted.extend(
+        f"subentry type {subentry.subentry_type}"
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type != SUBENTRY_PERSON
+    )
+    unlisted.extend(f"options.{key}" for key in entry.options)
+    return async_redact_data(
+        {
+            "version": VERSION,
+            "entry": {
+                "title": "household",
+                "data": _apply(HOUSEHOLD_RULES, entry.data, unlisted),
+                "options": {key: REDACTED for key in entry.options},
+            },
+            "people": len(people),
+            "can_stay_behind": sum(
+                1 for person in people if person.data.get(CONF_CAN_STAY_BEHIND)
             ),
+            "sleep_domains": [
+                _domain(person.data[CONF_SLEEP_ENTITY])
+                for person in people
+                if person.data.get(CONF_SLEEP_ENTITY)
+            ],
             "unlisted_keys": sorted(set(unlisted)),
         },
         TO_REDACT,
@@ -245,6 +297,8 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
+    if is_household_entry(entry):
+        return _household_diagnostics(entry)
     if is_rooms_entry(entry):
         return _rooms_diagnostics(entry)
     coordinator = entry.runtime_data.coordinator

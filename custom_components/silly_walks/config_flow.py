@@ -47,9 +47,11 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    AWAY_MINUTES_DEFAULT,
     BOX_FIELDS,
     CAPACITY_MAX,
     CONF_ADVANCED,
+    CONF_AWAY_MINUTES,
     CONF_BOX,
     CONF_BOXES,
     CONF_CAPACITY,
@@ -79,7 +81,10 @@ from .const import (
     CONF_Y_FROM,
     CONF_Y_TO,
     DOMAIN,
+    ENTRY_HOUSEHOLD,
     ENTRY_ROOMS,
+    HOUSEHOLD_TITLE,
+    HOUSEHOLD_UNIQUE_ID,
     PLACE_KIND_DEFAULTS,
     ROOMS_TITLE,
     ROOMS_UNIQUE_ID,
@@ -87,7 +92,7 @@ from .const import (
     SUBENTRY_ROOM,
     SUBENTRY_SENSOR,
     WITNESS_DOMAINS,
-    is_rooms_entry,
+    is_floor_entry,
 )
 from .model import (
     Room,
@@ -200,6 +205,7 @@ def _sensor_taken(hass: HomeAssistant, device_id: str) -> bool:
 
 
 _ROOMS_LOCK = f"{DOMAIN}_rooms_lock"
+_HOUSEHOLD_LOCK = f"{DOMAIN}_household_lock"
 
 
 async def async_ensure_rooms_entry(hass: HomeAssistant) -> ConfigEntry:
@@ -225,6 +231,28 @@ async def async_ensure_rooms_entry(hass: HomeAssistant) -> ConfigEntry:
         return entry
 
 
+async def async_ensure_household_entry(hass: HomeAssistant) -> ConfigEntry:
+    """The "Household" entry, created by the first call (ADR-0010); the page
+    uses it. The lock works as for the "Rooms" entry."""
+    lock: asyncio.Lock = hass.data.setdefault(_HOUSEHOLD_LOCK, asyncio.Lock())
+    async with lock:
+        entry = hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, HOUSEHOLD_UNIQUE_ID
+        )
+        if entry is None:
+            await hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={"source": SOURCE_SYSTEM},
+                data={CONF_ENTRY_TYPE: ENTRY_HOUSEHOLD},
+            )
+            entry = hass.config_entries.async_entry_for_domain_unique_id(
+                DOMAIN, HOUSEHOLD_UNIQUE_ID
+            )
+        if entry is None:
+            raise RuntimeError("the Household entry could not be created")
+        return entry
+
+
 class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     """Create a floor, and change its optional parts later."""
 
@@ -239,8 +267,9 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        if is_rooms_entry(config_entry):
-            # Rooms from signals have no forms; the page sets them up (ADR-0012).
+        if not is_floor_entry(config_entry):
+            # Rooms from signals (ADR-0012) and people (ADR-0010) have no
+            # forms; the page sets them up.
             return {}
         # Home Assistant shows the buttons in this order (ADR-0008).
         return {
@@ -252,24 +281,53 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Ask what to add while there is no household, else go to the floor."""
+        if self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, HOUSEHOLD_UNIQUE_ID
+        ):
+            return await self.async_step_floor()
+        return self.async_show_menu(step_id="user", menu_options=["floor", "household"])
+
+    async def async_step_household(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create the one "Household" entry (ADR-0010)."""
+        await self.async_set_unique_id(HOUSEHOLD_UNIQUE_ID)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=HOUSEHOLD_TITLE,
+            data={
+                CONF_ENTRY_TYPE: ENTRY_HOUSEHOLD,
+                CONF_AWAY_MINUTES: AWAY_MINUTES_DEFAULT,
+            },
+        )
+
+    async def async_step_floor(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
             # The title, not data["name"]: a floor renamed in Home Assistant
             # keeps its old name in data.
             name = user_input[CONF_NAME]
             if any(
-                entry.title == name and not is_rooms_entry(entry)
+                entry.title == name and is_floor_entry(entry)
                 for entry in self._async_current_entries()
             ):
                 return self.async_abort(reason="already_configured")
             return self.async_create_entry(title=name, data=user_input)
         return self.async_show_form(
-            step_id="user", data_schema=vol.Schema({vol.Required(CONF_NAME): str})
+            step_id="floor", data_schema=vol.Schema({vol.Required(CONF_NAME): str})
         )
 
     async def async_step_system(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Create the one "Rooms" entry; only code starts this (ADR-0012)."""
+        """Create the one "Rooms" or "Household" entry; only code starts this.
+
+        The data tell which (ADR-0012, ADR-0010); none means "Rooms".
+        """
+        if user_input and user_input.get(CONF_ENTRY_TYPE) == ENTRY_HOUSEHOLD:
+            return await self.async_step_household()
         await self.async_set_unique_id(ROOMS_UNIQUE_ID)
         if self.hass.config_entries.async_entry_for_domain_unique_id(
             DOMAIN, ROOMS_UNIQUE_ID
@@ -283,7 +341,7 @@ class IntegrationConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
-        if is_rooms_entry(entry):
+        if not is_floor_entry(entry):
             return self.async_abort(reason="nothing_to_configure")
         errors: dict[str, str] = {}
         if user_input is not None:

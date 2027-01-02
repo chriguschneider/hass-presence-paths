@@ -244,10 +244,18 @@ async def test_unknown_entry_rooms_entry_and_kind(
 ) -> None:
     rooms = MockConfigEntry(domain=DOMAIN, data={CONF_ENTRY_TYPE: ENTRY_ROOMS})
     rooms.add_to_hass(hass)
+    household = MockConfigEntry(domain=DOMAIN, data={CONF_ENTRY_TYPE: "household"})
+    household.add_to_hass(hass)
     other = MockConfigEntry(domain="other_domain")
     other.add_to_hass(hass)
     client = await hass_client()
-    for entry_id in ("nope", "../../secrets", rooms.entry_id, other.entry_id):
+    for entry_id in (
+        "nope",
+        "../../secrets",
+        rooms.entry_id,
+        household.entry_id,
+        other.entry_id,
+    ):
         assert (await client.post(_url(entry_id, "day"), data=png(8, 4))).status == 404
         assert (await client.get(_url(entry_id, "day"))).status == 404
         assert (await client.delete(_url(entry_id))).status == 404

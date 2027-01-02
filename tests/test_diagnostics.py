@@ -386,6 +386,8 @@ def test_every_stored_key_has_a_rule() -> None:
         *diagnostics.ROOM_RULES,
         *diagnostics.ROOMS_RULES,
         *diagnostics.SIGNAL_ROOM_KEYS,
+        *diagnostics.HOUSEHOLD_RULES,
+        *diagnostics.PERSON_KEYS,
     }
     missing = set(constants) - ruled - not_stored
     assert not missing, f"no diagnostics rule for {sorted(missing)}"

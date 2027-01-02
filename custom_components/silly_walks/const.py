@@ -34,6 +34,42 @@ def is_rooms_entry(entry: ConfigEntry) -> bool:
     return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_ROOMS
 
 
+# The "Household" entry (ADR-0010): the people of the home, one subentry each.
+ENTRY_HOUSEHOLD = "household"
+HOUSEHOLD_UNIQUE_ID = "silly_walks_household"
+HOUSEHOLD_TITLE = "Household"
+SUBENTRY_PERSON = "person"
+CONF_PERSON = "person"  # the `person.*` entity id
+CONF_COLOR = "color"
+CONF_CAN_STAY_BEHIND = "can_stay_behind"
+CONF_SLEEP_ENTITY = "sleep_entity"
+CONF_AWAY_MINUTES = "away_minutes"
+AWAY_MINUTES_DEFAULT = 5
+AWAY_MINUTES_MAX = 60
+PERSON_COLORS = (
+    "#c2185b",
+    "#c62828",
+    "#d84315",
+    "#b26a00",
+    "#2e7d32",
+    "#00796b",
+    "#1565c0",
+    "#5e4bb5",
+    "#6d4c41",
+    "#546e7a",
+)
+
+
+def is_household_entry(entry: ConfigEntry) -> bool:
+    """Whether `entry` is the "Household" entry, not a floor."""
+    return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_HOUSEHOLD
+
+
+def is_floor_entry(entry: ConfigEntry) -> bool:
+    """Whether `entry` is a floor: neither "Rooms" nor "Household"."""
+    return not is_rooms_entry(entry) and not is_household_entry(entry)
+
+
 # Subentries of a floor (ADR-0005).
 SUBENTRY_SENSOR = "sensor"
 SUBENTRY_PLACE = "place"

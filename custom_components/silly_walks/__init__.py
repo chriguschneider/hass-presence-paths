@@ -15,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from . import page, pictures
-from .const import CONF_HEAT_MAP, DOMAIN, is_rooms_entry
+from .const import CONF_HEAT_MAP, DOMAIN, is_household_entry, is_rooms_entry
 from .coordinator import (
     HEAT_MAP_STORAGE_VERSION,
     STORAGE_VERSION,
@@ -66,6 +66,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IntegrationConfigEntry) 
     """Set up Silly Walks from a config entry."""
     if is_rooms_entry(entry):
         return await _async_setup_rooms_entry(hass, entry)
+    if is_household_entry(entry):
+        return await _async_setup_household_entry(hass, entry)
     # First, so the card and the page can say what is wrong when the setup
     # fails. async_on_unload also runs when setup is retried. The page is not
     # released at unload (see page.async_remove_page).
@@ -126,6 +128,9 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: IntegrationConfigEntry
 ) -> bool:
     """Unload a config entry; stop every task and connection."""
+    if is_household_entry(entry):
+        # Nothing runs yet; the page stays (see page.async_remove_page).
+        return True
     if is_rooms_entry(entry):
         # The page stays (see page.async_remove_page).
         unloaded = await hass.config_entries.async_unload_platforms(
@@ -153,6 +158,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     last = not hass.config_entries.async_entries(DOMAIN)
     if last:
         page.async_remove_page(hass)
+    if is_household_entry(entry):
+        if last:
+            await pictures.async_remove_empty_folders(hass)
+        return
     if is_rooms_entry(entry):
         _async_delete_issues(hass, entry, keep=set())
         await rooms_store(hass, entry).async_remove()
@@ -180,6 +189,18 @@ async def _async_setup_rooms_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
         await rooms.async_stop()
         raise
     return True
+
+
+async def _async_setup_household_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """The "Household" entry (ADR-0010): the page, no card, no platforms. It
+    does nothing yet; its changes never reload anything."""
+    await page.async_register_page(hass)
+    entry.async_on_unload(entry.add_update_listener(_async_household_changed))
+    return True
+
+
+async def _async_household_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Never a reload, neither of the entry nor of a floor."""
 
 
 async def _async_rooms_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:

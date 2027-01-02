@@ -61,7 +61,7 @@ from .const import (
     DOMAIN,
     ROOMS_UNIQUE_ID,
     VERSION,
-    is_rooms_entry,
+    is_floor_entry,
 )
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
 from .pictures import overview_picture
@@ -111,7 +111,7 @@ def floor_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     return [
         entry
         for entry in hass.config_entries.async_entries(DOMAIN, include_disabled=False)
-        if not is_rooms_entry(entry)
+        if is_floor_entry(entry)
     ]
 
 
