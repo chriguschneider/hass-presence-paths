@@ -146,7 +146,7 @@ export function createRow() {
 }
 
 /**
- * The sub page. Same interface as `setup-areas.js`: `nodes` are the boxes
+ * The sub page. Same interface as `setup-floors.js`: `nodes` are the boxes
  * directly in the tab's .content, `onNodes` tells when they change.
  */
 export function create(onNodes = () => {}, { bare = false } = {}) {

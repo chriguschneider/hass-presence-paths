@@ -1,4 +1,4 @@
-// Setup > "Picture of the floor", admins only (ADR-0013): the rows in Setup, the
+// Setup > "Picture of the floor", admins only (ADR-0013): the
 // sub page `setup/picture/<floor>` where the day and the night picture are
 // chosen and removed, and the preparing of a file in the browser. A file is
 // drawn through an <img> (where no script of an SVG runs) into a canvas and sent
@@ -204,45 +204,7 @@ function reasonOf(error) {
 }
 
 /**
- * The rows in Setup: one per floor with a plan. `{ nodes, update(context) }`;
- * `nodes` is empty for anybody but an admin and before the first message.
- */
-export function createRows() {
-  const rows = new Map();
-  const result = { nodes: [], update };
-  function update(context) {
-    const texts = textsOf(TEXTS, context.hass);
-    const floors = context.hass?.user?.is_admin === false ? [] : (context.overview?.floors ?? []).filter(hasPlan);
-    const seen = new Set();
-    for (const floor of floors) {
-      seen.add(floor.id);
-      if (!rows.has(floor.id)) {
-        const link = element('a', 'row');
-        const round = element('span', 'round');
-        round.appendChild(symbol('plan'));
-        const text = element('span', 'text');
-        const title = element('strong');
-        const detail = element('span', 'small');
-        text.append(title, detail);
-        const arrow = element('span', 'arrow');
-        arrow.appendChild(symbol('arrow'));
-        link.append(round, text, arrow);
-        rows.set(floor.id, { link, title, detail });
-      }
-      const row = rows.get(floor.id);
-      const href = `${context.prefix || DEFAULT_PREFIX}/setup/picture/${encodeURIComponent(floor.id)}`;
-      if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
-      setText(row.title, texts.row);
-      setText(row.detail, `${floor.name} · ${texts[pictureState(floor.picture)]}`);
-    }
-    for (const id of [...rows.keys()]) if (!seen.has(id)) rows.delete(id);
-    result.nodes = floors.map((floor) => rows.get(floor.id).link);
-  }
-  return result;
-}
-
-/**
- * The sub page. Same interface as `setup-areas.js`: `nodes` are the boxes
+ * The sub page. Same interface as `setup-floors.js`: `nodes` are the boxes
  * directly in the tab's .content, `onNodes` tells when they change.
  * `options.prepare` replaces `prepareFile` in tests.
  */
@@ -507,7 +469,7 @@ export function create(onNodes = () => {}, options = {}) {
     const texts = textsOf(TEXTS, context.hass);
     const floor = (context.overview?.floors ?? []).find((one) => one.id === floorId && hasPlan(one));
     setText(heading, texts.title.replace('{floor}', floor?.name ?? ''));
-    arrow.setAttribute('href', `${context.prefix || DEFAULT_PREFIX}/setup`);
+    arrow.setAttribute('href', `${context.prefix || DEFAULT_PREFIX}/setup/floors${floorId ? `/${encodeURIComponent(floorId)}` : ''}`);
     arrow.setAttribute('aria-label', texts.back);
 
     let shown;

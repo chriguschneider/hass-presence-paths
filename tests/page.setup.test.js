@@ -59,7 +59,7 @@ describe('areas', () => {
   const withSensor = (id) => room(id, false, { sensors: ['s'] });
   const bare = (id, extra = {}) => room(id, false, { sensors: [], signals: [], ...extra });
 
-  it('has Rooms and Floors and plan with their counts and the picture rows after them', () => {
+  it('has Rooms and Floors and plan with their counts and the way to the list of floors', () => {
     const tab = open(
       hassOf(),
       overviewOf(
@@ -68,15 +68,15 @@ describe('areas', () => {
       ),
     );
     expect($(tab, 'h2').textContent).toBe('Areas');
-    const [roomsRow, floorsRow, pictureRow] = rows(tab);
+    const [roomsRow, floorsRow] = rows(tab);
+    expect(rows(tab)).toHaveLength(2);
     expect(roomsRow.getAttribute('href')).toBe('/silly_walks/setup/rooms');
     expect(roomsRow.querySelector('strong').textContent).toBe('Rooms');
     expect(roomsRow.querySelector('svg')).not.toBeNull();
     expect(second(tab, 0)).toBe('4 rooms, 2 with detectors');
-    expect(floorsRow.getAttribute('href')).toBe('/config/integrations/integration/silly_walks');
+    expect(floorsRow.getAttribute('href')).toBe('/silly_walks/setup/floors');
     expect(floorsRow.querySelector('strong').textContent).toBe('Floors and plan');
     expect(second(tab, 1)).toBe('2 floors, 1 with a plan');
-    expect(pictureRow.textContent).toContain('Picture of the floor');
   });
 
   it('says one for one, and leaves out a part with 0', () => {
