@@ -379,6 +379,28 @@
       },
       "visitors": {
         "name": "Besuch"
+      },
+      "asleep": {
+        "name": "Schläft",
+        "state_attributes": {
+          "since": {
+            "name": "Seit"
+          },
+          "sleep_reason": {
+            "name": "Grund",
+            "state": {
+              "signs": "Zeichen",
+              "by_hand": "Von Hand",
+              "left": "Haus verlassen",
+              "got_up": "Wieder aufgestanden",
+              "signs_off": "Zeichen aus",
+              "bed_empty": "Bett leer",
+              "against": "Etwas spricht dagegen",
+              "latest": "Späteste Zeit",
+              "none": "Keine"
+            }
+          }
+        }
       }
     }
   },
@@ -439,6 +461,9 @@
     }
   },
   "exceptions": {
+    "away_cannot_sleep": {
+      "message": "Wer weg ist, kann nicht schlafen."
+    },
     "unknown_floor": {
       "message": "Das ist kein Stockwerk von Silly Walks."
     },

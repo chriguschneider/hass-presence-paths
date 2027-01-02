@@ -379,6 +379,28 @@
       },
       "visitors": {
         "name": "Visitors"
+      },
+      "asleep": {
+        "name": "Asleep",
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          },
+          "sleep_reason": {
+            "name": "Reason",
+            "state": {
+              "signs": "Signs",
+              "by_hand": "By hand",
+              "left": "Left home",
+              "got_up": "Got up again",
+              "signs_off": "Signs off",
+              "bed_empty": "Bed empty",
+              "against": "Something speaks against it",
+              "latest": "Latest time",
+              "none": "None"
+            }
+          }
+        }
       }
     }
   },
@@ -439,6 +461,9 @@
     }
   },
   "exceptions": {
+    "away_cannot_sleep": {
+      "message": "Somebody who is away cannot be asleep."
+    },
     "unknown_floor": {
       "message": "This is not a floor of Silly Walks."
     },

@@ -16,6 +16,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
@@ -25,19 +26,27 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.silly_walks.const import (
     CONF_AWAY_MINUTES,
+    CONF_BED_ENTITY,
     CONF_CAN_STAY_BEHIND,
     CONF_COLOR,
     CONF_ENTRY_TYPE,
     CONF_PERSON,
+    CONF_SLEEP_ENTITY,
+    CONF_SLEEP_MODE,
+    CONF_SLEEP_SIGNS,
     DOMAIN,
     ENTRY_HOUSEHOLD,
     HOUSEHOLD_TITLE,
     HOUSEHOLD_UNIQUE_ID,
     PERSON_COLORS,
+    SLEEP_ENTITY,
+    SLEEP_NONE,
+    SLEEP_SIGNS,
     SUBENTRY_PERSON,
 )
 from custom_components.silly_walks.household.home import HomeReason
 from custom_components.silly_walks.household.person import PersonReason
+from custom_components.silly_walks.sleep.rule import SleepReason
 
 COMPONENT = Path(__file__).parents[1] / "custom_components" / "silly_walks"
 
@@ -297,3 +306,146 @@ def test_every_status_is_translated(path: Path) -> None:
     }
     device = json.loads(path.read_text(encoding="utf-8"))["device"]
     assert device["home"]["name"].strip()
+
+
+# --- the switch Asleep (ADR-0014, #306) ----------------------------------------
+
+ALEX_ASLEEP = "switch.alex_asleep"
+ALEX_SLEEP = "input_boolean.alex_sleeping"
+ALEX_BED = "binary_sensor.alex_bed"
+ALEX_PHONE = "binary_sensor.alex_phone_charging"
+
+
+def _sleeper(entity_id: str, title: str, mode: str) -> dict[str, Any]:
+    person = _person(entity_id, title)
+    person["data"][CONF_SLEEP_MODE] = mode
+    if mode == SLEEP_ENTITY:
+        person["data"][CONF_SLEEP_ENTITY] = ALEX_SLEEP
+    if mode == SLEEP_SIGNS:
+        person["data"][CONF_BED_ENTITY] = ALEX_BED
+        person["data"][CONF_SLEEP_SIGNS] = [ALEX_PHONE]
+    return person
+
+
+async def _switch(hass: HomeAssistant, service: str) -> None:
+    await hass.services.async_call(
+        "switch", service, {"entity_id": ALEX_ASLEEP}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+async def test_asleep_switch_follows_a_sleep_entity_both_ways(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set(ALEX, "home")
+    hass.states.async_set(ALEX_SLEEP, "off")
+    entry = await _start(hass, _sleeper(ALEX, "Alex", SLEEP_ENTITY))
+    pid = next(iter(entry.subentries))
+
+    assert er.async_get(hass).async_get(ALEX_ASLEEP).unique_id == f"{pid}_asleep"
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+
+    hass.states.async_set(ALEX_SLEEP, "on")
+    await hass.async_block_till_done()
+    assert _state(hass, ALEX_ASLEEP) == STATE_ON
+    assert _state(hass, ALEX_STATUS) == "asleep"
+    attributes = hass.states.get(ALEX_ASLEEP).attributes
+    assert attributes["since"] is not None
+    assert "sleep_reason" not in attributes
+
+    # Off by hand while the entity still says on: home wins until it changes.
+    await _switch(hass, "turn_off")
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+    assert _state(hass, ALEX_STATUS) == "home"
+    # Off while not asleep does nothing.
+    await _switch(hass, "turn_off")
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+
+    await _switch(hass, "turn_on")
+    assert _state(hass, ALEX_ASLEEP) == STATE_ON
+    assert _state(hass, ALEX_STATUS) == "asleep"
+
+
+async def test_asleep_switch_with_signs_is_set_by_hand(hass: HomeAssistant) -> None:
+    hass.states.async_set(ALEX, "home")
+    hass.states.async_set(ALEX_BED, "off")
+    hass.states.async_set(ALEX_PHONE, "off")
+    await _start(hass, _sleeper(ALEX, "Alex", SLEEP_SIGNS))
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+    assert hass.states.get(ALEX_ASLEEP).attributes["sleep_reason"] == "none"
+
+    await _switch(hass, "turn_on")
+    assert _state(hass, ALEX_ASLEEP) == STATE_ON
+    assert hass.states.get(ALEX_ASLEEP).attributes["sleep_reason"] == "by_hand"
+
+    await _switch(hass, "turn_off")
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+    assert _state(hass, ALEX_STATUS) == "home"
+
+
+async def test_asleep_switch_is_unknown_with_the_status(hass: HomeAssistant) -> None:
+    await _start(hass, _sleeper(ALEX, "Alex", SLEEP_ENTITY))
+    assert _state(hass, ALEX_STATUS) == STATE_UNKNOWN
+    assert _state(hass, ALEX_ASLEEP) == STATE_UNKNOWN
+
+
+async def test_away_cannot_be_asleep(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    hass.states.async_set(ALEX, "home")
+    hass.states.async_set(ALEX_SLEEP, "off")
+    await _start(hass, _sleeper(ALEX, "Alex", SLEEP_ENTITY))
+    hass.states.async_set(ALEX, "not_home")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _state(hass, ALEX_STATUS) == "away"
+    assert _state(hass, ALEX_ASLEEP) == STATE_OFF
+
+    with pytest.raises(ServiceValidationError) as error:
+        await _switch(hass, "turn_on")
+    assert error.value.translation_key == "away_cannot_sleep"
+    assert _state(hass, ALEX_STATUS) == "away"
+
+
+async def test_asleep_switch_comes_and_goes_with_the_mode(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set(ALEX, "home")
+    entry = await _start(hass, _sleeper(ALEX, "Alex", SLEEP_NONE))
+    pid = next(iter(entry.subentries))
+    assert hass.states.get(ALEX_ASLEEP) is None
+
+    subentry = entry.subentries[pid]
+    hass.config_entries.async_update_subentry(
+        entry,
+        subentry,
+        data={
+            **subentry.data,
+            CONF_SLEEP_MODE: SLEEP_ENTITY,
+            CONF_SLEEP_ENTITY: ALEX_SLEEP,
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(ALEX_ASLEEP) is not None
+
+    subentry = entry.subentries[pid]
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, CONF_SLEEP_MODE: SLEEP_NONE}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(ALEX_ASLEEP) is None
+    assert er.async_get(hass).async_get(ALEX_ASLEEP) is None
+    # The status sensor stays.
+    assert hass.states.get(ALEX_STATUS) is not None
+
+
+def test_every_sleep_reason_is_translated() -> None:
+    for name in ("strings.json", "translations/en.json", "translations/de.json"):
+        data = json.loads((COMPONENT / name).read_text(encoding="utf-8"))
+        translated = data["entity"]["switch"]["asleep"]["state_attributes"][
+            "sleep_reason"
+        ]["state"]
+        assert set(translated) == {r.value for r in SleepReason}, name
+        assert data["exceptions"]["away_cannot_sleep"]["message"], name

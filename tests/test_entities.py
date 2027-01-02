@@ -242,6 +242,7 @@ def test_translations_name_every_entity() -> None:
         ("sensor", "home_status"),
         ("switch", "holidays"),
         ("switch", "visitors"),
+        ("switch", "asleep"),
         ("button", "leaving"),
     }
     for language in ("en", "de"):

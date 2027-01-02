@@ -34,6 +34,9 @@
       },
       "visitors": {
         "default": "mdi:account-multiple"
+      },
+      "asleep": {
+        "default": "mdi:sleep"
       }
     }
   },
