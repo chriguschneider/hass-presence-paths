@@ -6,6 +6,7 @@
 import { DEFAULT_PREFIX } from './house.js';
 import { symbol } from './icons.js';
 import { createBadge } from './person.js';
+import { createSignalList } from './signal-list.js';
 import { setChildren, setText, textsOf } from './texts.js';
 
 export const COMMAND_SETUP = 'silly_walks/household/setup';
@@ -17,6 +18,9 @@ export const PERSON_PATH = '/config/person';
 /** The waiting time of a home without a household, as in const.py. */
 export const AWAY_DEFAULT = 5;
 export const AWAY_MAX = 60;
+/** At most this many entities per list of a person, as in const.py. */
+export const SLEEP_LIST_MAX = 5;
+export const SLEEP_MODES = ['none', 'entity', 'signs'];
 
 export const TEXTS = {
   en: {
@@ -57,6 +61,33 @@ export const TEXTS = {
     saved: 'Saved',
     not_saved: 'Not saved.',
     no_answer: 'Home Assistant does not answer.',
+    how: 'How is sleep known?',
+    mode_none: 'Not at all',
+    mode_none_help: '',
+    mode_entity: 'A switch or schedule',
+    mode_entity_help: 'On while this person is to count as asleep',
+    mode_signs: 'Signs',
+    mode_signs_help: 'Recognised from bed and phone',
+    bed: 'Bed',
+    bed_help: 'On while it is occupied, for example a place of Silly Walks',
+    signs: 'Signs of their own',
+    signs_help: 'One is enough, for example the phone is charging',
+    add_signs: 'Add a sign',
+    against: 'Speaks against it',
+    against_help: 'Nobody falls asleep while one of these is on, for example their desk',
+    add_against: 'Add',
+    limit: 'At most 5',
+    remove_item: 'Remove {name}',
+    missing: 'Choose a bed and at least one sign',
+    room: 'Their room',
+    room_help: 'Shows a moon while they sleep',
+    times: 'Sleep times',
+    night_start: 'Night starts',
+    night_end: 'Falling asleep until',
+    earliest_wake: 'Earliest wake-up',
+    latest_wake: 'Everybody awake at',
+    times_note: 'Between night start and the earliest wake-up nothing wakes anybody except leaving home.',
+    times_order: 'The times do not fit in this order.',
   },
   de: {
     people: 'Personen',
@@ -96,6 +127,33 @@ export const TEXTS = {
     saved: 'Gespeichert',
     not_saved: 'Nicht gespeichert.',
     no_answer: 'Home Assistant antwortet nicht.',
+    how: 'Woran erkennt man den Schlaf?',
+    mode_none: 'Gar nicht',
+    mode_none_help: '',
+    mode_entity: 'Ein Schalter oder Plan',
+    mode_entity_help: 'An, solange diese Person als schlafend gilt',
+    mode_signs: 'Zeichen',
+    mode_signs_help: 'Am Bett und am Handy erkannt',
+    bed: 'Bett',
+    bed_help: 'An, solange es belegt ist, zum Beispiel ein Platz von Silly Walks',
+    signs: 'Eigene Zeichen',
+    signs_help: 'Eines genügt, zum Beispiel das Handy lädt',
+    add_signs: 'Zeichen hinzufügen',
+    against: 'Spricht dagegen',
+    against_help: 'Solange eines davon an ist, schläft niemand ein, zum Beispiel am eigenen Pult',
+    add_against: 'Hinzufügen',
+    limit: 'Höchstens 5',
+    remove_item: '{name} entfernen',
+    missing: 'Wähle ein Bett und mindestens ein Zeichen',
+    room: 'Zimmer',
+    room_help: 'Zeigt einen Mond, solange die Person schläft',
+    times: 'Schlafzeiten',
+    night_start: 'Nacht beginnt',
+    night_end: 'Einschlafen bis',
+    earliest_wake: 'Frühestes Aufwachen',
+    latest_wake: 'Alle wach um',
+    times_note: 'Vor dem frühesten Aufwachen weckt nur, wer das Haus verlässt.',
+    times_order: 'Die Zeiten passen so nicht zueinander.',
   },
 };
 
@@ -192,7 +250,7 @@ function routeOf(path) {
   return { area, id };
 }
 
-/** The row "sleep signal" of a person. The sleep slice (issue 309) replaces it; the rest of the page does not know how it works. */
+/** The row "sleep signal" of a person, shown when sleep is known from an entity. */
 function createSleepRow(onChange) {
   const row = settingRow();
   idFor(row.title, 'sleep');
@@ -214,6 +272,154 @@ function createSleepRow(onChange) {
     },
   };
 }
+
+/** A list of entities with a remove button per row and the page's own list to add one. */
+function createEntityList(kind, onChange) {
+  const node = element('div', 'sleep-list');
+  const head = element('span', 'text');
+  const title = element('strong');
+  const help = element('span', 'small');
+  head.append(title, help);
+  const items = element('div', 'sleep-items');
+  const rows = new Map();
+  let value = [];
+  const picker = createSignalList({
+    max: SLEEP_LIST_MAX,
+    flat: true,
+    named: true,
+    texts: {
+      en: { add: TEXTS.en[`add_${kind}`], limit: TEXTS.en.limit },
+      de: { add: TEXTS.de[`add_${kind}`], limit: TEXTS.de.limit },
+    },
+    onPick: (candidate) => {
+      onChange([...value, candidate.entity_id]);
+      picker.button.focus();
+    },
+  });
+  node.append(head, items, picker.button, picker.box);
+
+  function rowOf(id) {
+    let made = rows.get(id);
+    if (!made) {
+      const row = element('div', 'row');
+      const name = element('strong', 'text');
+      const remove = button('button round-only');
+      remove.textContent = '×';
+      remove.addEventListener('click', () => {
+        onChange(value.filter((one) => one !== id));
+        picker.button.focus();
+      });
+      row.append(name, remove);
+      made = { row, name, remove };
+      rows.set(id, made);
+    }
+    return made;
+  }
+
+  return {
+    node,
+    update({ hass, texts, ids, candidates }) {
+      value = ids;
+      setText(title, texts[kind]);
+      setText(help, texts[`${kind}_help`]);
+      const names = new Map(candidates.map((one) => [one.entity_id, one.name || one.entity_id]));
+      for (const id of ids) {
+        const made = rowOf(id);
+        setText(made.name, names.get(id) ?? id);
+        made.remove.setAttribute('aria-label', fill(texts.remove_item, { name: names.get(id) ?? id }));
+      }
+      for (const id of [...rows.keys()]) if (!ids.includes(id)) rows.delete(id);
+      setChildren(items, ids.map((id) => rows.get(id).row));
+      picker.update({
+        hass,
+        taken: ids,
+        candidates: candidates.map((one) => ({ ...one, domain: one.entity_id.split('.')[0], here: true })),
+      });
+    },
+  };
+}
+
+/**
+ * "How is sleep known?" of a person and the fields of the chosen way (ADR-0014).
+ * The fields of the other ways stay where they are, only hidden.
+ */
+function createSleepSection(handlers) {
+  const box = element('section', 'box wide');
+  const how = element('h3');
+  idFor(how, 'how');
+  const group = element('div', 'sleep-mode');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-labelledby', how.id);
+  const modes = SLEEP_MODES.map((mode) => {
+    const node = button('row');
+    node.setAttribute('role', 'radio');
+    const text = element('span', 'text');
+    const title = element('strong');
+    const help = element('span', 'small');
+    text.append(title, help);
+    const tick = element('span', 'tick');
+    tick.appendChild(symbol('check'));
+    node.append(text, tick);
+    node.addEventListener('click', () => handlers.mode(mode));
+    return { mode, node, title, help };
+  });
+  group.append(...modes.map((one) => one.node));
+
+  const entityRow = createSleepRow((value) => handlers.change({ sleep_entity: value }));
+  const bedRow = settingRow();
+  idFor(bedRow.title, 'bed');
+  const bedSelect = createSelect(bedRow.title);
+  bedRow.control.appendChild(bedSelect.wrap);
+  bedSelect.select.addEventListener('change', () => handlers.change({ bed_entity: bedSelect.select.value === '' ? null : bedSelect.select.value }));
+  const signs = createEntityList('signs', (ids) => handlers.change({ sleep_signs: ids }));
+  const against = createEntityList('against', (ids) => handlers.change({ sleep_against: ids }));
+  const missing = element('p', 'small');
+  missing.setAttribute('role', 'status');
+  const roomRow = settingRow();
+  idFor(roomRow.title, 'room');
+  const roomSelect = createSelect(roomRow.title);
+  roomRow.control.appendChild(roomSelect.wrap);
+  roomSelect.select.addEventListener('change', () => handlers.change({ sleep_room: roomSelect.select.value === '' ? null : roomSelect.select.value }));
+
+  return {
+    node: box,
+    update({ person, data, texts, hass, rooms, mode, incomplete }) {
+      setText(how, texts.how);
+      for (const one of modes) {
+        setText(one.title, texts[`mode_${one.mode}`]);
+        setText(one.help, texts[`mode_${one.mode}_help`]);
+        one.node.setAttribute('aria-checked', one.mode === mode ? 'true' : 'false');
+      }
+      const nodes = [how, group];
+      if (mode !== 'none') {
+        if (mode === 'entity') {
+          entityRow.update(person, data, texts);
+          nodes.push(entityRow.node);
+        } else {
+          setText(bedRow.title, texts.bed);
+          setText(bedRow.help, texts.bed_help);
+          const beds = data.bed_candidates ?? [];
+          const pairs = [['', texts.choose], ...beds.map((one) => [one.entity_id, one.name || one.entity_id])];
+          if (person.bed_entity && !beds.some((one) => one.entity_id === person.bed_entity)) pairs.push([person.bed_entity, person.bed_entity]);
+          setOptions(bedSelect.select, pairs, person.bed_entity ?? '');
+          signs.update({ hass, texts, ids: person.sleep_signs ?? [], candidates: data.sign_candidates ?? [] });
+          against.update({ hass, texts, ids: person.sleep_against ?? [], candidates: data.against_candidates ?? [] });
+          setText(missing, incomplete ? texts.missing : '');
+          nodes.push(bedRow.node, signs.node, against.node);
+          if (incomplete) nodes.push(missing);
+        }
+        setText(roomRow.title, texts.room);
+        setText(roomRow.help, texts.room_help);
+        setOptions(roomSelect.select, [['', texts.sleep_none], ...rooms], person.sleep_room ?? '');
+        nodes.push(roomRow.node);
+      }
+      setChildren(box, nodes);
+    },
+  };
+}
+
+/** The four times of the home: the key of the answer and of the command, and the text. */
+const TIME_KEYS = ['night_start', 'night_end', 'earliest_wake', 'latest_wake'];
 
 /**
  * The sub pages. Same interface as `setup-areas.js`: `nodes` are what belongs in
@@ -281,8 +487,8 @@ export function create(onNodes = () => {}) {
   stays.type = 'checkbox';
   stays.setAttribute('role', 'switch');
   staysRow.control.appendChild(stays);
-  const sleepRow = createSleepRow((value) => changePerson({ sleep_entity: value }));
-  personBox.append(colourRow.node, staysRow.node, sleepRow.node);
+  const sleep = createSleepSection({ mode: chooseMode, change: changeSleep });
+  personBox.append(colourRow.node, staysRow.node);
   const removeBox = element('section', 'box wide');
   const removeButton = button('button danger');
   const question = element('div', 'stack');
@@ -306,6 +512,22 @@ export function create(onNodes = () => {}) {
   stepper.append(less, value, more);
   awayRow.control.appendChild(stepper);
   houseBox.appendChild(awayRow.node);
+  const timesBox = element('section', 'box wide');
+  const timesHeading = element('h3');
+  const timesNote = element('p', 'small');
+  /** The time fields by key of the command. */
+  const timeFields = new Map(
+    TIME_KEYS.map((key) => {
+      const row = settingRow('label');
+      const input = element('input');
+      input.type = 'time';
+      input.required = true;
+      input.addEventListener('change', () => changeTime(key, input.value));
+      row.control.appendChild(input);
+      return [key, { row, input }];
+    }),
+  );
+  timesBox.append(timesHeading, ...[...timeFields.values()].map((one) => one.row.node), timesNote);
 
   let context = null;
   let data = null;
@@ -316,6 +538,8 @@ export function create(onNodes = () => {}) {
   let stopped = false;
   let hidden = false;
   let markKind = null;
+  /** `{ id, mode }`: "signs" chosen for a person who has no bed or sign yet. */
+  let draft = null;
   let loadedFor = null;
   /** The route at the last update; `undefined` before the first one. */
   let shown;
@@ -354,7 +578,7 @@ export function create(onNodes = () => {}) {
   }
 
   /** Sends one change; `patch` shows it at once and is undone when it is refused. */
-  async function save(message, patch, after) {
+  async function save(message, patch, after, refused = null) {
     const hass = context?.hass;
     if (!hass || busy || !data) {
       render();
@@ -374,7 +598,7 @@ export function create(onNodes = () => {}) {
     } catch (error) {
       failed = true;
       data = before;
-      status = { kind: 'error', reason: reasonOf(error) };
+      status = { kind: 'error', reason: refused ?? reasonOf(error) };
     }
     busy = false;
     if (stopped) return;
@@ -384,13 +608,79 @@ export function create(onNodes = () => {}) {
 
   const current = () => (data?.people ?? []).find((one) => one.id === shown?.id);
 
-  function changePerson(changes) {
+  function changePerson(changes, saved = null) {
     const person = current();
     if (!person) return;
     save(
       { type: COMMAND_PERSON_SAVE, person_id: person.id, person: person.person, ...changes },
       (found) => ({ ...found, people: found.people.map((one) => (one.id === person.id ? { ...one, ...changes } : one)) }),
+      saved
+        ? async () => {
+            saved();
+            await load();
+          }
+        : null,
     );
+  }
+
+  /** How the person's sleep is shown now: what they chose and could not save yet, else what is saved. */
+  function modeOf(person) {
+    if (draft?.id === person.id) return draft.mode;
+    return SLEEP_MODES.includes(person.sleep_mode) ? person.sleep_mode : person.sleep_entity ? 'entity' : 'none';
+  }
+
+  const complete = (person) => Boolean(person.bed_entity) && (person.sleep_signs ?? []).length > 0;
+
+  /** Choosing "signs" before a bed and a sign are there only shows the fields: nothing to save yet. */
+  function chooseMode(mode) {
+    const person = current();
+    if (!person || busy || mode === modeOf(person)) return;
+    if (mode === 'signs' && !complete(person)) {
+      draft = { id: person.id, mode };
+      status = null;
+      render();
+      return;
+    }
+    draft = null;
+    changePerson({ sleep_mode: mode });
+  }
+
+  function changeSleep(changes) {
+    const person = current();
+    if (!person || busy) {
+      render();
+      return;
+    }
+    const next = { ...person, ...changes };
+    if (modeOf(person) !== 'signs') {
+      changePerson(changes);
+      return;
+    }
+    if (!complete(next)) {
+      if (draft?.id === person.id) {
+        changePerson(changes);
+      } else {
+        // Saved as signs: leaving it without a bed or sign would be refused, so it is not even sent.
+        status = { kind: 'error', reason: textsOf(TEXTS, context.hass).missing };
+        render();
+      }
+      return;
+    }
+    if (draft?.id === person.id) {
+      changePerson({ ...changes, sleep_mode: 'signs' }, () => {
+        if (draft?.id === person.id) draft = null;
+      });
+      return;
+    }
+    changePerson(changes);
+  }
+
+  function changeTime(key, value) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      render();
+      return;
+    }
+    save({ type: COMMAND_SAVE, [key]: value }, (found) => ({ ...found, [key]: value }), null, textsOf(TEXTS, context.hass).times_order);
   }
 
   function changeAway(minutes) {
@@ -515,14 +805,17 @@ export function create(onNodes = () => {}) {
     setText(staysRow.title, texts.stays);
     setText(staysRow.help, texts.stays_help);
     stays.checked = person.can_stay_behind === true;
-    sleepRow.update(person, data, texts);
+    const mode = modeOf(person);
+    const rooms = (context.overview?.floors ?? []).flatMap((one) => (one.rooms ?? []).map((room) => [room.id, room.name || room.id]));
+    const incomplete = mode === 'signs' && !complete(person);
+    sleep.update({ person, data, texts, hass: context.hass, rooms, mode, incomplete });
     setText(removeButton, texts.remove);
     setText(askText, fill(texts.ask, { name: person.name ?? '' }));
     setText(confirm, texts.remove);
     setText(keep, texts.keep);
     confirm.setAttribute('aria-disabled', busy ? 'true' : 'false');
     setChildren(removeBox, [asking ? question : removeButton]);
-    return [head, personBox, line, removeBox];
+    return [head, personBox, sleep.node, line, removeBox];
   }
 
   function drawHouse(texts) {
@@ -535,7 +828,13 @@ export function create(onNodes = () => {}) {
     more.setAttribute('aria-label', texts.more);
     less.setAttribute('aria-disabled', minutes <= 0 ? 'true' : 'false');
     more.setAttribute('aria-disabled', minutes >= AWAY_MAX ? 'true' : 'false');
-    return [head, houseBox, line];
+    setText(timesHeading, texts.times);
+    for (const [key, field] of timeFields) {
+      setText(field.row.title, texts[key]);
+      if (field.input.value !== (data[key] ?? '')) field.input.value = data[key] ?? '';
+    }
+    setText(timesNote, texts.times_note);
+    return [head, houseBox, timesBox, line];
   }
 
   function render() {
@@ -599,6 +898,7 @@ export function create(onNodes = () => {}) {
     if (changed) {
       status = null;
       asking = false;
+      draft = null;
     }
     if (loadedFor === null) {
       loadedFor = true;
@@ -620,6 +920,7 @@ export function create(onNodes = () => {}) {
     shown = undefined;
     status = null;
     asking = false;
+    draft = null;
     data = null;
   }
 
