@@ -28,10 +28,14 @@ from .const import (
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
     CONF_PLAIN,
+    CONF_SETUP,
     CONF_SIGNALS,
     DOMAIN,
     ROOMS_UNIQUE_ID,
+    SETUP_STEPS,
+    SUBENTRY_PERSON,
     SUBENTRY_SIGNAL_ROOM,
+    is_household_entry,
 )
 from .engine.signals import (
     MINUTES_MAX,
@@ -41,6 +45,7 @@ from .engine.signals import (
     Role,
 )
 from .overview import _loaded, _registry_floor, floor_entries, ordered_registry_floors
+from .pictures import DAY, picture_meta
 from .preview import async_preview, recorder_loaded
 from .signal_rooms import (
     KEY_ENTITY_ID,
@@ -58,6 +63,8 @@ COMMAND_AREAS = f"{DOMAIN}/areas"
 COMMAND_AREAS_SAVE = f"{DOMAIN}/areas/save"
 COMMAND_TAKE_DETECTORS = f"{DOMAIN}/areas/take_detectors"
 COMMAND_PAGE_SAVE = f"{DOMAIN}/page/save"
+COMMAND_PROGRESS = f"{DOMAIN}/setup/progress"
+COMMAND_PROGRESS_SAVE = f"{DOMAIN}/setup/progress/save"
 
 ERR_INVALID = websocket_api.ERR_INVALID_FORMAT
 
@@ -73,6 +80,8 @@ def async_setup_setup_commands(hass: HomeAssistant) -> None:
         ws_areas_save,
         ws_take_detectors,
         ws_page_save,
+        ws_progress,
+        ws_progress_save,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -438,6 +447,103 @@ async def ws_page_save(
     entry = await async_ensure_rooms_entry(hass)
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_PLAIN: msg["plain"]}
+    )
+    connection.send_result(msg["id"], {})
+
+
+# -- step by step ----------------------------------------------------------------
+
+SUMMARY_STEP = len(SETUP_STEPS) + 1
+
+
+def _read_progress(data: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What was saved, or None when it is missing or of another shape."""
+    saved = data.get(CONF_SETUP)
+    if not isinstance(saved, Mapping):
+        return None
+    step = saved.get("step")
+    left_out = saved.get("left_out")
+    done = saved.get("done")
+    if (
+        not isinstance(step, int)
+        or isinstance(step, bool)
+        or not 1 <= step <= SUMMARY_STEP
+        or not isinstance(done, bool)
+        or not isinstance(left_out, list)
+        or any(item not in SETUP_STEPS for item in left_out)
+        or len(set(left_out)) != len(left_out)
+    ):
+        return None
+    return {"step": step, "left_out": list(left_out), "done": done}
+
+
+def _fresh(hass: HomeAssistant) -> bool:
+    """Nothing is set up: no room from signals, no person, no floor picture."""
+    if _subentries(_rooms_entry(hass)):
+        return False
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if is_household_entry(entry) and any(
+            s.subentry_type == SUBENTRY_PERSON for s in entry.subentries.values()
+        ):
+            return False
+    return not any(
+        picture_meta(hass, entry.entry_id).get(DAY) is not None
+        for entry in floor_entries(hass)
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): COMMAND_PROGRESS})
+@websocket_api.require_admin
+@callback
+def ws_progress(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Where *Step by step* stands, and whether there is anything set up yet."""
+    entry = _rooms_entry(hass)
+    saved = _read_progress(entry.data) if entry is not None else None
+    connection.send_result(
+        msg["id"],
+        {
+            **(saved or {"step": 1, "left_out": [], "done": False}),
+            "started": saved is not None,
+            "fresh": _fresh(hass),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): COMMAND_PROGRESS_SAVE,
+        vol.Required("step"): vol.All(int, vol.Range(min=1, max=SUMMARY_STEP)),
+        vol.Required("left_out"): [vol.In(SETUP_STEPS)],
+        vol.Required("done"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_progress_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Keep where *Step by step* stands; reloads nothing."""
+    left_out = msg["left_out"]
+    if isinstance(msg["step"], bool) or len(set(left_out)) != len(left_out):
+        connection.send_error(msg["id"], ERR_INVALID, "Invalid progress")
+        return
+    entry = await async_ensure_rooms_entry(hass)
+    hass.config_entries.async_update_entry(
+        entry,
+        data={
+            **entry.data,
+            CONF_SETUP: {
+                "step": msg["step"],
+                "left_out": list(left_out),
+                "done": msg["done"],
+            },
+        },
     )
     connection.send_result(msg["id"], {})
 
