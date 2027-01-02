@@ -249,7 +249,7 @@ describe('the switch in Setup', () => {
 
 describe('the way back', () => {
   it('is the shared row on each page behind a tab', async () => {
-    const files = ['room.js', 'room-setup.js', 'setup-areas.js'];
+    const files = ['room.js', 'room-setup.js', 'setup-rooms.js'];
     const PAGE = join(dirname(fileURLToPath(import.meta.url)), '../custom_components/silly_walks/frontend/page');
     for (const name of files) {
       const source = readFileSync(join(PAGE, name), 'utf-8');
