@@ -66,11 +66,17 @@ Without usable data it is *unknown*, never *away* or *empty* (as ADR-0004).
 When only people whose signal can stay behind are left, the home stays *home*
 with the note *perhaps empty*, because a child may be there alone.
 
-**By hand.** *We are leaving* makes the home *away* at once and asks: away or
-holidays, and whether somebody stays. After 5 minutes it checks who is still
-there; signals that can stay behind do not count then, except for a person
-named as staying. *That is wrong* sets the state of a person or of the home.
-Each has *Undo*. By hand always wins until something really changes.
+**By hand.** *We are leaving* is the last word of whoever goes: the home is
+*away* at once, and signals that can stay behind no longer count. It offers
+away or holidays and never asks who stays: who leaves somebody at home does not
+press. After 5 minutes only signals that cannot stay behind are looked at; if
+somebody with such a signal is still there, the home is *home* again and says
+who. *That is wrong* sets the state of a person or of the home. Each has *Undo*.
+By hand always wins until something really changes.
+
+**A real button does the same.** The button entity *We are leaving* presses
+exactly what the page presses, so an automation can call it, for example when a
+wall button by the door is held. The integration knows no switches or presses.
 
 **Who may press.** Setting up is for admins. *We are leaving* and *That is
 wrong* may be pressed by everybody who may see the page.
@@ -105,9 +111,7 @@ Details the decisions above leave open. Merging this ADR confirms them.
   unusable signal counts as nobody.
 - *Comes home* means: somebody who was gone is there again. A key fob that lay
   there all along never comes home.
-- Only people whose signal can stay behind are asked about as staying, one
-  switch per person, and only for *away*: with somebody staying it is not
-  holidays.
+- The check also counts visitors who are still switched on.
 - The person's own status stays what their signal says after *We are leaving*;
   only the home disregards a signal that can stay behind.
 - "Until something really changes": a person set by hand stays so until what
