@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FLAT, fakeConnection } from './page.data.js';
+import { FLAT, fakeConnection, household, message, person } from './page.data.js';
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '../custom_components/silly_walks/frontend');
 const PAGE_DIR = join(FRONTEND, 'page');
@@ -270,6 +270,39 @@ describe('the tabs', () => {
     for (const link of links(page)) expect(link.getAttribute('aria-controls')).toBe(panel.id);
     return panel;
   }
+
+  describe('People', () => {
+    const WITH = message({
+      floors: FLAT.floors,
+      household: household({ people: [person('p1', 'Alex', 'home')] }),
+    });
+    const ids = (page) => links(page).map((link) => link.id);
+
+    it('is a tab between Plan and Setup only while there are people', () => {
+      expect(ids(mount({ path: '/plan', hass: hassOf({ connection: fakeConnection(WITH) }) }))).toEqual([
+        'tab-today',
+        'tab-plan',
+        'tab-people',
+        'tab-setup',
+      ]);
+      expect(ids(mount({ path: '/plan' }))).not.toContain('tab-people');
+    });
+
+    it('opens the list and the page of a person in the panel', () => {
+      const hass = hassOf({ connection: fakeConnection(WITH) });
+      const list = mount({ path: '/people', hass });
+      expect(current(list).id).toBe('tab-people');
+      expect(expectPanel(list).querySelectorAll('a.row')).toHaveLength(1);
+      document.body.replaceChildren();
+      const one = mount({ path: '/people/p1', hass });
+      expect(current(one).id).toBe('tab-people');
+      expect(expectPanel(one).querySelector('h2').textContent).toBe('Alex');
+    });
+
+    it('falls back to the first tab when nobody is left', () => {
+      expect(current(mount({ path: '/people/p1' })).id).toBe('tab-today');
+    });
+  });
 
   it('belong to the panel, and the panel to the open one', () => {
     const page = mount({ path: '/plan' });
