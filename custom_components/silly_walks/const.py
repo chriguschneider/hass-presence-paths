@@ -47,7 +47,7 @@ CONF_SLEEP_ENTITY = "sleep_entity"
 CONF_AWAY_MINUTES = "away_minutes"
 AWAY_MINUTES_DEFAULT = 5
 AWAY_MINUTES_MAX = 60
-# How a person's sleep is known (ADR-0014): stored per person, nothing reads it yet.
+# How a person's sleep is known (ADR-0014), per person; read by household_runtime.
 CONF_SLEEP_MODE = "sleep_mode"
 CONF_BED_ENTITY = "bed_entity"
 CONF_SLEEP_SIGNS = "sleep_signs"

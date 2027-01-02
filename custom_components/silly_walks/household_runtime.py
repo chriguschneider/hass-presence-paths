@@ -487,22 +487,33 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
         local = _local(now)
         shown = {person.id: person.status for person in view.people}
         for pid, sleeper in self._sleepers.items():
-            status = shown.get(pid)
-            signs = sleeper.signs
-            inputs = Inputs(
-                # Leaving is still home. Asleep counts as there and nothing more:
-                # the person's own sleep is never an input.
-                at_home=None if status is None else status is not Status.AWAY,
-                bed=sleeping_of(self._state(signs.bed)),
-                signs=tuple(sleeping_of(self._state(e)) for e in signs.signs),
-                against=tuple(sleeping_of(self._state(e)) for e in signs.against),
-            )
-            if inputs != sleeper.inputs:
-                sleeper.rule.set(local, inputs)
-                sleeper.inputs = inputs
-            sleeper.view = sleeper.rule.step(local)
-            self.household.set_sleep(now, pid, sleeper.view.asleep)
+            self._give(now, local, pid, sleeper, shown.get(pid))
         return True
+
+    def _give(
+        self,
+        now: float,
+        local: datetime,
+        pid: str,
+        sleeper: _Sleeper,
+        status: Status | None,
+    ) -> None:
+        """One rule: its inputs for the person's shown ``status``, one step, the
+        result to the household."""
+        signs = sleeper.signs
+        inputs = Inputs(
+            # Leaving is still home. Asleep counts as there and nothing more:
+            # the person's own sleep is never an input.
+            at_home=None if status is None else status is not Status.AWAY,
+            bed=sleeping_of(self._state(signs.bed)),
+            signs=tuple(sleeping_of(self._state(e)) for e in signs.signs),
+            against=tuple(sleeping_of(self._state(e)) for e in signs.against),
+        )
+        if inputs != sleeper.inputs:
+            sleeper.rule.set(local, inputs)
+            sleeper.inputs = inputs
+        sleeper.view = sleeper.rule.step(local)
+        self.household.set_sleep(now, pid, sleeper.view.asleep)
 
     def _next_change(self) -> float | None:
         due = [
@@ -570,18 +581,24 @@ class HouseholdCoordinator(DataUpdateCoordinator[HouseholdView | None]):
         one that is not in the household. Returns the token for undo.
 
         For a person with signs, asleep and home set the rule too, so that the
-        two never disagree; away is the household's alone.
+        two never disagree. Away is the household's alone: the rule only sees
+        it, as it would after the press.
         """
         now = dt_util.utcnow().timestamp()
         status = Status(status)
         sleeper = self._sleepers.get(person_id)
         before: _Sleeper | None = None
-        if sleeper is not None and status in (Status.ASLEEP, Status.HOME):
+        if sleeper is not None:
             before = copy.deepcopy(sleeper)
             local = _local(now)
-            sleeper.rule.force(local, status is Status.ASLEEP)
-            sleeper.view = sleeper.rule.step(local)
-            self.household.set_sleep(now, person_id, sleeper.view.asleep)
+            if status is Status.AWAY:
+                # Before the press: what the rule makes of it must not count
+                # as a change that ends the status set by hand.
+                self._give(now, local, person_id, sleeper, status)
+            else:
+                sleeper.rule.force(local, status is Status.ASLEEP)
+                sleeper.view = sleeper.rule.step(local)
+                self.household.set_sleep(now, person_id, sleeper.view.asleep)
         token = self.household.set_person(now, person_id, status)
         self._sleep_undo = None if before is None else (token, person_id, before)
         await self._pressed(now)
