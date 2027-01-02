@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 DOMAIN = "silly_walks"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
-VERSION = "0.1.0-beta.1"
+VERSION = "0.2.0-beta.1"
 
 # The kind of an entry: a floor has no key, the one "Rooms" entry has
 # ENTRY_ROOMS (ADR-0012). Not CONF_KIND: places use that.

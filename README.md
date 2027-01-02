@@ -42,7 +42,8 @@ there until somebody is seen walking away.
 - **Never stuck.** If an exit was missed, a place frees itself after a time you
   set.
 - **Honest.** If no sensor of a place is available, it is *unknown*, not empty.
-- **Every room.** Rooms without a presence sensor work from signals.
+- **Every room.** Rooms without a presence sensor work from
+  [signals](docs/setup.md#12-rooms-without-a-presence-sensor).
 - **Private.** Everything runs on your Home Assistant. No cloud.
 
 With the people who live on the floor named, a place also empties when nobody
@@ -50,7 +51,7 @@ is home, or everybody at home is seen elsewhere. Guests or children without a
 phone: switch on the guest switch.
 
 > **Status: beta, for testers.** Settings and names can still
-> change. Tell us what works or not in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
+> change. Tell us what works in the [issues](https://github.com/chriguschneider/hass-silly-walks/issues).
 > How it works and why: [`docs/adr/`](docs/adr/) and
 > [`docs/engine.md`](docs/engine.md).
 
@@ -166,16 +167,16 @@ is 0.
 
 ## The page and the card
 
-**Silly Walks** in the sidebar shows all floors, what needs you and each
-plan. Admins choose [per person](docs/setup.md#11-the-page)
-who sees it.
-Every area is a room there; admins choose its
-[signals](docs/setup.md#12-rooms-without-a-presence-sensor).
+**Silly Walks** in the sidebar shows every floor and area, what needs you and,
+once you add [people](docs/setup.md#14-people-and-the-home), who is home, asleep
+or away. Every user sees it; admins can
+[switch users off](docs/setup.md#11-the-page).
+
+![The page: the house, its people and its rooms.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/page-today.png)
+
 The card shows a floor live: add a card, pick **Silly Walks**.
 Its [heat map](docs/setup.md#5-see-it-on-the-map) shows where people stay and walk.
 [Pictures](docs/setup.md#13-a-picture-behind-the-plan) can lie behind it.
-
-Optional: [people and the home](docs/setup.md#14-people-and-the-home).
 
 ![The card: a plan of an invented flat, a dot for each person, an occupied room in light blue.](https://raw.githubusercontent.com/chriguschneider/hass-silly-walks/master/docs/images/card-live.png)
 
@@ -202,23 +203,22 @@ python3 scripts/replay.py <file>            # every change of a place
 python3 scripts/replay.py <file> --compare  # only where it differs
 ```
 
-The [setup guide](docs/setup.md#10-when-a-place-was-wrong) explains how to read
-its output.
+[How to read its output](docs/setup.md#10-when-a-place-was-wrong).
 
 ## AI-assisted development
 
 Built by Chrigu Schneider & Claude, a human and an LLM. The
 architecture calls and the trade-offs are human; a good share of the typing,
 refactors and tests is [Claude Code](https://claude.com/claude-code), locally
-and as unattended agents on GitHub (see
+and on GitHub (see
 [`docs/agent-automation.md`](docs/agent-automation.md)). AI-assisted commits
 carry a `Co-Authored-By:` trailer, so the history stays honest.
 
-If this is useful to you, [a coffee](https://buymeacoffee.com/chriguschneider) is a nice way to say thanks. (Claude doesn't drink coffee. More for me.)
+If this is useful, [a coffee](https://buymeacoffee.com/chriguschneider) is a nice way to say thanks. (Claude doesn't drink coffee. More for me.)
 
 ## Contributing
 
-Issues and PRs are welcome. Conventions for humans and AI assistants are in
+Issues and PRs are welcome. Conventions are in
 [`AGENTS.md`](AGENTS.md), decisions in [`docs/adr/`](docs/adr/). The repo
 layout and automation come from [repo-standard](https://github.com/chriguschneider/repo-standard).
 
