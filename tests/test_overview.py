@@ -724,6 +724,7 @@ async def test_without_the_right_to_read_nothing(
         "version": VERSION,
         "plain": False,
         "floors": [],
+        "household": None,
         "repairs": [],
     }
 

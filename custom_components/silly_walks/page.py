@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from homeassistant.auth.models import User
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
@@ -89,6 +90,19 @@ async def async_register_page(hass: HomeAssistant) -> None:
         require_admin=True,
         config_panel_domain=DOMAIN,
     )
+
+
+def may_see_page(hass: HomeAssistant, user: User) -> bool:
+    """Whether `user` may open the page: admins always, others only while the
+    panel is not for admins only, by the setting Home Assistant stores. No
+    panel means no."""
+    if user.is_admin:
+        return True
+    panel = hass.data.get(frontend.DATA_PANELS, {}).get(DOMAIN)
+    if panel is None:
+        return False
+    config = hass.data.get(frontend.DATA_PANELS_CONFIG, {}).get(DOMAIN, {})
+    return not config.get("require_admin", panel.require_admin)
 
 
 @callback

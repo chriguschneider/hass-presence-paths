@@ -29,6 +29,7 @@ or person is in it (ADR-0002); area ids are, as the address of a room.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
+from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -54,20 +56,26 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .areas import area_of
 from .const import (
+    CONF_CAN_STAY_BEHIND,
+    CONF_COLOR,
     CONF_HIDDEN_AREAS,
     CONF_HIDDEN_FLOORS,
     CONF_OUTDOOR_AREAS,
     CONF_PLAIN,
+    CONF_SLEEP_ENTITY,
     DOMAIN,
+    PERSON_COLORS,
     ROOMS_UNIQUE_ID,
     VERSION,
     is_floor_entry,
 )
 from .coordinator import IntegrationConfigEntry, IntegrationCoordinator
+from .household_runtime import away_after_s, household_of
+from .page import may_see_page
 from .pictures import overview_picture
 from .pictures import signal as picture_signal
 from .signal_rooms import RoomView, SignalView, rooms_of, signal_class
-from .websocket import may_read
+from .websocket import may_read, may_read_entity
 
 COMMAND_OVERVIEW = f"{DOMAIN}/overview"
 
@@ -93,6 +101,9 @@ _REGISTRY_EVENTS = (
 # The key of the rooms from signals among the coordinators listened to; no
 # entry id looks like it.
 _ROOMS_KEY = "\0rooms"
+# The same for the household's coordinator.
+_HOUSEHOLD_KEY = "\0household"
+_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 @callback
@@ -568,6 +579,57 @@ def _repairs(
     ]
 
 
+def _household(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection
+) -> dict[str, Any] | None:
+    """The home and its people for the page; None without a loaded household
+    with a person, or for a user who may not read the home's status. No entity
+    id is in it (ADR-0010, ADR-0011)."""
+    coordinator = household_of(hass)
+    entry = coordinator.config_entry if coordinator is not None else None
+    view = coordinator.data if coordinator is not None else None
+    if entry is None or view is None or not view.people:
+        return None
+    user = connection.user
+    if not may_read_entity(hass, user, Platform.SENSOR, f"{entry.entry_id}_status"):
+        return None
+    people = []
+    for person in view.people:
+        subentry = entry.subentries.get(person.id)
+        data = subentry.data if subentry is not None else {}
+        color = data.get(CONF_COLOR)
+        people.append(
+            {
+                "id": person.id,
+                "name": subentry.title if subentry is not None else "",
+                "color": color
+                if isinstance(color, str) and _COLOR.fullmatch(color)
+                else PERSON_COLORS[0],
+                "status": None if person.status is None else person.status.value,
+                "since": person.since,
+                "reason": person.reason.value,
+                "can_stay_behind": data.get(CONF_CAN_STAY_BEHIND) is True,
+                "at_home": person.at_home,
+                "has_sleep": bool(data.get(CONF_SLEEP_ENTITY)),
+                "sleeping": person.sleeping,
+            }
+        )
+    home = view.home
+    return {
+        "home": {
+            "status": None if home.status is None else home.status.value,
+            "since": home.since,
+            "reason": home.reason.value,
+            "person": home.person,
+            "perhaps_empty": home.perhaps_empty,
+            "away_minutes": int(away_after_s(entry.data) // 60),
+        },
+        "people": people,
+        "visitors": view.visitors,
+        "can_press": may_see_page(hass, user),
+    }
+
+
 def overview_message(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection
 ) -> dict[str, Any]:
@@ -685,6 +747,7 @@ def overview_message(
         # Off from the start; one setting for everybody who sees the page.
         "plain": rooms_entry is not None and rooms_entry.data.get(CONF_PLAIN) is True,
         "floors": floors,
+        "household": _household(hass, connection),
         "repairs": _repairs(
             hass, [entry.entry_id for entry in entries], connection.user, ctx
         ),
@@ -750,6 +813,9 @@ class _Subscription:
         rooms = rooms_of(self._hass)
         if rooms is not None:
             current[_ROOMS_KEY] = rooms
+        household = household_of(self._hass)
+        if household is not None:
+            current[_HOUSEHOLD_KEY] = household
         for entry_id, (coordinator, remove) in list(self._coordinators.items()):
             if current.get(entry_id) is not coordinator:
                 # A remove function of a coordinator raises the second time.
