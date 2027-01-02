@@ -288,3 +288,52 @@ describe('the keyboard', () => {
     expect(ui.plan.tabIndex).toBe(0);
   });
 });
+
+describe('another floor or another picture', () => {
+  const DAY_2 = { ...DAY, url: '/api/silly_walks/picture/flat/day?v=2&authSig=z' };
+  const marks = (ui) => ui.box.node.querySelectorAll('.align-mark').length;
+
+  it('drops taps and crosses when the day picture is another one', () => {
+    const ui = open();
+    click(ui.picture, 100, 75);
+    click(ui.plan, 60, 340);
+    expect(marks(ui)).toBe(2);
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: DAY_2, points: null });
+    expect(marks(ui)).toBe(0);
+    expect(text(ui.box)).toContain('Tap point 1 on the picture.');
+  });
+
+  it('keeps the taps when only the signature is new', () => {
+    const ui = open();
+    click(ui.picture, 100, 75);
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: { ...DAY, url: '/api/silly_walks/picture/flat/day?v=1&authSig=other' }, points: null });
+    expect(marks(ui)).toBe(1);
+  });
+
+  it('drops the "fits" line when another picture comes', async () => {
+    const ui = open();
+    await tapAll(ui);
+    expect(text(ui.box)).toContain('Saved: both points fit');
+    ui.box.update({ hass: ui.hass, floorId: 'flat', day: DAY_2, points: null });
+    expect(text(ui.box)).not.toContain('both points fit');
+  });
+
+  it('writes no answer into the view of another floor', async () => {
+    let finish;
+    const callWS = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    const ui = open({ hass: hassOf({ callWS }) });
+    await tapAll(ui);
+    expect(callWS.mock.calls[0][0].entry_id).toBe('flat');
+    ui.box.update({ hass: ui.hass, floorId: 'other', day: { ...DAY, url: '/api/silly_walks/picture/other/day?v=1&authSig=q' }, points: null });
+    click(ui.picture, 100, 75);
+    finish();
+    await flush();
+    expect(text(ui.box)).not.toContain('both points fit');
+    expect(marks(ui)).toBe(1);
+  });
+
+  it('reads the revision from the address', () => {
+    expect(align.revisionOf(DAY.url)).toBe('1');
+    expect(align.revisionOf(null)).toBe(null);
+  });
+});

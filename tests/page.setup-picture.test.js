@@ -413,3 +413,20 @@ describe('preparing a file', () => {
     expect(text).not.toHaveBeenCalled();
   });
 });
+
+describe('another floor while it works', () => {
+  it('uploads to the floor it was started for and says nothing on the new one', async () => {
+    let release;
+    const prepare = () => new Promise((resolve) => (release = () => resolve(new Blob(['x'], { type: 'image/png' }))));
+    const hass = hassOf({ sent: { day: null, night: null, points: null } });
+    const overview = overviewOf(withPicture('flat', null), withPicture('attic', null));
+    const { sub, host, show, context } = openSub(hass, { overview, prepare });
+    choose(host, 'Choose a picture', fileOf('a.png', 'image/png'));
+    sub.update({ ...context, path: ['picture', 'attic'] });
+    show();
+    release();
+    await flush();
+    expect(hass.fetchWithAuth.mock.calls[0][0]).toBe('/api/silly_walks/picture/flat/day');
+    expect(host.querySelector('[role="status"]').textContent).toBe('');
+  });
+});

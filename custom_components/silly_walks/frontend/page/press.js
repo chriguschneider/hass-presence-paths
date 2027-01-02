@@ -3,7 +3,7 @@
 // taken back. Used by every press of the household. The line is one node that
 // stays; a new message changes its texts and classes, so the focus stays too.
 import { SYMBOLS, symbol } from './icons.js';
-import { setText, textsOf } from './texts.js';
+import { PRESS_ATTRIBUTE, setText, textsOf } from './texts.js';
 
 export const TEXTS = {
   en: {
@@ -49,6 +49,7 @@ export function errorLine(error, texts) {
 export function createPress(getHass, onShown = () => {}) {
   const node = element('p', 'answer');
   node.setAttribute('role', 'status');
+  node.setAttribute(PRESS_ATTRIBUTE, '');
   node.hidden = true;
   const mark = element('span');
   mark.setAttribute('aria-hidden', 'true');

@@ -392,22 +392,26 @@ export function create(onNodes = () => {}, options = {}) {
     busy = true;
     asking = false;
     status = { kind: 'saving' };
+    // The floor this was started for: the answer is no news on another floor's page.
+    const started = floorId;
     render();
+    let result;
     try {
-      await action();
-      status = { kind: done };
+      await action(started);
+      result = { kind: done };
     } catch (error) {
-      status = error instanceof PictureProblem ? { kind: 'problem', reason: error.reason } : { kind: 'error', reason: reasonOf(error) };
+      result = error instanceof PictureProblem ? { kind: 'problem', reason: error.reason } : { kind: 'error', reason: reasonOf(error) };
     }
     busy = false;
+    if (floorId === started) status = result;
     if (!stopped) render();
   }
 
-  async function send(kind, file) {
+  async function send(kind, file, id) {
     const blob = await prepare(file);
     let response;
     try {
-      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(floorId)}/${kind}`, {
+      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(id)}/${kind}`, {
         method: 'POST',
         headers: { 'Content-Type': blob.type },
         body: blob,
@@ -418,10 +422,10 @@ export function create(onNodes = () => {}, options = {}) {
     if (!response.ok) throw new PictureProblem(await problemOf(response));
   }
 
-  async function erase() {
+  async function erase(id) {
     let response;
     try {
-      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(floorId)}`, { method: 'DELETE' });
+      response = await context.hass.fetchWithAuth(`${URL_PICTURE}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch {
       throw new PictureProblem('no_answer');
     }
@@ -456,7 +460,7 @@ export function create(onNodes = () => {}, options = {}) {
     const file = input.files?.[0];
     const kind = pending;
     pending = null;
-    if (file && kind) run(() => send(kind, file), 'saved').then(() => keepFocus(day.choose));
+    if (file && kind) run((id) => send(kind, file, id), 'saved').then(() => keepFocus(day.choose));
   });
   emptyChoose.addEventListener('click', () => choose('day'));
   day.choose.addEventListener('click', () => choose('day'));
