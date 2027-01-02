@@ -14,10 +14,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_PLACE, SUBENTRY_ROOM
+from .const import SUBENTRY_PLACE, SUBENTRY_ROOM, is_household_entry
 from .coordinator import IntegrationConfigEntry
 from .engine.places import Reason
 from .entity import SECTION_FLOOR, SECTION_PLACES, SECTION_ROOMS, PresenceEntity
+from .household_entities import async_setup_sensors
 
 # The coordinator publishes; entities never poll.
 PARALLEL_UPDATES = 0
@@ -33,6 +34,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the floor's entities and one set per place."""
+    if is_household_entry(entry):
+        await async_setup_sensors(hass, entry, async_add_entities)
+        return
     coordinator = entry.runtime_data.coordinator
     model = entry.runtime_data.model
     async_add_entities(

@@ -238,6 +238,11 @@ def test_translations_name_every_entity() -> None:
         ("sensor", "people"),
         ("sensor", "reason"),
         ("sensor", "recording"),
+        ("sensor", "status"),
+        ("sensor", "home_status"),
+        ("switch", "holidays"),
+        ("switch", "visitors"),
+        ("button", "leaving"),
     }
     for language in ("en", "de"):
         assert set(names(COMPONENT / "translations" / f"{language}.json")) == keys
